@@ -134,6 +134,20 @@
                                 <input type="radio" id="invitational-format" name="comp-type" value="invitational" class="h-4 w-4 text-indigo-600 border-gray-300 focus:ring-indigo-500">
                                 <label for="invitational-format" class="ml-3 block text-sm font-medium text-gray-700">Invitational Format</label>
                             </div>
+                            
+                            <div class="mt-4 p-4 bg-gray-50 rounded-lg border border-gray-200">
+                                <h4 class="text-sm font-semibold text-gray-700 mb-2">Team Championship Settings</h4>
+                                <div class="grid grid-cols-2 gap-4">
+                                    <div>
+                                        <label class="block text-xs text-gray-600">Max Team Size</label>
+                                        <input type="number" id="team-max-size" min="1" value="6" class="mt-1 w-full border border-gray-300 rounded p-1 text-sm">
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs text-gray-600">Scores to Count</label>
+                                        <input type="number" id="team-count-scores" min="1" value="5" class="mt-1 w-full border border-gray-300 rounded p-1 text-sm">
+                                    </div>
+                                </div>
+                            </div>
 
                             <div id="federation-options" class="pl-6 space-y-2 hidden">
                                 <p class="text-sm font-medium text-gray-600">Select competitions to run:</p>
@@ -313,6 +327,8 @@
         const bestPlayerCheckbox = document.getElementById('best-player-checkbox');
         const bestPlayerCountWrapper = document.getElementById('best-player-count-wrapper');
         const bestPlayerQualifiersInput = document.getElementById('best-player-qualifiers');
+        const teamMaxSizeInput = document.getElementById('team-max-size');
+        const teamCountScoresInput = document.getElementById('team-count-scores');
         const startCompBtn = document.getElementById('start-comp-btn');
         const dashboardTitle = document.getElementById('dashboard-title');
         const competitionSummary = document.getElementById('competition-summary');
@@ -386,7 +402,8 @@
                 else timeDeduction = 0.50;
             }
 
-            if (formatType === 'federation_3_judge') {
+            // Determine if 3 judge mode based on function arg (which comes from group setting or global setting)
+            if (formatType === '3_judge' || formatType === 'federation_3_judge') {
                 const jScores = [j1, j2, j3].filter(s => typeof s === 'number' && !isNaN(s));
                 if (jScores.length < 3) return { averageScore: 0, tieBreakerScore: 0, jScores: [], superior: 0, time: 0, deductions: 0, timeDeduction: 0 };
                 
@@ -396,7 +413,7 @@
 
                 return { jScores, superior: j1, time, deductions, timeDeduction, averageScore, tieBreakerScore };
 
-            } else { // Standard Federation and Invitational
+            } else { // Standard (4 judges + superior = 5 inputs)
                 const jScores = [j1, j2, j3, j4].filter(s => typeof s === 'number' && !isNaN(s));
                 if (jScores.length < 4) return { averageScore: 0, tieBreakerScore: 0, jScores: [], superior: 0, time: 0, deductions: 0, timeDeduction: 0 };
                 
@@ -421,12 +438,8 @@
             if (!state || !state.qualifiers.comp2_all_round) return;
             state.qualifiers.comp2_all_round.forEach(athleteId => {
                 const athlete = allAthletes.find(a => a.id === athleteId);
-                // For Invitational, Comp 2 is Best Player, effectively just copying scores if not re-run, or empty if re-run
-                // If Invitational, we just initialize the score object so it appears in the list
                  if (competitionSettings.type === 'invitational') {
                      if (!athlete.scores.comp2) athlete.scores.comp2 = {};
-                     // If we want to carry over scores: athlete.scores.comp2 = JSON.parse(JSON.stringify(athlete.scores.comp1));
-                     // But usually finals are re-scored.
                  } else {
                      if (athlete) athlete.scores.comp2 = JSON.parse(JSON.stringify(athlete.scores.comp1));
                  }
@@ -525,7 +538,6 @@
             allAthletes.forEach(athlete => {
                 let groupKey;
                 if (competitionSettings.type === 'invitational') {
-                    // Group by Apparatus as well for Invitational
                     const app = athlete.apparatus ? athlete.apparatus.charAt(0).toUpperCase() + athlete.apparatus.slice(1).toLowerCase() : 'Unknown';
                     groupKey = `${athlete.agegroup} / ${athlete.gender} / ${app}`;
                 } else {
@@ -542,7 +554,7 @@
             sortedGroups.forEach(groupKey => {
                 const groupData = groupedAthletes[groupKey];
                 const state = competitionState[groupKey];
-                if (!state) return; // Should exist if set up correctly
+                if (!state) return; 
                 const isLocked = state.phase !== 'comp1_scoring';
 
                 const card = document.createElement('div');
@@ -553,6 +565,23 @@
                     lockButtonHtml = `<button data-group-key="${groupKey}" class="lock-btn owner-controls mt-4 w-full text-white font-bold py-2 px-4 rounded bg-red-600 hover:bg-red-700">Lock Comp 1</button>`;
                 }
 
+                // Judge format selection logic for Invitational (or general flexible scoring)
+                let formatSelectorHtml = '';
+                if (!isLocked) {
+                    const currentFormat = state.judgeFormat || 'standard';
+                    formatSelectorHtml = `
+                        <div class="mt-2 owner-controls bg-gray-50 p-2 rounded">
+                            <span class="text-xs font-semibold text-gray-500 block mb-1">Judge Format</span>
+                            <select data-group-key="${groupKey}" class="judge-format-select text-xs border border-gray-300 rounded p-1 w-full">
+                                <option value="standard" ${currentFormat === 'standard' ? 'selected' : ''}>5 Judges (Standard)</option>
+                                <option value="3_judge" ${currentFormat === '3_judge' ? 'selected' : ''}>3 Judges</option>
+                            </select>
+                        </div>
+                    `;
+                } else {
+                    formatSelectorHtml = `<div class="mt-2 text-xs text-gray-500">Format: ${state.judgeFormat === '3_judge' ? '3 Judges' : '5 Judges'}</div>`;
+                }
+
                 card.innerHTML = `
                     <div>
                         <div class="flex justify-between items-start">
@@ -560,6 +589,7 @@
                              <span class="text-xs font-semibold px-2 py-1 rounded-full ${isLocked ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}">${isLocked ? 'Finals' : 'Scoring Comp 1'}</span>
                         </div>
                         <span class="text-sm text-gray-600">${groupData.count} Athletes</span>
+                        ${formatSelectorHtml}
                     </div>
                     <div class="mt-4 flex flex-col space-y-2">
                          <button data-group-key="${groupKey}" class="group-btn w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded">
@@ -614,7 +644,6 @@
             
             let actionButtonsHtml = '<div class="flex flex-wrap gap-4 mb-6 owner-controls">';
             if (competitionSettings.runComp2 && !state.comp2_locked) {
-                 // For Invitational, Comp 2 is Best Player Championship
                  const btnText = isInvitational ? "Declare Best Player Finalists" : "Declare Comp 2 from Comp 1";
                  const lockText = isInvitational ? "Lock Best Player Champ" : "Lock Comp 2";
 
@@ -692,7 +721,6 @@
         function getAthleteRowHtml(athlete, scoreType, isLocked = false) {
              const editButton = `<button data-id="${athlete.id}" class="edit-athlete-btn ml-2 text-gray-400 hover:text-indigo-600"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="pointer-events: none;"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg></button>`;
              
-             // Invitational Logic: Only enable button for assigned apparatus
              let isPole = true, isRope = true, isHang = isHangingEligible(athlete);
              
              if (competitionSettings.type === 'invitational') {
@@ -819,20 +847,38 @@
             });
             container.innerHTML = finalHtml;
         };
+        
         function displayTeamResults(scoreType, containerId) {
-            if (competitionSettings.type === 'invitational') return; // Team score logic for Invitational? Usually NO, unless specified. I'll hide for now or keep standard.
-
             const container = document.querySelector(containerId);
             const teams = {};
-            allAthletes.forEach(a => { if(a[`${scoreType}_totalScore`] > 0) { const key = `${a.team}|${a.agegroup}|${a.gender}`; if(!teams[key]) teams[key] = { team: a.team, agegroup: a.agegroup, gender: a.gender, athletes: [] }; teams[key].athletes.push(a); } });
-            const qualifiedTeams = Object.values(teams).filter(t => t.athletes.length >= 5);
-            if(qualifiedTeams.length === 0){ container.innerHTML = `<h4 class="text-lg font-semibold text-gray-800 mb-2">Team Results</h4><p class="text-center py-8 text-gray-500">No qualified teams.</p>`; return; }
+            const scoresToCount = competitionSettings.teamCount || 5;
 
-            qualifiedTeams.forEach(t => { t.athletes.sort((a,b) => b[`${scoreType}_totalScore`] - a[`${scoreType}_totalScore`]); t.teamTotal = t.athletes.slice(0, 5).reduce((s,a)=>s+a[`${scoreType}_totalScore`],0); });
+            // Group athletes by Team + AgeGroup + Gender (ignoring apparatus for Invitational grouping)
+            allAthletes.forEach(a => { 
+                if(a[`${scoreType}_totalScore`] > 0) { 
+                    const key = `${a.team}|${a.agegroup}|${a.gender}`; 
+                    if(!teams[key]) teams[key] = { team: a.team, agegroup: a.agegroup, gender: a.gender, athletes: [] }; 
+                    teams[key].athletes.push(a); 
+                } 
+            });
+
+            // Filter teams that have at least 1 athlete, but usually we care about the top N
+            const qualifiedTeams = Object.values(teams);
+            
+            if(qualifiedTeams.length === 0){ container.innerHTML = `<h4 class="text-lg font-semibold text-gray-800 mb-2">Team Results</h4><p class="text-center py-8 text-gray-500">No scored teams.</p>`; return; }
+
+            qualifiedTeams.forEach(t => { 
+                // Sort athletes by total score descending
+                t.athletes.sort((a,b) => b[`${scoreType}_totalScore`] - a[`${scoreType}_totalScore`]); 
+                // Sum top N scores
+                t.teamTotal = t.athletes.slice(0, scoresToCount).reduce((s,a)=>s+a[`${scoreType}_totalScore`],0); 
+                t.contributingAthletes = t.athletes.slice(0, scoresToCount).length;
+            });
+
             const groupedTeams = {};
             qualifiedTeams.forEach(team => { const key = `${team.agegroup} / ${team.gender}`; if (!groupedTeams[key]) groupedTeams[key] = []; groupedTeams[key].push(team); });
             
-            let finalHtml = `<h4 class="text-lg font-semibold text-gray-800 mb-2">Team Championship Results</h4>`;
+            let finalHtml = `<h4 class="text-lg font-semibold text-gray-800 mb-2">Team Championship Results (Best ${scoresToCount} Scores)</h4>`;
             const sortedGroupKeys = Object.keys(groupedTeams).sort();
             sortedGroupKeys.forEach(groupKey => {
                 const teamsInGroup = groupedTeams[groupKey];
@@ -840,14 +886,15 @@
                 finalHtml += `
                      <div class="mt-6 p-4 border rounded-lg bg-gray-50">
                          <h5 class="font-semibold text-lg text-gray-800 mb-2">${groupKey}</h5>
-                         <div class="table-container border rounded-lg"><table class="w-full text-sm"><thead class="text-xs uppercase bg-gray-100 sticky top-0"><tr><th class="px-4 py-3">Rank</th><th class="px-4 py-3">Team</th><th class="px-4 py-3 text-center font-bold">Team Total</th></tr></thead>
+                         <div class="table-container border rounded-lg"><table class="w-full text-sm"><thead class="text-xs uppercase bg-gray-100 sticky top-0"><tr><th class="px-4 py-3">Rank</th><th class="px-4 py-3">Team</th><th class="px-4 py-3 text-center">Contributors</th><th class="px-4 py-3 text-center font-bold">Team Total</th></tr></thead>
                          <tbody class="divide-y bg-white">
-                             ${teamsInGroup.map((t, i) => `<tr class="hover:bg-gray-50"><td class="px-4 py-3 text-center font-bold">${i+1}</td><td class="px-4 py-3">${t.team}</td><td class="px-4 py-3 text-center font-bold text-indigo-600">${t.teamTotal.toFixed(3)}</td></tr>`).join('')}
+                             ${teamsInGroup.map((t, i) => `<tr class="hover:bg-gray-50"><td class="px-4 py-3 text-center font-bold">${i+1}</td><td class="px-4 py-3">${t.team}</td><td class="px-4 py-3 text-center">${t.contributingAthletes}</td><td class="px-4 py-3 text-center font-bold text-indigo-600">${t.teamTotal.toFixed(3)}</td></tr>`).join('')}
                          </tbody></table></div>
                      </div>`;
             });
             container.innerHTML = finalHtml;
         };
+
         function displayAllQualifiers(scoreType, containerId) {
             const container = document.querySelector(containerId);
             const renderList = (list) => {
@@ -877,7 +924,6 @@
                 if (!state || state.phase === 'comp1_scoring') return; 
 
                 if (competitionSettings.type === 'invitational') {
-                    // Just Best Player list for Invitational
                      if (competitionSettings.runComp2) {
                           finalHtml += `
                             <div class="mt-6 p-4 border rounded-lg bg-gray-50">
@@ -904,7 +950,6 @@
         function displayComp2Results() { 
             const container = document.getElementById('comp2-results');
             if (competitionSettings.type === 'invitational' && competitionSettings.runComp2) {
-                // If Comp 2 is Best Player, reuse the individual results view logic
                  displayIndividualResults('comp2', '#comp2-results');
             } else {
                 displayIndividualResults('comp2', '#comp2-results'); 
@@ -973,9 +1018,15 @@
             let q;
             const compsRef = collection(db, `/artifacts/${__app_id}/public/data/competitions`);
             
-            if (currentUser && currentUser.email === ADMIN_EMAIL) {
-                q = query(compsRef);
+            if (currentUser) {
+                // Logged in: See OWN competitions only (or all if admin)
+                if (currentUser.email === ADMIN_EMAIL) {
+                    q = query(compsRef);
+                } else {
+                    q = query(compsRef, where("ownerId", "==", currentUser.uid));
+                }
             } else {
+                // Guest: See only PUBLISHED competitions
                 q = query(compsRef, where("published", "==", true));
             }
 
@@ -1029,10 +1080,9 @@
                         
                         competitionSummary.textContent = `${formatName} | Running: ${runningParts.join(', ')}`;
                         
-                        // Update UI based on format
                          if (competitionSettings.type === 'invitational') {
                             document.getElementById('tab-comp2').textContent = 'Best Player Championship';
-                            document.getElementById('tab-comp3').classList.add('hidden'); // Usually Invitational doesn't have Comp 3
+                            document.getElementById('tab-comp3').classList.add('hidden'); 
                         } else {
                             document.getElementById('tab-comp2').textContent = 'Comp 2: All-Round';
                             document.getElementById('tab-comp3').classList.remove('hidden');
@@ -1104,16 +1154,20 @@
                         settings = {
                             type: compType,
                             runComp1: true,
-                            runComp2: bestPlayerCheckbox.checked, // Use Comp 2 slot for Best Player
-                            runComp3: false, // Invitational usually doesn't have Apparatus Champ
-                            bestPlayerCount: parseInt(bestPlayerQualifiersInput.value) || 1
+                            runComp2: bestPlayerCheckbox.checked, 
+                            runComp3: false,
+                            bestPlayerCount: parseInt(bestPlayerQualifiersInput.value) || 1,
+                            teamSize: parseInt(teamMaxSizeInput.value) || 6,
+                            teamCount: parseInt(teamCountScoresInput.value) || 5
                         };
                     } else {
                         settings = { 
                             type: compType,
                             runComp1: document.getElementById('comp1').checked, 
                             runComp2: document.getElementById('comp2').checked, 
-                            runComp3: document.getElementById('comp3').checked 
+                            runComp3: document.getElementById('comp3').checked,
+                            teamSize: parseInt(teamMaxSizeInput.value) || 6,
+                            teamCount: parseInt(teamCountScoresInput.value) || 5
                         };
                     }
                     
@@ -1130,7 +1184,19 @@
                     });
                     
                     const state = {};
-                    Object.keys(grouped).forEach(key => { state[key] = { phase: 'comp1_scoring', qualifiers: {}, comp2_declared: false, comp3_declared: false, comp2_locked: false, comp3_locked: false }; });
+                    // Initialize state with default format based on compType
+                    const defaultFormat = compType === 'federation_3_judge' ? '3_judge' : 'standard';
+                    Object.keys(grouped).forEach(key => { 
+                        state[key] = { 
+                            phase: 'comp1_scoring', 
+                            qualifiers: {}, 
+                            comp2_declared: false, 
+                            comp3_declared: false, 
+                            comp2_locked: false, 
+                            comp3_locked: false,
+                            judgeFormat: defaultFormat 
+                        }; 
+                    });
                     
                     const newComp = { name: competitionName, ownerId: currentUser.uid, ownerEmail: currentUser.email, createdAt: serverTimestamp(), allAthletes: parsedRoster, competitionSettings: settings, competitionState: state, imageUrl: competitionImageBase64, published: publishCompCheckbox.checked };
                     
@@ -1197,24 +1263,18 @@
 
                     if (competitionSettings.type === 'invitational') {
                          if (competitionSettings.runComp2) {
-                             // Check if this group/age-group allows best championship
-                             // We check the first athlete in the group as sample (assuming homogeneous group data)
                              const sampleAthlete = athletesInGroup[0];
                              const allowsBestChamp = sampleAthlete['best-championship'] && sampleAthlete['best-championship'].toLowerCase() === 'yes';
                              
                              if (allowsBestChamp) {
-                                 // Determine score function based on apparatus
                                  const app = sampleAthlete.apparatus ? sampleAthlete.apparatus.charAt(0).toUpperCase() : 'P';
                                  const count = competitionSettings.bestPlayerCount || 1;
-                                 
-                                 // Get qualifiers based on that specific apparatus score
                                  state.qualifiers.comp2_all_round = getQualifiers(athletesInGroup, a => a.scores.comp1[app]?.averageScore || 0, a => eventTieBreakerFn(a, app), count);
                              } else {
                                  state.qualifiers.comp2_all_round = [];
                              }
                          }
                     } else {
-                        // Standard logic
                         state.qualifiers.comp2_all_round = getQualifiers(athletesInGroup, a => a.comp1_totalScore, tieBreakerFn, 18);
                         state.qualifiers.comp3_pole = getQualifiers(athletesInGroup.filter(a => a.scores?.comp1?.P), a => a.scores.comp1.P.averageScore, a => eventTieBreakerFn(a, 'P'), 8);
                         state.qualifiers.comp3_rope = getQualifiers(athletesInGroup.filter(a => a.scores?.comp1?.R), a => a.scores.comp1.R.averageScore, a => eventTieBreakerFn(a, 'R'), 8);
@@ -1267,7 +1327,19 @@
 
                 currentScoring = { athleteId: athlete.id, eventType: scoreBtn.dataset.type, scoreType: scoreBtn.dataset.scoreType };
                 
-                if (competitionSettings.type === 'federation_3_judge') {
+                // Use group format preference if scoring Comp 1, else default to competition type logic or fallback
+                let groupKey;
+                if (competitionSettings.type === 'invitational') {
+                    const app = athlete.apparatus ? athlete.apparatus.charAt(0).toUpperCase() + athlete.apparatus.slice(1).toLowerCase() : 'Unknown';
+                    groupKey = `${athlete.agegroup} / ${athlete.gender} / ${app}`;
+                } else {
+                    groupKey = `${athlete.agegroup} / ${athlete.gender}`;
+                }
+
+                const state = competitionState[groupKey];
+                const format = state?.judgeFormat || (competitionSettings.type === 'federation_3_judge' ? '3_judge' : 'standard');
+
+                if (format === '3_judge') {
                     modalJ1Label.textContent = 'J1 / Superior';
                     modalJ4Wrapper.style.display = 'none';
                     modalSuperiorWrapper.style.display = 'none';
@@ -1284,7 +1356,7 @@
                 if(scoreData) { 
                     modalInputs.j1.value = scoreData.jScores?.[0] || ''; modalInputs.j2.value = scoreData.jScores?.[1] || ''; 
                     modalInputs.j3.value = scoreData.jScores?.[2] || '';
-                    if (competitionSettings.type !== 'federation_3_judge') {
+                    if (format !== '3_judge') {
                         modalInputs.j4.value = scoreData.jScores?.[3] || ''; 
                         modalInputs.superior.value = scoreData.superior || ''; 
                     }
@@ -1337,15 +1409,41 @@
             }
         });
         
+        // Listener for dynamic judge format change
+        document.body.addEventListener('change', async (e) => {
+            if (e.target.classList.contains('judge-format-select')) {
+                const groupKey = e.target.dataset.groupKey;
+                const newFormat = e.target.value;
+                if (competitionState[groupKey]) {
+                    competitionState[groupKey].judgeFormat = newFormat;
+                    // Save immediately to persist choice
+                    await saveStateToFirestore({ competitionState });
+                }
+            }
+        });
+        
         document.getElementById('modal-save-btn').addEventListener('click', () => {
             const { athleteId, eventType, scoreType } = currentScoring;
             const athlete = allAthletes.find(a => a.id === athleteId);
+            
+            // Determine format again to pass to calculator
+             let groupKey;
+             if (competitionSettings.type === 'invitational') {
+                 const app = athlete.apparatus ? athlete.apparatus.charAt(0).toUpperCase() + athlete.apparatus.slice(1).toLowerCase() : 'Unknown';
+                 groupKey = `${athlete.agegroup} / ${athlete.gender} / ${app}`;
+             } else {
+                 groupKey = `${athlete.agegroup} / ${athlete.gender}`;
+             }
+            const state = competitionState[groupKey];
+            const format = state?.judgeFormat || (competitionSettings.type === 'federation_3_judge' ? '3_judge' : 'standard');
+
             const scores = calculateScores({
                 j1: parseFloat(modalInputs.j1.value), j2: parseFloat(modalInputs.j2.value),
                 j3: parseFloat(modalInputs.j3.value), j4: parseFloat(modalInputs.j4.value),
                 superior: parseFloat(modalInputs.superior.value), time: parseFloat(modalInputs.time.value),
                 deductions: parseFloat(modalInputs.deductions.value) || 0,
-            }, competitionSettings.type);
+            }, format);
+            
             if (!athlete.scores) athlete.scores = {};
             if (!athlete.scores[scoreType]) athlete.scores[scoreType] = {};
             athlete.scores[scoreType][eventType] = scores;
@@ -1390,22 +1488,16 @@
         const parseCSV = (text) => {
             const lines = text.trim().split('\n');
             const headers = lines.shift().toLowerCase().trim().split(',').map(h => h.trim().replace(/\s+/g, ''));
-            
-            // Check headers based on selection? Or just greedy parse.
             const requiredBase = ['name', 'agegroup', 'team', 'gender'];
             if (!requiredBase.every(h => headers.includes(h))) { 
                 uploadError.textContent = `CSV must have headers: name, age group, team, gender.`; return null; 
             }
-            
-            // If Invitational is selected, we should check for extras, but for now let's just parse what we have.
-            // We'll validate strictly at startCompBtn if needed, or just let it slide.
-            
             return lines.map((line, index) => {
                 const values = line.split(',');
                 const athlete = { id: index, scores: { comp1:{}, comp2:{}, comp3:{} } };
                 headers.forEach((h, i) => {
                     let val = values[i] ? values[i].trim() : '';
-                    if (h === 'best-championship') h = 'best-championship'; // ensure consistent key
+                    if (h === 'best-championship') h = 'best-championship'; 
                     athlete[h] = val;
                 });
                 return athlete;
@@ -1472,7 +1564,6 @@
                     downloadCSV(csv, `${dashboardTitle.textContent}_${compType.replace('comp','Comp')}_AllRound_${cleanGroupKey}_${isDetailed ? 'Detailed' : 'Summary'}.csv`);
                 });
 
-                // Export Comp 3 logic for Federation
                 if (competitionSettings.type !== 'invitational') {
                     const comp3Scored = athletesInGroup.filter(a => a.scores?.comp3 && Object.keys(a.scores.comp3).length > 0);
                      if (comp3Scored.length > 0) {
