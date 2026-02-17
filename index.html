@@ -9,39 +9,30 @@
         /* Apple/System Font Stack */
         body { 
             font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif; 
-            -webkit-font-smoothing: antialiased;
-            -moz-osx-font-smoothing: grayscale;
-            background-color: #F5F5F7; /* Apple light gray background */
+            background-color: #f8fafc; /* Slate-50 */
+            color: #1e293b; /* Slate-800 */
         }
         
         /* Custom Scrollbar */
-        .table-container { max-height: 60vh; overflow-y: auto; }
+        .table-container { max-height: 65vh; overflow-y: auto; scrollbar-width: thin; }
         ::-webkit-scrollbar { width: 6px; height: 6px; }
         ::-webkit-scrollbar-track { background: transparent; }
-        ::-webkit-scrollbar-thumb { background: #d1d1d6; border-radius: 10px; }
-        ::-webkit-scrollbar-thumb:hover { background: #8e8e93; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
 
+        /* Utilities */
         input[type="number"]::-webkit-inner-spin-button,
         input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
         input[type="number"] { -moz-appearance: textfield; }
-
-        .page { display: none; opacity: 0; transition: opacity 0.3s ease; }
+        
+        .page { display: none; opacity: 0; transition: opacity 0.3s ease-in-out; }
         .page.active { display: block; opacity: 1; }
-
-        /* Apple-style Modal */
-        .modal-overlay { 
-            display: none; position: fixed; z-index: 50; left: 0; top: 0; width: 100%; height: 100%; 
-            background-color: rgba(0,0,0,0.3); backdrop-filter: blur(5px);
-            justify-content: center; align-items: center; 
-        }
-        .modal-overlay.active { display: flex; animation: fadeIn 0.2s ease-out; }
-
-        #loading-overlay { 
-            position: fixed; top: 0; left: 0; width: 100%; height: 100%; 
-            background-color: rgba(255, 255, 255, 0.9); backdrop-filter: blur(10px);
-            display: flex; justify-content: center; align-items: center; z-index: 100; 
-        }
-
+        
+        .modal-overlay { display: none; position: fixed; z-index: 50; left: 0; top: 0; width: 100%; height: 100%; overflow: auto; background-color: rgba(15, 23, 42, 0.6); backdrop-filter: blur(4px); justify-content: center; align-items: center; }
+        .modal-overlay.active { display: flex; }
+        
+        #loading-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(255, 255, 255, 0.9); display: flex; justify-content: center; align-items: center; z-index: 100; backdrop-filter: blur(5px); }
+        
         .owner-controls { display: none; }
         body.is-owner .owner-controls, body.is-admin .owner-controls { display: flex; }
         
@@ -49,44 +40,20 @@
         .admin-only { display: none !important; }
         body.is-admin .admin-only { display: flex !important; }
 
-        .comp-card { background-size: cover; background-position: center; transition: transform 0.2s ease; }
-        .comp-card:hover { transform: scale(1.02); }
-
-        /* Apple-style Inputs & Buttons */
-        .apple-input {
-            background-color: #f5f5f7;
-            border: 1px solid transparent;
-            border-radius: 12px;
-            transition: all 0.2s;
-        }
-        .apple-input:focus {
-            background-color: #fff;
-            border-color: #007AFF;
-            outline: none;
-            box-shadow: 0 0 0 4px rgba(0,122,255,0.1);
-        }
+        /* Card Hover Effects */
+        .comp-card { transition: transform 0.2s, box-shadow 0.2s; }
+        .comp-card:hover { transform: translateY(-4px); box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1); }
         
-        .btn-primary { background-color: #007AFF; color: white; border-radius: 9999px; transition: opacity 0.2s; }
-        .btn-primary:hover { opacity: 0.9; }
-        .btn-primary:disabled { background-color: #d1d1d6; cursor: not-allowed; opacity: 1; }
-
-        .btn-danger { background-color: #FF3B30; color: white; border-radius: 9999px; }
-        .btn-danger:hover { opacity: 0.9; }
-
-        .btn-secondary { background-color: #E5E5EA; color: #1C1C1E; border-radius: 9999px; }
-        .btn-secondary:hover { background-color: #d1d1d6; }
-
-        .card-base {
-            background-color: rgba(255, 255, 255, 0.8);
-            backdrop-filter: blur(20px);
-            border: 1px solid rgba(255, 255, 255, 0.3);
-            border-radius: 24px;
+        /* Hero Pattern */
+        .hero-pattern {
+            background-color: #1e293b;
+            background-image: radial-gradient(#334155 1px, transparent 1px);
+            background-size: 24px 24px;
         }
 
         /* Banner Fade Animation */
         .fade-text { animation: fadeEffect 1s; }
         @keyframes fadeEffect { from {opacity: 0;} to {opacity: 1;} }
-
     </style>
     <script>
         const __firebase_config = {
@@ -101,344 +68,390 @@
         const __app_id = "mallakkhamb";
     </script>
 </head>
-<body class="flex flex-col min-h-screen text-gray-900">
+<body class="flex flex-col min-h-screen">
 
     <div id="loading-overlay">
         <div class="text-center">
-            <svg class="animate-spin h-8 w-8 text-gray-800 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-            <p class="mt-4 text-sm font-medium text-gray-500 tracking-wide">Connecting...</p>
+            <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-slate-900 mx-auto"></div>
+            <p class="mt-4 text-slate-600 font-medium text-sm tracking-wide">ONE<span class="font-bold text-slate-900">MALLAKHAMB</span></p>
+        </div>
+    </div>
+
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm">
+        <div class="container mx-auto px-4 md:px-8 h-16 flex justify-between items-center">
+            <div class="flex flex-col justify-center">
+                <h1 class="text-xl md:text-2xl font-bold text-slate-900 leading-none tracking-tight">OneMallakhamb</h1>
+                <span class="text-[10px] md:text-xs text-slate-500 font-medium tracking-wide uppercase mt-0.5">by Mrugank Pathare</span>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <button id="admin-banner-btn" class="admin-only text-[10px] bg-slate-800 text-white px-3 py-1.5 rounded-full hover:bg-black transition mr-2 uppercase tracking-wider font-bold">Edit Banner</button>
+                
+                <div id="auth-status" class="flex items-center gap-3 bg-slate-50 border border-slate-200 rounded-full px-4 py-1.5 shadow-sm">
+                    <span id="user-email" class="text-xs font-semibold text-slate-600 hidden sm:block">Guest</span>
+                    <button id="login-btn" class="text-xs font-bold text-blue-600 hover:text-blue-800 uppercase tracking-wide">Login</button>
+                    <button id="logout-btn" class="text-xs font-bold text-red-600 hover:text-red-800 uppercase tracking-wide hidden">Logout</button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <div id="banner-settings-modal" class="modal-overlay">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg m-4 p-6">
+            <h3 class="text-xl font-bold text-slate-900 mb-2">Banner Settings</h3>
+            <p class="text-sm text-slate-500 mb-6">Manage the rotating text displayed on the dashboard.</p>
+            
+            <div class="space-y-4 mb-6">
+                <div class="flex gap-2">
+                    <input type="text" id="new-banner-text" class="w-full border border-slate-300 rounded-lg p-2.5 text-sm" placeholder="Enter new message...">
+                    <button id="add-banner-text-btn" class="bg-blue-600 text-white font-bold px-4 rounded-lg hover:bg-blue-700">+</button>
+                </div>
+                <ul id="banner-text-list" class="space-y-2 max-h-48 overflow-y-auto pr-1">
+                    </ul>
+            </div>
+
+            <div class="flex justify-end gap-3">
+                <button id="close-banner-modal" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 px-6 rounded-lg transition-colors">Close</button>
+            </div>
         </div>
     </div>
 
     <div class="container mx-auto p-4 md:p-8 flex-grow max-w-7xl">
-        <header class="flex flex-col items-center mb-10 relative">
-            <div class="text-center">
-                <h1 class="text-4xl md:text-5xl font-bold text-black tracking-tight mb-1">OneMallakhamb</h1>
-                <p class="text-lg text-gray-500 font-medium">by Mrugank Pathare</p>
-            </div>
-            
-            <div class="absolute right-0 top-0 flex flex-col items-end">
-                <p id="auth-status" class="text-xs text-gray-400 mt-2 mb-1">
-                    <span id="user-email" class="font-medium"></span>
-                </p>
-                <div class="flex gap-2">
-                    <button id="admin-banner-btn" class="admin-only text-xs bg-black text-white px-3 py-1 rounded-full hover:opacity-80 transition">Edit Banner</button>
-                    <button id="login-btn" class="text-xs bg-gray-200 text-gray-800 px-3 py-1 rounded-full hover:bg-gray-300 transition">Organizer Login</button>
-                    <button id="logout-btn" class="hidden text-xs bg-gray-200 text-red-600 px-3 py-1 rounded-full hover:bg-gray-300 transition">Logout</button>
-                </div>
-            </div>
-        </header>
-
-        <div id="banner-settings-modal" class="modal-overlay">
-            <div class="bg-white rounded-3xl shadow-2xl w-full max-w-lg m-4 p-8 transform transition-all">
-                <h3 class="text-2xl font-bold mb-4">Banner Settings</h3>
-                <p class="text-sm text-gray-500 mb-4">Manage rotating texts for the Guest Dashboard.</p>
-                
-                <div class="space-y-3 mb-6">
-                    <div class="flex gap-2">
-                        <input type="text" id="new-banner-text" class="apple-input w-full p-3" placeholder="Enter new banner text...">
-                        <button id="add-banner-text-btn" class="btn-primary px-6 py-2 font-bold">+</button>
-                    </div>
-                    <ul id="banner-text-list" class="space-y-2 max-h-48 overflow-y-auto pr-2">
-                        </ul>
-                </div>
-
-                <div class="flex justify-end gap-3">
-                    <button id="close-banner-modal" class="btn-secondary px-6 py-2 font-semibold">Close</button>
-                </div>
-            </div>
-        </div>
 
         <div id="login-page" class="page">
-             <main class="max-w-md mx-auto card-base bg-white p-10 shadow-xl">
-                <h2 class="text-3xl font-bold text-center text-gray-900 mb-8">Organizer Login</h2>
-                <div id="login-error" class="text-red-500 text-center mb-4 text-sm font-medium"></div>
+             <main class="max-w-sm mx-auto bg-white p-8 rounded-2xl shadow-xl border border-slate-100 mt-12">
+                <h2 class="text-2xl font-bold text-center text-slate-800 mb-2">Organizer Login</h2>
+                <p class="text-center text-slate-500 text-sm mb-8">Access your competition dashboard</p>
                 
-                <div class="mt-6">
-                    <button id="google-login-btn" class="flex w-full justify-center items-center gap-3 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 font-semibold py-3 px-6 rounded-2xl shadow-sm transition-all">
-                        <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8c-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4C12.955 4 4 12.955 4 24s8.955 20 20 20s20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"></path><path fill="#FF3D00" d="M6.306 14.691c-1.229 3.039-1.95 6.472-1.95 10.121s.721 7.082 1.95 10.121l-5.657 5.657C.26 35.842 0 30.09 0 24.813c0-5.277.26-10.028.706-15.78z"></path><path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-5.657-5.657C30.03 31.61 27.21 31.065 24 31.065c-4.111 0-7.75-1.977-9.986-5.06l-5.657 5.657C10.703 38.337 16.897 44 24 44z"></path><path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571l5.657 5.657C38.216 35.9 44 29.6 44 24c0-1.341-.138-2.65-.389-3.917z"></path></svg>
-                        Sign in with Google
-                    </button>
-                </div>
+                <div id="login-error" class="text-red-500 text-center mb-4 text-xs font-medium bg-red-50 p-2 rounded hidden"></div>
+                
+                <button id="google-login-btn" class="flex w-full justify-center items-center gap-3 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold py-3 px-6 rounded-xl transition-colors">
+                    <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8c-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4C12.955 4 4 12.955 4 24s8.955 20 20 20s20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"></path><path fill="#FF3D00" d="M6.306 14.691c-1.229 3.039-1.95 6.472-1.95 10.121s.721 7.082 1.95 10.121l-5.657 5.657C.26 35.842 0 30.09 0 24.813c0-5.277.26-10.028.706-15.78z"></path><path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-5.657-5.657C30.03 31.61 27.21 31.065 24 31.065c-4.111 0-7.75-1.977-9.986-5.06l-5.657 5.657C10.703 38.337 16.897 44 24 44z"></path><path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571l5.657 5.657C38.216 35.9 44 29.6 44 24c0-1.341-.138-2.65-.389-3.917z"></path></svg>
+                    Continue with Google
+                </button>
 
                 <div class="mt-8 text-center">
-                    <button id="back-to-lobby-btn" class="text-sm text-gray-500 hover:text-black transition">Back to Competitions</button>
+                    <button id="back-to-lobby-btn" class="text-xs text-slate-400 hover:text-slate-600 font-medium hover:underline">← Back to Competitions</button>
                 </div>
             </main>
         </div>
 
         <div id="lobby-page" class="page active">
-            <section class="card-base bg-white p-8 shadow-lg">
+            
+            <div class="hero-pattern rounded-3xl shadow-2xl mb-10 overflow-hidden relative text-white">
+                <div class="absolute inset-0 bg-gradient-to-r from-slate-900/90 to-blue-900/80"></div>
+                <div class="relative z-10 px-8 py-12 md:py-16 text-center">
+                    <h2 class="text-3xl md:text-4xl font-bold mb-4 tracking-tight">OneMallakhamb</h2>
+                    <div class="w-24 h-1 bg-blue-500 mx-auto mb-6 rounded-full"></div>
+                    <p class="text-slate-200 text-lg md:text-xl font-light italic">"Our Game Is Evolving, So Are We!"</p>
+                </div>
+            </div>
+
+            <section class="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100">
                  <div class="flex flex-col sm:flex-row justify-between items-center mb-8 gap-4">
-                    <h2 class="text-3xl font-bold text-gray-900">Competitions</h2>
-                    <div class="flex-grow max-w-md w-full mx-4">
-                        <input type="search" id="search-comp-input" placeholder="Search..." class="apple-input w-full p-3 text-sm shadow-sm">
+                    <h2 class="text-2xl font-bold text-slate-800 tracking-tight">Live Competitions</h2>
+                    <div class="flex items-center gap-3 w-full sm:w-auto flex-grow max-w-md">
+                        <div class="relative w-full">
+                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                                <svg class="h-5 w-5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                            </div>
+                            <input type="search" id="search-comp-input" placeholder="Search events..." class="pl-10 block w-full border border-slate-300 rounded-xl shadow-sm p-2.5 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all">
+                        </div>
+                        <button id="create-comp-btn" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2.5 px-6 rounded-xl shadow-md hidden whitespace-nowrap transition-colors">Create New</button>
                     </div>
-                    <button id="create-comp-btn" class="btn-primary py-2 px-6 font-semibold shadow-md hidden w-full sm:w-auto">Create New</button>
                 </div>
+                
                 <div id="competition-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-                    <p class="text-center text-gray-400 py-12 col-span-full font-medium">No competitions found.</p>
+                    <p class="text-center text-slate-400 py-12 col-span-full italic">No competitions found.</p>
                 </div>
-                <div id="lobby-pagination" class="mt-8 flex justify-center items-center gap-4"></div>
+                <div id="lobby-pagination" class="mt-10 flex justify-center items-center gap-4"></div>
             </section>
         </div>
 
-
         <div id="setup-page" class="page">
-            <main class="card-base bg-white p-8 shadow-xl max-w-4xl mx-auto">
-                 <button id="back-to-lobby-btn-setup" class="text-sm text-gray-500 hover:text-black mb-6 font-medium">&larr; Back</button>
-                <h2 class="text-3xl font-bold text-gray-900 mb-8 text-center">Create Competition</h2>
+            <main class="max-w-4xl mx-auto bg-white p-8 rounded-3xl shadow-xl border border-slate-100">
+                 <button id="back-to-lobby-btn-setup" class="text-xs font-semibold text-slate-500 hover:text-blue-600 mb-6 flex items-center gap-1 transition-colors">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
+                    Back to Lobby
+                </button>
+                <h2 class="text-3xl font-bold text-slate-900 mb-8 text-center tracking-tight">Create New Competition</h2>
+                
                 <div id="setup-error" class="text-red-500 text-center mb-6 text-sm font-medium"></div>
                 
                 <div class="space-y-8">
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                          <div>
-                             <label class="block text-xs font-bold uppercase text-gray-500 mb-1 ml-1">Competition Name</label>
-                             <input type="text" id="competition-name" class="apple-input block w-full p-3">
+                             <label class="block text-sm font-semibold text-slate-700 mb-1">Competition Name</label>
+                             <input type="text" id="competition-name" class="block w-full border border-slate-300 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all">
                         </div>
                         <div>
-                             <label class="block text-xs font-bold uppercase text-gray-500 mb-1 ml-1">Passcode (6-digits)</label>
-                             <input type="password" id="organizer-passcode" maxlength="6" class="apple-input block w-full p-3" placeholder="••••••">
-                             <p class="text-xs text-gray-400 mt-2 ml-1">Required to lock, publish, or delete.</p>
+                             <label class="block text-sm font-semibold text-slate-700 mb-1">Organizer Passcode (6-digits)</label>
+                             <input type="password" id="organizer-passcode" maxlength="6" class="block w-full border border-slate-300 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 outline-none" placeholder="******">
+                             <p class="text-[10px] text-slate-400 mt-1 uppercase tracking-wide">Required for admin actions</p>
                         </div>
-                    </div>
+                     </div>
 
                      <div>
-                        <label class="block text-xs font-bold uppercase text-gray-500 mb-1 ml-1">Cover Image</label>
-                        <input type="file" id="comp-image-input" accept="image/*" class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"/>
-                        <img id="image-preview" class="mt-4 rounded-2xl max-h-40 hidden shadow-md" />
-                    </div>
-
-                     <div class="flex items-center bg-gray-50 p-4 rounded-2xl">
-                        <input id="publish-comp-checkbox" type="checkbox" class="h-5 w-5 text-blue-600 rounded focus:ring-blue-500 border-gray-300">
-                        <label for="publish-comp-checkbox" class="ml-3 block text-sm font-medium text-gray-900">Publish immediately to public lobby</label>
-                    </div>
-                </div>
-
-                <hr class="my-8 border-gray-100">
-
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-10">
-                    <div>
-                        <h3 class="text-xl font-bold text-gray-900 mb-4">1. Upload Roster</h3>
-                        <p id="csv-instruction" class="text-gray-500 mb-4 text-sm bg-gray-50 p-3 rounded-xl">CSV columns: <strong>name, age group, team, gender</strong>.</p>
-                        <input type="file" id="csv-file-input" accept=".csv" class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"/>
-                        <div id="upload-error" class="text-red-500 mt-2 text-sm font-medium"></div>
-                    </div>
-                    <div>
-                        <h3 class="text-xl font-bold text-gray-900 mb-4">2. Select Format</h3>
-                        <div class="space-y-3">
-                            <label class="flex items-center p-3 border border-gray-200 rounded-xl cursor-pointer hover:bg-gray-50 transition">
-                                <input type="radio" id="fed-format" name="comp-type" value="federation" class="h-4 w-4 text-blue-600 border-gray-300 focus:ring-blue-500">
-                                <span class="ml-3 text-sm font-medium text-gray-900">Federation Format</span>
+                        <label class="block text-sm font-semibold text-slate-700 mb-2">Competition Image</label>
+                        <div class="flex items-center gap-4">
+                            <label class="cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium py-2 px-4 rounded-lg transition-colors">
+                                <span>Choose File</span>
+                                <input type="file" id="comp-image-input" accept="image/*" class="hidden"/>
                             </label>
-                             <label class="flex items-center p-3 border border-gray-200 rounded-xl cursor-pointer hover:bg-gray-50 transition">
-                                <input type="radio" id="invitational-format" name="comp-type" value="invitational" class="h-4 w-4 text-blue-600 border-gray-300 focus:ring-blue-500">
-                                <span class="ml-3 text-sm font-medium text-gray-900">Invitational Format</span>
-                            </label>
-                            
-                            <div class="mt-4 p-4 bg-gray-50 rounded-2xl">
-                                <h4 class="text-xs font-bold uppercase text-gray-500 mb-2">Team Settings</h4>
-                                <div class="grid grid-cols-2 gap-4">
-                                    <div>
-                                        <label class="block text-xs text-gray-500 mb-1">Max Team Size</label>
-                                        <input type="number" id="team-max-size" min="1" value="6" class="apple-input w-full p-2 text-sm">
+                            <span class="text-xs text-slate-400">Optional. Max 1MB.</span>
+                        </div>
+                        <img id="image-preview" class="mt-4 rounded-xl max-h-48 object-cover shadow-sm hidden" />
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-8 border-t border-slate-100 pt-8">
+                        <div class="border-r-0 md:border-r border-slate-100 md:pr-8">
+                            <h3 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
+                                <span class="bg-blue-100 text-blue-600 text-xs font-bold px-2 py-1 rounded">1</span> Upload Roster
+                            </h3>
+                            <p id="csv-instruction" class="text-slate-600 mb-4 text-sm leading-relaxed">Select a CSV file with columns: <code class="bg-slate-100 px-1 py-0.5 rounded text-slate-800 font-mono text-xs">name, age group, team, gender</code>.</p>
+                            <input type="file" id="csv-file-input" accept=".csv" class="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 transition-colors"/>
+                            <div id="upload-error" class="text-red-500 mt-2 text-xs font-medium"></div>
+                        </div>
+                        <div>
+                            <h3 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
+                                <span class="bg-blue-100 text-blue-600 text-xs font-bold px-2 py-1 rounded">2</span> Select Format
+                            </h3>
+                            <div class="space-y-4">
+                                <div class="p-3 border border-slate-200 rounded-xl hover:border-blue-400 transition-colors cursor-pointer">
+                                    <div class="flex items-center">
+                                        <input type="radio" id="fed-format" name="comp-type" value="federation" class="h-4 w-4 text-blue-600 border-slate-300 focus:ring-blue-500">
+                                        <label for="fed-format" class="ml-3 block text-sm font-semibold text-slate-700 cursor-pointer">Federation Format</label>
                                     </div>
-                                    <div>
-                                        <label class="block text-xs text-gray-500 mb-1">Scores to Count</label>
-                                        <input type="number" id="team-count-scores" min="1" value="5" class="apple-input w-full p-2 text-sm">
+                                    <div id="federation-options" class="pl-7 mt-2 space-y-1 hidden">
+                                        <div class="flex items-center"><input id="comp1" type="checkbox" class="rounded text-blue-600" checked disabled><label for="comp1" class="ml-2 text-xs text-slate-600">Comp 1 (Team/Qualifiers)</label></div>
+                                        <div class="flex items-center"><input id="comp2" type="checkbox" class="rounded text-blue-600"><label for="comp2" class="ml-2 text-xs text-slate-600">Comp 2 (All-Round)</label></div>
+                                        <div class="flex items-center"><input id="comp3" type="checkbox" class="rounded text-blue-600"><label for="comp3" class="ml-2 text-xs text-slate-600">Comp 3 (Apparatus)</label></div>
                                     </div>
                                 </div>
-                            </div>
-
-                            <div id="federation-options" class="pl-2 space-y-2 hidden pt-2">
-                                <p class="text-xs font-bold text-gray-500 uppercase">Phases</p>
-                                <div class="flex items-center"><input id="comp1" type="checkbox" class="h-4 w-4 rounded text-blue-600" checked disabled><label for="comp1" class="ml-2 text-sm text-gray-700"><strong>Comp 1:</strong> Team & Qualifiers</label></div>
-                                <div class="flex items-center"><input id="comp2" type="checkbox" class="h-4 w-4 rounded text-blue-600"><label for="comp2" class="ml-2 text-sm text-gray-700"><strong>Comp 2:</strong> All-Round Champ</label></div>
-                                <div class="flex items-center"><input id="comp3" type="checkbox" class="h-4 w-4 rounded text-blue-600"><label for="comp3" class="ml-2 text-sm text-gray-700"><strong>Comp 3:</strong> Apparatus Champ</label></div>
-                            </div>
-                            
-                            <div id="invitational-options" class="pl-2 space-y-3 hidden pt-2">
-                                <div class="flex items-center">
-                                    <input id="best-player-checkbox" type="checkbox" class="h-4 w-4 text-blue-600 rounded border-gray-300">
-                                    <label for="best-player-checkbox" class="ml-2 text-sm text-gray-900">Hold Best Player Championship</label>
+                                <div class="p-3 border border-slate-200 rounded-xl hover:border-blue-400 transition-colors cursor-pointer">
+                                    <div class="flex items-center">
+                                        <input type="radio" id="invitational-format" name="comp-type" value="invitational" class="h-4 w-4 text-blue-600 border-slate-300 focus:ring-blue-500">
+                                        <label for="invitational-format" class="ml-3 block text-sm font-semibold text-slate-700 cursor-pointer">Invitational Format</label>
+                                    </div>
+                                    <div id="invitational-options" class="pl-7 mt-2 hidden">
+                                        <div class="flex items-center mb-2">
+                                            <input id="best-player-checkbox" type="checkbox" class="rounded text-blue-600">
+                                            <label for="best-player-checkbox" class="ml-2 text-xs text-slate-600">Best Player Championship</label>
+                                        </div>
+                                        <div id="best-player-count-wrapper" class="hidden flex items-center gap-2">
+                                            <label class="text-xs text-slate-600">Qualifiers:</label>
+                                            <input type="number" id="best-player-qualifiers" min="1" value="1" class="w-16 border border-slate-300 rounded text-xs p-1 text-center">
+                                        </div>
+                                    </div>
                                 </div>
-                                <div id="best-player-count-wrapper" class="hidden pl-6">
-                                    <label class="block text-xs text-gray-500 mb-1">Qualifiers per Age Group</label>
-                                    <input type="number" id="best-player-qualifiers" min="1" value="1" class="apple-input w-24 p-2 text-sm">
+                                
+                                <div class="mt-4 p-4 bg-slate-50 rounded-xl border border-slate-200">
+                                    <h4 class="text-xs font-bold text-slate-500 uppercase mb-3">Team Settings</h4>
+                                    <div class="grid grid-cols-2 gap-4">
+                                        <div>
+                                            <label class="block text-xs text-slate-500 mb-1">Max Team Size</label>
+                                            <input type="number" id="team-max-size" min="1" value="6" class="w-full border border-slate-300 rounded p-1.5 text-sm">
+                                        </div>
+                                        <div>
+                                            <label class="block text-xs text-slate-500 mb-1">Count Best</label>
+                                            <input type="number" id="team-count-scores" min="1" value="5" class="w-full border border-slate-300 rounded p-1.5 text-sm">
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
                     </div>
+                    
+                    <div class="flex items-center justify-center pt-4">
+                        <div class="flex items-center bg-slate-50 px-4 py-2 rounded-lg border border-slate-200">
+                            <input id="publish-comp-checkbox" type="checkbox" class="h-4 w-4 text-blue-600 border-slate-300 rounded focus:ring-blue-500">
+                            <label for="publish-comp-checkbox" class="ml-2 text-sm font-medium text-slate-700 select-none">Publish immediately</label>
+                        </div>
+                    </div>
                 </div>
+                
                 <div class="mt-10 text-center">
-                     <button id="start-comp-btn" class="btn-primary py-3 px-10 text-lg font-bold shadow-lg disabled:bg-gray-300 disabled:opacity-70 disabled:cursor-not-allowed" disabled>Create Competition</button>
+                     <button id="start-comp-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 px-10 rounded-xl shadow-lg shadow-blue-200 disabled:bg-slate-300 disabled:shadow-none disabled:cursor-not-allowed transition-all transform hover:-translate-y-0.5" disabled>Create Competition</button>
                 </div>
             </main>
         </div>
 
         <div id="dashboard-page" class="page">
-             <div id="guest-banner" class="w-full bg-black text-white p-6 text-center rounded-3xl mb-8 shadow-xl hidden">
-                 <div class="text-xs font-bold uppercase tracking-[0.2em] text-gray-400 mb-2">Online Judging Scorer & Points Display Tool</div>
-                 <div id="banner-rotating-text" class="text-xl md:text-2xl font-medium transition-opacity duration-500 min-h-[2rem] flex items-center justify-center fade-text"></div>
-             </div>
+             <div id="guest-banner" class="hidden w-full bg-slate-900 text-white p-5 rounded-2xl mb-8 shadow-xl text-center relative overflow-hidden transform transition-all hover:scale-[1.01] duration-300">
+                <div class="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500"></div>
+                <div class="absolute -top-10 -right-10 w-32 h-32 bg-white/5 rounded-full blur-2xl"></div>
+                <div class="absolute -bottom-10 -left-10 w-32 h-32 bg-blue-500/10 rounded-full blur-2xl"></div>
+                
+                <div class="relative z-10">
+                    <p class="text-[10px] font-bold tracking-[0.25em] text-slate-400 uppercase mb-2">Online Judging Scorer & Points Display Tool</p>
+                    <div id="banner-rotating-text" class="text-xl md:text-2xl font-bold transition-opacity duration-500 min-h-[1.75rem] flex items-center justify-center fade-text text-white/90"></div>
+                </div>
+            </div>
 
-             <section class="card-base bg-white p-6 md:p-8 shadow-lg mb-8">
-                <div class="flex flex-col lg:flex-row justify-between items-start gap-6">
-                    <div class="flex-grow">
-                         <button id="back-to-lobby-btn-dash" class="text-sm text-gray-500 hover:text-black mb-2 font-medium">&larr; Lobby</button>
-                         <h2 id="dashboard-title" class="text-3xl md:text-4xl font-bold text-gray-900 tracking-tight"></h2>
-                         <p id="competition-summary" class="text-sm font-medium text-gray-500 mt-2"></p>
+             <section class="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100 mb-8">
+                <div class="flex flex-col md:flex-row justify-between items-start md:items-end gap-6">
+                    <div class="flex gap-6 items-center">
+                         <img id="dashboard-image" class="w-24 h-24 object-cover rounded-2xl shadow-md border border-slate-100 hidden" />
+                         <div>
+                             <button id="back-to-lobby-btn-dash" class="text-xs font-bold text-slate-400 hover:text-slate-600 mb-1 uppercase tracking-wide">← Lobby</button>
+                             <h2 id="dashboard-title" class="text-3xl md:text-4xl font-extrabold text-slate-900 tracking-tight"></h2>
+                             <p id="competition-summary" class="text-sm font-medium text-blue-600 mt-1"></p>
+                        </div>
                     </div>
-                    <div class="flex flex-col sm:flex-row gap-3 items-end lg:items-center">
-                         <div class="owner-controls flex flex-wrap gap-2 justify-end">
-                            <button id="publish-toggle-btn" class="text-white font-semibold py-2 px-5 rounded-full shadow-md text-sm transition-transform hover:scale-105"></button>
-                            <button id="export-summary-btn" class="bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-5 rounded-full shadow-md text-sm">Summary CSV</button>
-                            <button id="export-detailed-btn" class="bg-teal-600 hover:bg-teal-700 text-white font-semibold py-2 px-5 rounded-full shadow-md text-sm">Detailed CSV</button>
-                            <button id="delete-comp-btn" class="bg-red-500 hover:bg-red-600 text-white font-semibold py-2 px-5 rounded-full shadow-md text-sm">Delete</button>
-                         </div>
-                         <img id="dashboard-image" class="w-32 h-20 object-cover rounded-2xl shadow-md hidden" />
+                    
+                    <div class="flex flex-wrap gap-2 items-center owner-controls">
+                        <button id="publish-toggle-btn" class="text-xs font-bold py-2 px-4 rounded-lg shadow-sm border transition-all"></button>
+                        <button id="export-summary-btn" class="bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold py-2 px-4 rounded-lg shadow-sm">Summary CSV</button>
+                        <button id="export-detailed-btn" class="bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold py-2 px-4 rounded-lg shadow-sm">Detailed CSV</button>
+                        <button id="delete-comp-btn" class="bg-red-50 hover:bg-red-100 text-red-600 border border-red-100 text-xs font-bold py-2 px-4 rounded-lg">Delete</button>
                     </div>
                 </div>
             </section>
             
-            <section id="group-selection-section" class="card-base bg-white p-6 md:p-8 shadow-lg mb-8">
-                <h3 class="text-2xl font-bold text-gray-900 mb-6">Select Group</h3>
-                <div id="group-selection-dashboard" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+            <section id="group-selection-section" class="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100 mb-8">
+                <h3 class="text-lg font-bold text-slate-800 mb-6 flex items-center gap-2">
+                    <span class="w-2 h-6 bg-blue-500 rounded-full"></span> Scoring Groups
+                </h3>
+                <div id="group-selection-dashboard" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5"></div>
             </section>
 
-            <section class="card-base bg-white p-6 md:p-8 shadow-lg">
-                <div class="border-b border-gray-100 mb-6">
-                    <nav class="-mb-px flex space-x-6 overflow-x-auto" id="results-tabs">
-                         <a href="#comp1-results" class="tab-btn border-blue-500 text-blue-600 whitespace-nowrap py-4 px-2 border-b-2 font-semibold text-sm transition-colors">Comp 1 Results</a>
-                         <a href="#comp2-results" id="tab-comp2" class="tab-btn border-transparent text-gray-500 hover:text-gray-900 whitespace-nowrap py-4 px-2 border-b-2 font-semibold text-sm transition-colors">Comp 2</a>
-                         <a href="#comp3-results" id="tab-comp3" class="tab-btn border-transparent text-gray-500 hover:text-gray-900 whitespace-nowrap py-4 px-2 border-b-2 font-semibold text-sm transition-colors">Comp 3</a>
+            <section class="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100">
+                <div class="border-b border-slate-100 mb-6">
+                    <nav class="flex space-x-8" id="results-tabs">
+                         <a href="#comp1-results" class="tab-btn border-b-2 border-blue-600 text-blue-600 font-bold text-sm pb-3 transition-colors">Comp 1 Results</a>
+                         <a href="#comp2-results" id="tab-comp2" class="tab-btn border-b-2 border-transparent text-slate-500 hover:text-slate-700 font-medium text-sm pb-3 transition-colors">Comp 2</a>
+                         <a href="#comp3-results" id="tab-comp3" class="tab-btn border-b-2 border-transparent text-slate-500 hover:text-slate-700 font-medium text-sm pb-3 transition-colors">Comp 3</a>
                     </nav>
                 </div>
 
-                <div id="results-filters" class="mb-6 p-5 bg-gray-50 border border-gray-100 rounded-2xl hidden">
-                    <h4 class="text-xs font-bold uppercase text-gray-400 mb-3">Filter Results</h4>
+                <div id="results-filters" class="mb-8 p-5 bg-slate-50 border border-slate-100 rounded-2xl hidden">
+                    <h4 class="text-xs font-bold text-slate-400 uppercase mb-3">Filter Data</h4>
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                         <div>
-                            <select id="filter-age" class="apple-input block w-full p-2 text-sm font-medium text-gray-700"><option value="All">Age: All</option></select>
+                            <select id="filter-age" class="block w-full bg-white border border-slate-200 rounded-lg p-2.5 text-sm text-slate-700 focus:ring-2 focus:ring-blue-100 outline-none"><option value="All">Age: All</option></select>
                         </div>
                         <div>
-                            <select id="filter-gender" class="apple-input block w-full p-2 text-sm font-medium text-gray-700"><option value="All">Gender: All</option></select>
+                            <select id="filter-gender" class="block w-full bg-white border border-slate-200 rounded-lg p-2.5 text-sm text-slate-700 focus:ring-2 focus:ring-blue-100 outline-none"><option value="All">Gender: All</option></select>
                         </div>
                         <div>
-                            <select id="filter-team" class="apple-input block w-full p-2 text-sm font-medium text-gray-700"><option value="All">Team: All</option></select>
+                            <select id="filter-team" class="block w-full bg-white border border-slate-200 rounded-lg p-2.5 text-sm text-slate-700 focus:ring-2 focus:ring-blue-100 outline-none"><option value="All">Team: All</option></select>
                         </div>
                     </div>
                 </div>
 
                 <div id="results-content">
-                    <div id="comp1-results" class="tab-content animate-fade"></div>
-                    <div id="comp2-results" class="tab-content hidden animate-fade"></div>
-                    <div id="comp3-results" class="tab-content hidden animate-fade"></div>
+                    <div id="comp1-results" class="tab-content"></div>
+                    <div id="comp2-results" class="tab-content hidden"></div>
+                    <div id="comp3-results" class="tab-content hidden"></div>
                 </div>
             </section>
         </div>
 
         <div id="group-scoring-page" class="page"></div>
-        
         <div id="finals-scoring-page" class="page"></div>
 
     </div>
 
     <div id="scoring-modal" class="modal-overlay">
-        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-3xl m-4 overflow-hidden">
-            <div class="p-6 border-b border-gray-100 bg-gray-50"><h3 id="modal-title" class="text-xl font-bold text-gray-900">Score Event</h3></div>
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-3xl m-4 overflow-hidden">
+            <div class="p-6 border-b border-slate-100 bg-slate-50 flex justify-between items-center">
+                <h3 id="modal-title" class="text-lg font-bold text-slate-800">Score Event</h3>
+                <button id="modal-cancel-btn" class="text-slate-400 hover:text-slate-600 font-bold text-xl">&times;</button>
+            </div>
             <div class="p-8">
                 <div class="grid grid-cols-2 md:grid-cols-4 gap-6">
-                    <div><label id="modal-j1-label" class="block text-xs font-bold uppercase text-gray-500 mb-1">Judge 1</label><input type="number" step="0.1" id="modal-j1" class="apple-input w-full p-3 text-center text-lg font-medium"></div>
-                    <div><label class="block text-xs font-bold uppercase text-gray-500 mb-1">Judge 2</label><input type="number" step="0.1" id="modal-j2" class="apple-input w-full p-3 text-center text-lg font-medium"></div>
-                    <div><label class="block text-xs font-bold uppercase text-gray-500 mb-1">Judge 3</label><input type="number" step="0.1" id="modal-j3" class="apple-input w-full p-3 text-center text-lg font-medium"></div>
-                    <div id="modal-j4-wrapper"><label class="block text-xs font-bold uppercase text-gray-500 mb-1">Judge 4</label><input type="number" step="0.1" id="modal-j4" class="apple-input w-full p-3 text-center text-lg font-medium"></div>
-                    <div id="modal-superior-wrapper"><label class="block text-xs font-bold uppercase text-gray-500 mb-1">Superior</label><input type="number" step="0.1" id="modal-superior" class="apple-input w-full p-3 text-center text-lg font-medium"></div>
-                    <div><label class="block text-xs font-bold uppercase text-gray-500 mb-1">Time (sec)</label><input type="number" id="modal-time" class="apple-input w-full p-3 text-center text-lg font-medium"></div>
-                    <div class="col-span-2"><label class="block text-xs font-bold uppercase text-gray-500 mb-1">Deductions</label><input type="number" step="0.1" id="modal-deductions" value="0" class="apple-input w-full p-3 text-center text-lg font-medium"></div>
+                    <div><label id="modal-j1-label" class="block text-xs font-bold text-slate-500 mb-1">Judge 1</label><input type="number" step="0.1" id="modal-j1" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none"></div>
+                    <div><label class="block text-xs font-bold text-slate-500 mb-1">Judge 2</label><input type="number" step="0.1" id="modal-j2" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none"></div>
+                    <div><label class="block text-xs font-bold text-slate-500 mb-1">Judge 3</label><input type="number" step="0.1" id="modal-j3" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none"></div>
+                    <div id="modal-j4-wrapper"><label class="block text-xs font-bold text-slate-500 mb-1">Judge 4</label><input type="number" step="0.1" id="modal-j4" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none"></div>
+                    <div id="modal-superior-wrapper"><label class="block text-xs font-bold text-slate-500 mb-1">Superior</label><input type="number" step="0.1" id="modal-superior" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none"></div>
+                    <div><label class="block text-xs font-bold text-slate-500 mb-1">Time (s)</label><input type="number" id="modal-time" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none"></div>
+                    <div class="col-span-2"><label class="block text-xs font-bold text-slate-500 mb-1">Penalties</label><input type="number" step="0.1" id="modal-deductions" value="0" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none"></div>
                 </div>
             </div>
-            <div class="px-8 py-6 bg-gray-50 flex justify-end gap-3">
-                <button id="modal-cancel-btn" class="btn-secondary px-6 py-2 font-semibold">Cancel</button>
-                <button id="modal-save-btn" class="btn-primary px-6 py-2 font-semibold shadow-lg">Save Score</button>
+            <div class="p-6 bg-slate-50 border-t border-slate-100 flex justify-end">
+                <button id="modal-save-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-8 rounded-xl shadow-md transition-colors">Save Score</button>
             </div>
         </div>
     </div>
     
     <div id="edit-athlete-modal" class="modal-overlay">
-        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-md m-4">
-            <div class="p-6 border-b border-gray-100"><h3 class="text-xl font-bold">Edit Athlete</h3></div>
-            <div class="p-6 space-y-5">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-md m-4 p-6">
+            <h3 class="text-xl font-bold text-slate-800 mb-4">Edit Athlete</h3>
+            <div class="space-y-4">
                 <div>
-                    <label class="block text-xs font-bold uppercase text-gray-500 mb-1">Name</label>
-                    <input type="text" id="edit-athlete-name" class="apple-input w-full p-3">
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Name</label>
+                    <input type="text" id="edit-athlete-name" class="w-full border border-slate-300 rounded-lg p-2.5">
                 </div>
                 <div>
-                    <label class="block text-xs font-bold uppercase text-gray-500 mb-1">Team</label>
-                    <select id="edit-athlete-team-select" class="apple-input w-full p-3 mb-2"></select>
-                    <input type="text" id="edit-athlete-team-custom" class="apple-input w-full p-3 hidden" placeholder="Enter new team name">
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Team</label>
+                    <select id="edit-athlete-team-select" class="w-full border border-slate-300 rounded-lg p-2.5 bg-white mb-2"></select>
+                    <input type="text" id="edit-athlete-team-custom" class="w-full border border-slate-300 rounded-lg p-2.5 hidden" placeholder="Enter new team name">
                 </div>
             </div>
-            <div class="px-6 py-4 bg-gray-50 rounded-b-3xl flex justify-end gap-3">
-                <button id="edit-athlete-cancel-btn" class="btn-secondary px-5 py-2 font-semibold">Cancel</button>
-                <button id="edit-athlete-save-btn" class="btn-primary px-5 py-2 font-semibold">Save</button>
+            <div class="mt-6 flex justify-end gap-3">
+                <button id="edit-athlete-cancel-btn" class="text-slate-500 hover:text-slate-700 font-medium px-4">Cancel</button>
+                <button id="edit-athlete-save-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded-lg">Save</button>
             </div>
         </div>
     </div>
 
     <div id="security-code-modal" class="modal-overlay">
-        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-sm m-4 text-center p-8">
-            <h3 class="text-xl font-bold text-gray-900 mb-2">Passcode Required</h3>
-            <p class="text-sm text-gray-500 mb-6">Enter the 6-digit organizer passcode.</p>
-            <input type="password" id="security-code-input" maxlength="6" class="apple-input w-full p-4 text-center text-2xl tracking-[0.5em] font-mono mb-2" placeholder="••••••">
-            <p id="security-code-error" class="text-xs text-red-500 font-bold hidden h-4">Incorrect passcode</p>
-            
-            <div class="flex justify-center gap-3 mt-6">
-                <button id="security-code-cancel-btn" class="btn-secondary px-6 py-2 font-semibold">Cancel</button>
-                <button id="security-code-confirm-btn" class="btn-primary px-6 py-2 font-semibold">Submit</button>
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm m-4 p-6 text-center">
+            <div class="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4 text-blue-600">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900">Passcode Required</h3>
+            <p class="text-sm text-slate-500 mb-4">Enter organizer code to proceed</p>
+            <input type="password" id="security-code-input" maxlength="6" class="w-full border border-slate-300 rounded-lg p-3 text-center text-xl tracking-[0.5em] font-mono focus:border-blue-500 outline-none" placeholder="******">
+            <p id="security-code-error" class="text-xs text-red-500 mt-2 hidden font-medium">Incorrect passcode</p>
+            <div class="mt-6 flex gap-3">
+                <button id="security-code-cancel-btn" class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 rounded-lg">Cancel</button>
+                <button id="security-code-confirm-btn" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 rounded-lg">Verify</button>
             </div>
         </div>
     </div>
 
     <div id="add-athlete-modal" class="modal-overlay">
-         <div class="bg-white rounded-3xl shadow-2xl w-full max-w-md m-4">
-            <div class="p-6 border-b border-gray-100"><h3 class="text-xl font-bold">Add Athlete</h3></div>
-            <div class="p-6 space-y-4">
-                 <p class="text-sm text-gray-500">Group: <span id="add-athlete-group-label" class="font-bold text-gray-800"></span></p>
+         <div class="bg-white rounded-2xl shadow-xl w-full max-w-md m-4 p-6">
+            <h3 class="text-xl font-bold text-slate-800 mb-1">Add New Athlete</h3>
+            <p class="text-sm text-slate-500 mb-4">Adding to: <span id="add-athlete-group-label" class="font-mono text-blue-600"></span></p>
+            <div class="space-y-4">
                 <div>
-                    <label class="block text-xs font-bold uppercase text-gray-500 mb-1">Name</label>
-                    <input type="text" id="add-athlete-name" class="apple-input w-full p-3">
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Name</label>
+                    <input type="text" id="add-athlete-name" class="w-full border border-slate-300 rounded-lg p-2.5">
                 </div>
                 <div>
-                    <label class="block text-xs font-bold uppercase text-gray-500 mb-1">Team</label>
-                    <select id="add-athlete-team-select" class="apple-input w-full p-3 mb-2"></select>
-                    <input type="text" id="add-athlete-team-custom" class="apple-input w-full p-3 hidden" placeholder="Enter new team name">
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Team</label>
+                    <select id="add-athlete-team-select" class="w-full border border-slate-300 rounded-lg p-2.5 bg-white mb-2"></select>
+                    <input type="text" id="add-athlete-team-custom" class="w-full border border-slate-300 rounded-lg p-2.5 hidden" placeholder="Enter new team name">
                 </div>
-                 <p id="add-athlete-error" class="text-xs text-red-500 font-bold hidden"></p>
+                 <p id="add-athlete-error" class="text-xs text-red-500 hidden"></p>
             </div>
-            <div class="px-6 py-4 bg-gray-50 rounded-b-3xl flex justify-end gap-3">
-                <button id="add-athlete-cancel-btn" class="btn-secondary px-5 py-2 font-semibold">Cancel</button>
-                <button id="add-athlete-save-btn" class="btn-primary px-5 py-2 font-semibold">Add</button>
+            <div class="mt-6 flex justify-end gap-3">
+                <button id="add-athlete-cancel-btn" class="text-slate-500 hover:text-slate-700 font-medium px-4">Cancel</button>
+                <button id="add-athlete-save-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded-lg">Add</button>
             </div>
         </div>
     </div>
 
     <div id="confirm-modal" class="modal-overlay">
-        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-md m-4 p-8 text-center">
-             <div class="mb-4 text-yellow-500 bg-yellow-50 w-16 h-16 rounded-full flex items-center justify-center mx-auto">
-                <svg class="h-8 w-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-md m-4 p-6 text-center">
+            <div class="w-14 h-14 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-4 text-amber-500">
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
             </div>
-            <h3 id="confirm-modal-title" class="text-xl font-bold text-gray-900 mb-2">Are you sure?</h3>
-            <p id="confirm-modal-text" class="text-sm text-gray-500 mb-8">This action cannot be undone.</p>
-            <div class="flex justify-center gap-3">
-                <button id="confirm-modal-cancel-btn" class="btn-secondary px-6 py-2 font-semibold">Cancel</button>
-                <button id="confirm-modal-confirm-btn" class="btn-danger px-6 py-2 font-semibold">Confirm</button>
+            <h3 id="confirm-modal-title" class="text-lg font-bold text-slate-900 mb-2">Are you sure?</h3>
+            <p id="confirm-modal-text" class="text-sm text-slate-500 mb-6">This action cannot be undone.</p>
+            <div class="flex gap-3 justify-center">
+                <button id="confirm-modal-cancel-btn" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 px-6 rounded-lg transition-colors">Cancel</button>
+                <button id="confirm-modal-confirm-btn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-6 rounded-lg transition-colors">Confirm</button>
             </div>
         </div>
     </div>
 
-    <footer class="text-center text-xs text-gray-400 p-8 mt-auto">
-        OneMallakhamb &bull; Created by Mrugank Pathare (<a href="mailto:mrugankpathare@icloud.com" class="hover:text-blue-600 transition">mrugankpathare@icloud.com</a>)
+    <footer class="text-center text-xs text-slate-400 py-8 mt-auto">
+        <p>OneMallakhamb &copy; 2026</p>
+        <p class="mt-1">Designed by Mrugank Pathare (<a href="mailto:mrugankpathare@icloud.com" class="text-blue-400 hover:underline">mrugankpathare@icloud.com</a>)</p>
     </footer>
     
     <script type="module">
@@ -542,7 +555,7 @@
         // --- Core Functions ---
         const switchPage = (pageId) => {
             Object.values(pages).forEach(page => page.classList.remove('active'));
-            pages[pageId]?.classList.add('active');
+            setTimeout(() => pages[pageId]?.classList.add('active'), 50);
             loadingOverlay.style.display = 'none';
         };
 
@@ -586,7 +599,6 @@
                 return;
             }
             
-            // Only show banner on dashboard page
             if (!pages.dashboard.classList.contains('active')) {
                  guestBanner.classList.add('hidden');
                  return;
@@ -595,7 +607,7 @@
 
             const updateText = () => {
                 bannerRotatingText.classList.remove('fade-text');
-                void bannerRotatingText.offsetWidth; // trigger reflow
+                void bannerRotatingText.offsetWidth; 
                 bannerRotatingText.textContent = bannerTexts[index];
                 bannerRotatingText.classList.add('fade-text');
                 index = (index + 1) % bannerTexts.length;
@@ -615,8 +627,8 @@
         
         function renderBannerSettingsList() {
             bannerTextList.innerHTML = bannerTexts.map((text, idx) => `
-                <li class="flex justify-between items-center bg-gray-50 p-2 rounded-lg">
-                    <span class="text-sm font-medium">${text}</span>
+                <li class="flex justify-between items-center bg-slate-50 p-2 rounded-lg border border-slate-100">
+                    <span class="text-sm font-medium text-slate-700">${text}</span>
                     <button class="text-red-500 hover:text-red-700 font-bold px-2" onclick="removeBannerText(${idx})">&times;</button>
                 </li>
             `).join('');
@@ -748,16 +760,16 @@
              const genders = [...new Set(allAthletes.map(a => a.gender))].sort();
              const teams = [...new Set(allAthletes.map(a => a.team))].sort();
 
-             const fill = (id, list) => {
+             const fill = (id, list, label) => {
                  const el = document.getElementById(id);
                  if(!el) return;
                  const oldVal = el.value;
-                 el.innerHTML = '<option value="All">All</option>' + list.map(i => `<option value="${i}">${i}</option>`).join('');
+                 el.innerHTML = `<option value="All">${label}: All</option>` + list.map(i => `<option value="${i}">${i}</option>`).join('');
                  if(list.includes(oldVal)) el.value = oldVal;
              };
-             fill('filter-age', ages);
-             fill('filter-gender', genders);
-             fill('filter-team', teams);
+             fill('filter-age', ages, 'Age');
+             fill('filter-gender', genders, 'Gender');
+             fill('filter-team', teams, 'Team');
              document.getElementById('results-filters').classList.remove('hidden');
         }
 
@@ -816,24 +828,20 @@
             const paginatedComps = filteredComps.slice(start, end);
 
             if (paginatedComps.length === 0) {
-                competitionList.innerHTML = '<p class="text-center text-gray-400 py-12 col-span-full font-medium">No competitions found.</p>';
+                competitionList.innerHTML = '<p class="text-center text-slate-400 py-12 col-span-full italic">No active competitions found.</p>';
                 lobbyPagination.innerHTML = '';
                 return;
             }
             competitionList.innerHTML = paginatedComps.map(comp => `
-                <div class="comp-card group relative aspect-video rounded-3xl shadow-xl overflow-hidden text-white flex flex-col justify-end p-6 cursor-pointer" onclick="document.dispatchEvent(new CustomEvent('comp-card-click', {detail: '${comp.id}'}))">
-                    <div class="absolute inset-0 bg-cover bg-center transition-transform duration-500 group-hover:scale-110" style="background-image: url(${comp.imageUrl || 'https://placehold.co/600x400/007aff/ffffff?text=OneMallakhamb'})"></div>
-                    <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent"></div>
-                    
+                <div class="comp-card relative aspect-video rounded-2xl shadow-sm overflow-hidden text-white flex flex-col justify-end p-6" onclick="document.dispatchEvent(new CustomEvent('comp-card-click', {detail: '${comp.id}'}))" style="background-image: linear-gradient(to top, rgba(15, 23, 42, 0.9), rgba(15, 23, 42, 0)), url(${comp.imageUrl || 'https://placehold.co/600x400/1e293b/ffffff?text=Mallakhamb'}); cursor: pointer;">
                     <div class="relative z-10">
-                        <p class="font-bold text-2xl mb-1">${comp.name}</p>
-                        <p class="text-xs text-gray-300 opacity-90">By: ${comp.ownerEmail}</p>
-                    </div>
-
-                    <div class="absolute top-4 right-4 flex flex-col items-end gap-2 relative z-20">
-                         <button data-id="${comp.id}" class="view-comp-btn bg-white/20 hover:bg-white/40 text-white backdrop-blur-md font-semibold py-1 px-4 rounded-full text-xs transition border border-white/30">View</button>
-                        <div class="owner-controls">
-                            <button data-id="${comp.id}" class="delete-comp-lobby-btn bg-red-500 hover:bg-red-600 text-white font-bold py-1 px-3 rounded-full text-xs shadow-md">Del</button>
+                        <p class="font-bold text-xl md:text-2xl mb-1">${comp.name}</p>
+                        <p class="text-xs text-slate-300 font-medium tracking-wide mb-4">Host: ${comp.ownerEmail}</p>
+                        <div class="flex items-center gap-3">
+                            <button data-id="${comp.id}" class="view-comp-btn bg-white/10 hover:bg-white/20 backdrop-blur-sm border border-white/20 text-white font-semibold py-2 px-6 rounded-lg text-sm transition-all flex-grow">View Results</button>
+                            <div class="owner-controls">
+                                <button data-id="${comp.id}" data-name="${comp.name}" class="delete-comp-lobby-btn bg-red-500/80 hover:bg-red-600 text-white p-2 rounded-lg transition-colors"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -841,9 +849,9 @@
 
             let paginationHtml = '';
             if (totalPages > 1) {
-                paginationHtml += `<button id="prev-page-btn" class="px-4 py-2 text-sm font-medium text-gray-600 bg-white border border-gray-200 rounded-full hover:bg-gray-50 shadow-sm" ${lobbyCurrentPage === 1 ? 'disabled' : ''}>Previous</button>`;
-                paginationHtml += `<span class="text-sm text-gray-500 font-medium">Page ${lobbyCurrentPage} of ${totalPages}</span>`;
-                paginationHtml += `<button id="next-page-btn" class="px-4 py-2 text-sm font-medium text-gray-600 bg-white border border-gray-200 rounded-full hover:bg-gray-50 shadow-sm" ${lobbyCurrentPage === totalPages ? 'disabled' : ''}>Next</button>`;
+                paginationHtml += `<button id="prev-page-btn" class="px-4 py-2 text-sm font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors" ${lobbyCurrentPage === 1 ? 'disabled' : ''}>Previous</button>`;
+                paginationHtml += `<span class="text-sm text-slate-500 font-medium px-2">Page ${lobbyCurrentPage} / ${totalPages}</span>`;
+                paginationHtml += `<button id="next-page-btn" class="px-4 py-2 text-sm font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors" ${lobbyCurrentPage === totalPages ? 'disabled' : ''}>Next</button>`;
             }
             lobbyPagination.innerHTML = paginationHtml;
         }
@@ -875,14 +883,14 @@
                 const isLocked = state.phase !== 'comp1_scoring';
 
                 const card = document.createElement('div');
-                card.className = `p-6 bg-gray-50 border border-gray-100 rounded-3xl shadow-sm flex flex-col justify-between hover:shadow-md transition`;
+                card.className = `p-5 bg-white border border-slate-200 rounded-2xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between h-full`;
                 
                 let lockButtonHtml = '';
                 if (!isLocked) {
-                    lockButtonHtml = `<button data-group-key="${groupKey}" class="lock-btn owner-controls mt-3 w-full text-white font-semibold py-2 px-4 rounded-full bg-red-500 hover:bg-red-600 text-sm">Lock Comp 1</button>`;
+                    lockButtonHtml = `<button data-group-key="${groupKey}" class="lock-btn owner-controls mt-2 w-full text-red-600 border border-red-200 hover:bg-red-50 font-bold py-2 px-4 rounded-xl text-xs transition-colors">Lock Scores</button>`;
                 }
                 
-                const addAthleteButton = `<button data-group-key="${groupKey}" class="add-athlete-btn owner-controls text-blue-600 hover:text-blue-800 text-xs font-semibold mt-2 text-left">+ Add Athlete</button>`;
+                const addAthleteButton = `<button data-group-key="${groupKey}" class="add-athlete-btn owner-controls text-blue-600 hover:text-blue-800 text-xs font-bold mt-2 flex items-center gap-1 transition-colors"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg> Add Athlete</button>`;
 
                 let controlHtml = '';
                 const currentFormat = state.judgeFormat || 'standard';
@@ -890,21 +898,21 @@
 
                 if (!isSubmitted) {
                     controlHtml = `
-                        <div class="mt-4 owner-controls bg-white p-4 rounded-2xl border border-gray-200 shadow-inner">
-                            <span class="text-xs font-bold text-gray-500 uppercase block mb-2">Select Judges</span>
-                            <div class="flex gap-4 mb-3">
-                                <label class="text-xs flex items-center cursor-pointer"><input type="radio" name="fmt-${groupKey.replace(/\s/g,'')}" value="standard" ${currentFormat !== '3_judge' ? 'checked' : ''} class="judge-fmt-radio text-blue-600" data-group="${groupKey}"> <span class="ml-2">5 Judges</span></label>
-                                <label class="text-xs flex items-center cursor-pointer"><input type="radio" name="fmt-${groupKey.replace(/\s/g,'')}" value="3_judge" ${currentFormat === '3_judge' ? 'checked' : ''} class="judge-fmt-radio text-blue-600" data-group="${groupKey}"> <span class="ml-2">3 Judges</span></label>
+                        <div class="mt-4 owner-controls bg-slate-50 p-3 rounded-xl border border-slate-200">
+                            <span class="text-[10px] font-bold text-slate-500 uppercase block mb-2 tracking-wide">Select Judge Format</span>
+                            <div class="flex gap-3 mb-3">
+                                <label class="text-xs font-medium text-slate-700 flex items-center cursor-pointer"><input type="radio" name="fmt-${groupKey.replace(/\s/g,'')}" value="standard" ${currentFormat !== '3_judge' ? 'checked' : ''} class="judge-fmt-radio mr-1 text-blue-600" data-group="${groupKey}"> 5 Judges</label>
+                                <label class="text-xs font-medium text-slate-700 flex items-center cursor-pointer"><input type="radio" name="fmt-${groupKey.replace(/\s/g,'')}" value="3_judge" ${currentFormat === '3_judge' ? 'checked' : ''} class="judge-fmt-radio mr-1 text-blue-600" data-group="${groupKey}"> 3 Judges</label>
                             </div>
-                            <button data-group-key="${groupKey}" class="submit-format-btn w-full bg-black hover:opacity-80 text-white font-bold py-2 px-2 rounded-xl text-xs">Unlock Scoring</button>
+                            <button data-group-key="${groupKey}" class="submit-format-btn w-full bg-slate-800 hover:bg-slate-900 text-white font-bold py-1.5 px-2 rounded-lg text-xs transition-colors">Confirm</button>
                         </div>
                     `;
                 } else {
                       controlHtml = `
                         <div class="mt-4">
-                            <div class="text-xs text-green-600 font-bold uppercase tracking-wide mb-2 flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-green-500"></span> ${state.judgeFormat === '3_judge' ? '3 Judges' : '5 Judges'}</div>
-                             <button data-group-key="${groupKey}" class="group-btn w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-2xl shadow-md transition-transform hover:scale-[1.02]">
-                                ${isLocked ? 'Score Finals & Results' : 'Score Comp 1'}
+                            <div class="text-[10px] text-green-600 font-bold uppercase tracking-wide mb-2 flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-green-500"></span> ${state.judgeFormat === '3_judge' ? '3 Judges' : '5 Judges'}</div>
+                             <button data-group-key="${groupKey}" class="group-btn w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-4 rounded-xl shadow-md shadow-blue-100 transition-all transform active:scale-95 text-sm">
+                                ${isLocked ? 'View Results / Finals' : 'Score Comp 1'}
                             </button>
                             ${lockButtonHtml}
                         </div>
@@ -914,10 +922,10 @@
                 card.innerHTML = `
                     <div>
                         <div class="flex justify-between items-start mb-2">
-                             <span class="font-bold text-lg text-gray-900 block">${groupKey}</span>
-                             <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-full ${isLocked ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}">${isLocked ? 'Finals' : 'Comp 1'}</span>
+                             <span class="font-bold text-lg text-slate-800 leading-tight">${groupKey}</span>
+                             <span class="text-[10px] font-bold px-2 py-1 rounded-full ${isLocked ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'} uppercase tracking-wide">${isLocked ? 'Finals' : 'Live'}</span>
                         </div>
-                        <span class="text-sm text-gray-500 font-medium">${groupData.count} Athletes</span>
+                        <span class="text-xs font-medium text-slate-500">${groupData.count} Athletes</span>
                         ${addAthleteButton}
                     </div>
                     ${controlHtml}`;
@@ -938,23 +946,36 @@
                 athletesInGroup = allAthletes.filter(a => `${a.agegroup} / ${a.gender}` === groupKey);
             }
 
-            const teams = ['All', ...new Set(athletesInGroup.map(a => a.team).sort())];
+            const teams = ['All Teams', ...new Set(athletesInGroup.map(a => a.team).sort())];
             
             pages.groupScoring.innerHTML = `
-                <section class="card-base bg-white p-6 md:p-8 shadow-lg">
+                <section class="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100">
                     <div class="flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
                         <div class="flex items-center gap-4 w-full md:w-auto">
-                            <button class="back-to-dashboard-btn bg-gray-100 hover:bg-gray-200 text-gray-800 font-semibold py-2 px-4 rounded-full flex items-center text-sm transition">
-                                &larr; Dashboard
+                            <button class="back-to-dashboard-btn bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold py-2 px-4 rounded-xl flex items-center transition-colors">
+                                <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
+                                Back
                             </button>
-                            <h3 class="text-xl font-bold text-gray-900">Scoring Comp 1: <span class="text-blue-600">${groupKey}</span></h3>
+                            <h3 class="text-xl font-bold text-slate-900">Scoring: ${groupKey}</h3>
                         </div>
                         <div class="w-full max-w-xs">
-                            <select id="group-filter-team" class="apple-input block w-full p-2 text-sm">${teams.map(t=>`<option>${t}</option>`).join('')}</select>
+                            <select id="group-filter-team" class="block w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-100">
+                                ${teams.map(t=>`<option>${t}</option>`).join('')}
+                            </select>
                         </div>
                     </div>
-                    <div class="table-container border border-gray-100 rounded-2xl shadow-sm bg-white">
-                        <table class="w-full text-sm text-left text-gray-600"><thead class="text-xs font-bold uppercase bg-gray-50 text-gray-400 sticky top-0"><tr><th class="px-6 py-4">Name</th><th class="px-6 py-4">Team</th><th class="px-6 py-4 text-center">Pole</th><th class="px-6 py-4 text-center">Rope</th><th class="px-6 py-4 text-center">Hanging</th></tr></thead><tbody id="group-scoring-tbody" class="divide-y divide-gray-50">${athletesInGroup.map(a => getAthleteRowHtml(a, 'comp1')).join('')}</tbody></table>
+                    <div class="table-container border border-slate-200 rounded-xl overflow-hidden">
+                        <table class="w-full text-sm text-left text-slate-600">
+                            <thead class="text-xs font-bold uppercase bg-slate-50 text-slate-500 sticky top-0 border-b border-slate-200">
+                                <tr>
+                                    <th class="px-6 py-4">Name</th><th class="px-6 py-4">Team</th>
+                                    <th class="px-4 py-4 text-center">Pole</th><th class="px-4 py-4 text-center">Rope</th><th class="px-4 py-4 text-center">Hanging</th>
+                                </tr>
+                            </thead>
+                            <tbody id="group-scoring-tbody" class="divide-y divide-slate-100">
+                                ${athletesInGroup.map(a => getAthleteRowHtml(a, 'comp1')).join('')}
+                            </tbody>
+                        </table>
                     </div>
                 </section>`;
         };
@@ -966,33 +987,36 @@
             
             let actionButtonsHtml = '<div class="flex flex-wrap gap-3 mb-8 owner-controls">';
             if (competitionSettings.runComp2 && !state.comp2_locked) {
-                 const btnText = isInvitational ? "Declare Finalists" : "Declare Comp 2";
-                 const lockText = isInvitational ? "Lock Champ" : "Lock Comp 2";
+                 const btnText = isInvitational ? "Init Best Player" : "Init Comp 2";
+                 const lockText = isInvitational ? "Lock Best Player" : "Lock Comp 2";
 
                 if (!state.comp2_declared) {
-                    actionButtonsHtml += `<button data-group-key="${groupKey}" class="declare-comp2-btn bg-black hover:opacity-80 text-white font-semibold py-2 px-5 rounded-full text-sm">${btnText}</button>`;
+                    actionButtonsHtml += `<button data-group-key="${groupKey}" class="declare-comp2-btn bg-blue-100 hover:bg-blue-200 text-blue-700 font-bold py-2 px-4 rounded-lg text-sm transition-colors">${btnText}</button>`;
                 }
-                actionButtonsHtml += `<button data-group-key="${groupKey}" class="lock-comp2-btn bg-red-500 hover:bg-red-600 text-white font-semibold py-2 px-5 rounded-full text-sm">${lockText}</button>`;
+                actionButtonsHtml += `<button data-group-key="${groupKey}" class="lock-comp2-btn bg-red-100 hover:bg-red-200 text-red-700 font-bold py-2 px-4 rounded-lg text-sm transition-colors">${lockText}</button>`;
             }
             if (competitionSettings.runComp3 && !state.comp3_locked) {
                  if (!state.comp3_declared) {
-                    actionButtonsHtml += `<button data-group-key="${groupKey}" class="declare-comp3-btn bg-black hover:opacity-80 text-white font-semibold py-2 px-5 rounded-full text-sm">Declare Comp 3</button>`;
+                    actionButtonsHtml += `<button data-group-key="${groupKey}" class="declare-comp3-btn bg-blue-100 hover:bg-blue-200 text-blue-700 font-bold py-2 px-4 rounded-lg text-sm transition-colors">Init Comp 3</button>`;
                  }
-                actionButtonsHtml += `<button data-group-key="${groupKey}" class="lock-comp3-btn bg-red-500 hover:bg-red-600 text-white font-semibold py-2 px-5 rounded-full text-sm">Lock Comp 3</button>`;
+                actionButtonsHtml += `<button data-group-key="${groupKey}" class="lock-comp3-btn bg-red-100 hover:bg-red-200 text-red-700 font-bold py-2 px-4 rounded-lg text-sm transition-colors">Lock Comp 3</button>`;
             }
             actionButtonsHtml += '</div>';
 
             let comp2Html = '';
             if (competitionSettings.runComp2) {
                 const qualifiers = (state.qualifiers.comp2_all_round || []).map(id => allAthletes.find(a => a.id === id)).filter(Boolean);
-                const title = isInvitational ? "Best Player Championship" : "Competition 2: All-Round";
+                const title = isInvitational ? "Best Player Championship" : "Competition 2: All-Round Championship";
                 
                 comp2Html = `
-                    <div class="mb-8">
-                        <h4 class="text-lg font-bold text-gray-900 mb-3">${title}</h4>
-                        <div class="table-container border border-gray-100 rounded-2xl shadow-sm bg-white">
-                            <table class="w-full text-sm"><thead class="text-xs font-bold uppercase bg-gray-50 text-gray-400 sticky top-0"><tr><th class="px-6 py-4 text-left">Name</th><th class="px-6 py-4 text-left">Team</th><th class="text-center">Pole</th><th class="text-center">Rope</th><th class="text-center">Hanging</th></tr></thead>
-                            <tbody class="divide-y divide-gray-50">${qualifiers.map(a => getAthleteRowHtml(a, 'comp2', state.comp2_locked)).join('')}</tbody>
+                    <div class="mb-10">
+                        <h4 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2"><span class="w-1.5 h-6 bg-purple-500 rounded-full"></span>${title}</h4>
+                        <div class="table-container border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+                            <table class="w-full text-sm">
+                                <thead class="text-xs font-bold uppercase bg-slate-50 text-slate-500 sticky top-0 border-b border-slate-200">
+                                    <tr><th class="px-6 py-4 text-left">Name</th><th class="px-6 py-4 text-left">Team</th><th class="text-center px-4">Pole</th><th class="text-center px-4">Rope</th><th class="text-center px-4">Hanging</th></tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100">${qualifiers.map(a => getAthleteRowHtml(a, 'comp2', state.comp2_locked)).join('')}</tbody>
                             </table>
                         </div>
                     </div>`;
@@ -1005,33 +1029,32 @@
                 const hangingQuals = (state.qualifiers.comp3_hanging || []).map(id => allAthletes.find(a => a.id === id)).filter(Boolean);
 
                 comp3Html = `
-                    <div class="mt-8">
-                        <h4 class="text-lg font-bold text-gray-900 mb-4">Competition 3: Apparatus Finals</h4>
-                        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                            <div>
-                                <h5 class="font-bold text-sm text-gray-500 uppercase mb-2">Pole</h5>
-                                 <div class="table-container border border-gray-100 rounded-2xl shadow-sm bg-white"><table class="w-full text-sm"><tbody class="divide-y divide-gray-50">${poleQuals.map(a => `<tr data-team="${a.team}"><td class="p-3 pl-4">${a.name}</td><td class="p-3 text-center">${createScoreButton(a,'P','comp3', state.comp3_locked)}</td></tr>`).join('')}</tbody></table></div>
-                            </div>
-                            <div>
-                                <h5 class="font-bold text-sm text-gray-500 uppercase mb-2">Rope</h5>
-                                <div class="table-container border border-gray-100 rounded-2xl shadow-sm bg-white"><table class="w-full text-sm"><tbody class="divide-y divide-gray-50">${ropeQuals.map(a => `<tr data-team="${a.team}"><td class="p-3 pl-4">${a.name}</td><td class="p-3 text-center">${createScoreButton(a,'R','comp3', state.comp3_locked)}</td></tr>`).join('')}</tbody></table></div>
-                            </div>
-                            <div>
-                                 <h5 class="font-bold text-sm text-gray-500 uppercase mb-2">Hanging</h5>
-                                 <div class="table-container border border-gray-100 rounded-2xl shadow-sm bg-white"><table class="w-full text-sm"><tbody class="divide-y divide-gray-50">${hangingQuals.map(a => `<tr data-team="${a.team}"><td class="p-3 pl-4">${a.name}</td><td class="p-3 text-center">${createScoreButton(a,'H','comp3', state.comp3_locked)}</td></tr>`).join('')}</tbody></table></div>
-                            </div>
+                    <h4 class="text-lg font-bold text-slate-800 mb-4 mt-8 flex items-center gap-2"><span class="w-1.5 h-6 bg-emerald-500 rounded-full"></span>Competition 3: Individual Apparatus</h4>
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                        <div>
+                            <h5 class="font-bold text-slate-600 mb-3 text-sm uppercase tracking-wide border-b pb-1">Pole Finalists</h5>
+                             <div class="border border-slate-200 rounded-xl overflow-hidden bg-white"><table class="w-full text-sm"><tbody class="divide-y divide-slate-100">${poleQuals.map(a => `<tr data-team="${a.team}"><td class="p-3 font-medium text-slate-700">${a.name}</td><td class="p-3 text-right">${createScoreButton(a,'P','comp3', state.comp3_locked)}</td></tr>`).join('')}</tbody></table></div>
+                        </div>
+                        <div>
+                            <h5 class="font-bold text-slate-600 mb-3 text-sm uppercase tracking-wide border-b pb-1">Rope Finalists</h5>
+                            <div class="border border-slate-200 rounded-xl overflow-hidden bg-white"><table class="w-full text-sm"><tbody class="divide-y divide-slate-100">${ropeQuals.map(a => `<tr data-team="${a.team}"><td class="p-3 font-medium text-slate-700">${a.name}</td><td class="p-3 text-right">${createScoreButton(a,'R','comp3', state.comp3_locked)}</td></tr>`).join('')}</tbody></table></div>
+                        </div>
+                        <div>
+                             <h5 class="font-bold text-slate-600 mb-3 text-sm uppercase tracking-wide border-b pb-1">Hanging Finalists</h5>
+                             <div class="border border-slate-200 rounded-xl overflow-hidden bg-white"><table class="w-full text-sm"><tbody class="divide-y divide-slate-100">${hangingQuals.map(a => `<tr data-team="${a.team}"><td class="p-3 font-medium text-slate-700">${a.name}</td><td class="p-3 text-right">${createScoreButton(a,'H','comp3', state.comp3_locked)}</td></tr>`).join('')}</tbody></table></div>
                         </div>
                     </div>
                 `;
             }
              
             pages.finalsScoring.innerHTML = `
-                <section class="card-base bg-white p-6 md:p-8 shadow-lg">
+                <section class="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100">
                      <div class="flex items-center gap-4 mb-6">
-                        <button class="back-to-dashboard-btn bg-gray-100 hover:bg-gray-200 text-gray-800 font-semibold py-2 px-4 rounded-full flex items-center text-sm transition">
-                            &larr; Dashboard
+                        <button class="back-to-dashboard-btn bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold py-2 px-4 rounded-xl flex items-center transition-colors">
+                            <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
+                            Back
                         </button>
-                        <h3 class="text-xl font-bold text-gray-900">Scoring Finals: <span class="text-blue-600">${groupKey}</span></h3>
+                        <h3 class="text-xl font-bold text-slate-900">Finals: ${groupKey}</h3>
                     </div>
                     ${actionButtonsHtml}
                     ${comp2Html}
@@ -1040,7 +1063,7 @@
         };
 
         function getAthleteRowHtml(athlete, scoreType, isLocked = false) {
-             const editButton = `<button data-id="${athlete.id}" class="edit-athlete-btn ml-2 text-gray-300 hover:text-blue-500 transition"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="pointer-events: none;"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg></button>`;
+             const editButton = `<button data-id="${athlete.id}" class="edit-athlete-btn ml-2 text-slate-400 hover:text-blue-600 transition-colors"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="pointer-events: none;"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg></button>`;
              
              let isPole = true, isRope = true, isHang = isHangingEligible(athlete);
              
@@ -1053,23 +1076,23 @@
 
              const hangingButton = isHang 
                 ? createScoreButton(athlete, 'H', scoreType, isLocked)
-                : `<span class="text-gray-200 font-bold text-xl">-</span>`;
+                : `<span class="text-slate-300 font-mono">-</span>`;
              
              const poleButton = isPole 
                 ? createScoreButton(athlete, 'P', scoreType, isLocked) 
-                : `<span class="text-gray-200 font-bold text-xl">-</span>`;
+                : `<span class="text-slate-300 font-mono">-</span>`;
 
              const ropeButton = isRope 
                 ? createScoreButton(athlete, 'R', scoreType, isLocked) 
-                : `<span class="text-gray-200 font-bold text-xl">-</span>`;
+                : `<span class="text-slate-300 font-mono">-</span>`;
 
             return `
-                <tr data-team="${athlete.team}" class="hover:bg-gray-50 transition">
-                    <td class="px-6 py-4 font-semibold text-gray-900 flex items-center">${athlete.name} <span class="owner-controls">${editButton}</span></td>
-                    <td class="px-6 py-4 text-gray-500">${athlete.team}</td>
-                    <td class="px-6 py-4 text-center">${poleButton}</td>
-                    <td class="px-6 py-4 text-center">${ropeButton}</td>
-                    <td class="px-6 py-4 text-center">${hangingButton}</td>
+                <tr data-team="${athlete.team}" class="hover:bg-slate-50 transition-colors">
+                    <td class="px-6 py-4 font-medium text-slate-900 flex items-center">${athlete.name} <span class="owner-controls">${editButton}</span></td>
+                    <td class="px-6 py-4 text-slate-500">${athlete.team}</td>
+                    <td class="px-4 py-4 text-center">${poleButton}</td>
+                    <td class="px-4 py-4 text-center">${ropeButton}</td>
+                    <td class="px-4 py-4 text-center">${hangingButton}</td>
                 </tr>`;
         };
         
@@ -1077,25 +1100,25 @@
             const scoreData = athlete.scores?.[scoreType]?.[eventType];
             const isScored = !!scoreData;
             const score = isScored ? scoreData.averageScore.toFixed(3) : 'Score';
-            let buttonClass = isScored ? 'bg-green-500 hover:bg-green-600' : 'bg-blue-600 hover:bg-blue-700';
+            let buttonClass = isScored ? 'bg-green-100 text-green-700 hover:bg-green-200 border-green-200' : 'bg-blue-600 text-white hover:bg-blue-700 shadow-md shadow-blue-100 border-transparent';
             let disabledAttr = '';
             const isOwner = document.body.classList.contains('is-owner');
             const isAdmin = document.body.classList.contains('is-admin');
 
             if (isLocked || (!isOwner && !isAdmin)) {
-                buttonClass = isScored ? 'bg-green-600' : 'bg-gray-200 text-gray-400';
-                buttonClass += ' cursor-not-allowed';
+                buttonClass = isScored ? 'bg-green-50 text-green-700 border-transparent' : 'bg-slate-100 text-slate-400 border-transparent';
+                buttonClass += ' cursor-default shadow-none';
                 disabledAttr = 'disabled';
             }
             
-            return `<button data-id="${athlete.id}" data-type="${eventType}" data-score-type="${scoreType}" class="score-btn text-white font-bold py-1 px-5 rounded-full shadow-sm text-sm transition-all ${buttonClass}" ${disabledAttr}>${score}</button>`;
+            return `<button data-id="${athlete.id}" data-type="${eventType}" data-score-type="${scoreType}" class="score-btn font-bold py-1.5 px-4 rounded-lg text-sm border transition-all ${buttonClass}" ${disabledAttr}>${score}</button>`;
         }
         
         function applyTeamFilter(selectedTeam, tbodyId) {
             const tbody = document.querySelector(tbodyId);
             if (!tbody) return;
             tbody.querySelectorAll('tr').forEach(row => {
-                row.style.display = (selectedTeam === 'All' || row.dataset.team === selectedTeam) ? '' : 'none';
+                row.style.display = (selectedTeam === 'All Teams' || row.dataset.team === selectedTeam) ? '' : 'none';
             });
         };
 
@@ -1109,8 +1132,8 @@
             const container = document.getElementById('comp1-results');
             container.innerHTML = `
                 <div id="individual-results-comp1"></div>
-                <div id="team-results-comp1" class="mt-8"></div>
-                <div id="qualifier-results-comp1" class="mt-8"></div>`;
+                <div id="team-results-comp1" class="mt-10"></div>
+                <div id="qualifier-results-comp1" class="mt-10"></div>`;
             displayIndividualResults('comp1', '#individual-results-comp1');
             displayTeamResults('comp1', '#team-results-comp1');
             displayAllQualifiers('comp1', '#qualifier-results-comp1');
@@ -1120,7 +1143,7 @@
             const container = document.querySelector(containerId);
             const totalScoreField = `${scoreType}_totalScore`;
             const scoredAthletes = allAthletes.filter(a => a[totalScoreField] > 0);
-            if (scoredAthletes.length === 0) { container.innerHTML = `<h4 class="text-xl font-bold text-gray-900 mb-4">Individual Results</h4><p class="text-center py-6 text-gray-400 font-medium">No results yet.</p>`; return; }
+            if (scoredAthletes.length === 0) { container.innerHTML = `<h4 class="text-lg font-bold text-slate-800 mb-4">Individual Results</h4><div class="bg-slate-50 rounded-xl p-8 text-center text-slate-400 italic">No results yet.</div>`; return; }
             
             const groupedResults = {};
             scoredAthletes.forEach(a => {
@@ -1131,12 +1154,13 @@
                 } else {
                     key = `${a.agegroup} / ${a.gender}`;
                 }
+                
                 if (!groupedResults[key]) groupedResults[key] = [];
                 groupedResults[key].push(a);
             });
             
-            const titleText = competitionSettings.type === 'invitational' && scoreType === 'comp2' ? "Best Player Results" : `Individual All-Round (${scoreType.replace('comp','Comp ')})`;
-            let finalHtml = `<h4 class="text-xl font-bold text-gray-900 mb-4">${titleText}</h4>`;
+            const titleText = competitionSettings.type === 'invitational' && scoreType === 'comp2' ? "Best Player Championship Results" : `Individual All-Round Results (${scoreType.replace('comp','Comp ')})`;
+            let finalHtml = `<h4 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2"><span class="w-1.5 h-6 bg-blue-500 rounded-full"></span>${titleText}</h4>`;
             const sortedGroupKeys = Object.keys(groupedResults).sort();
 
             sortedGroupKeys.forEach(groupKey => {
@@ -1149,18 +1173,21 @@
                 });
 
                 finalHtml += `
-                    <div class="mt-6 p-6 border border-gray-100 rounded-2xl bg-white shadow-sm">
-                        <h5 class="font-bold text-lg text-gray-800 mb-3 border-b pb-2">${groupKey}</h5>
-                        <div class="table-container"><table class="w-full text-sm min-w-[700px]"><thead class="text-xs font-bold uppercase bg-gray-50 text-gray-400 sticky top-0"><tr><th class="px-4 py-3">Rank</th><th class="px-4 py-3">Name</th><th class="px-4 py-3">Team</th><th class="px-4 py-3 text-center">Pole</th><th class="px-4 py-3 text-center">Rope</th><th class="px-4 py-3 text-center">Hanging</th><th class="px-4 py-3 text-center font-bold">Total</th></tr></thead>
-                        <tbody class="divide-y divide-gray-50">
+                    <div class="mt-6 p-1 border border-slate-200 rounded-2xl bg-white shadow-sm">
+                        <div class="px-5 py-3 border-b border-slate-100 bg-slate-50/50 rounded-t-xl">
+                            <h5 class="font-bold text-base text-slate-700">${groupKey}</h5>
+                        </div>
+                        <div class="table-container"><table class="w-full text-sm min-w-[700px]">
+                        <thead class="text-xs uppercase bg-white text-slate-400 font-semibold sticky top-0"><tr><th class="px-5 py-3">Rank</th><th class="px-5 py-3">Name</th><th class="px-5 py-3">Team</th><th class="px-4 py-3 text-center">Pole</th><th class="px-4 py-3 text-center">Rope</th><th class="px-4 py-3 text-center">Hanging</th><th class="px-5 py-3 text-right font-bold text-slate-700">Total</th></tr></thead>
+                        <tbody class="divide-y divide-slate-50">
                             ${athletesInGroup.map((data, index) => `
-                                <tr class="hover:bg-blue-50/50 transition" data-team="${data.team}">
-                                    <td class="px-4 py-3 text-center font-bold text-gray-500">${index + 1}</td>
-                                    <td class="px-4 py-3 font-medium text-gray-900">${data.name}</td><td>${data.team}</td>
-                                    <td class="px-4 py-3 text-center text-gray-600">${data.scores?.[scoreType]?.P?.averageScore.toFixed(3) || '-'}</td>
-                                    <td class="px-4 py-3 text-center text-gray-600">${data.scores?.[scoreType]?.R?.averageScore.toFixed(3) || '-'}</td>
-                                    <td class="px-4 py-3 text-center text-gray-600">${data.scores?.[scoreType]?.H?.averageScore.toFixed(3) || '-'}</td>
-                                    <td class="px-4 py-3 text-center font-bold text-blue-600 text-base">${data[totalScoreField].toFixed(3)}</td>
+                                <tr class="hover:bg-slate-50 transition-colors" data-team="${data.team}">
+                                    <td class="px-5 py-3 text-center font-bold text-slate-400">${index + 1}</td>
+                                    <td class="px-5 py-3 font-medium text-slate-800">${data.name}</td><td class="px-5 py-3 text-slate-500">${data.team}</td>
+                                    <td class="px-4 py-3 text-center font-mono text-slate-600">${data.scores?.[scoreType]?.P?.averageScore.toFixed(3) || '-'}</td>
+                                    <td class="px-4 py-3 text-center font-mono text-slate-600">${data.scores?.[scoreType]?.R?.averageScore.toFixed(3) || '-'}</td>
+                                    <td class="px-4 py-3 text-center font-mono text-slate-600">${data.scores?.[scoreType]?.H?.averageScore.toFixed(3) || '-'}</td>
+                                    <td class="px-5 py-3 text-right font-bold font-mono text-blue-600 bg-slate-50/30">${data[totalScoreField].toFixed(3)}</td>
                                 </tr>`).join('')}
                         </tbody></table></div>
                     </div>`;
@@ -1183,7 +1210,7 @@
 
             const qualifiedTeams = Object.values(teams);
             
-            if(qualifiedTeams.length === 0){ container.innerHTML = `<h4 class="text-xl font-bold text-gray-900 mb-4">Team Results</h4><p class="text-center py-6 text-gray-400 font-medium">No team scores.</p>`; return; }
+            if(qualifiedTeams.length === 0){ container.innerHTML = `<h4 class="text-lg font-bold text-slate-800 mb-4">Team Results</h4><div class="bg-slate-50 rounded-xl p-8 text-center text-slate-400 italic">No scored teams.</div>`; return; }
 
             qualifiedTeams.forEach(t => { 
                 t.athletes.sort((a,b) => b[`${scoreType}_totalScore`] - a[`${scoreType}_totalScore`]); 
@@ -1194,17 +1221,19 @@
             const groupedTeams = {};
             qualifiedTeams.forEach(team => { const key = `${team.agegroup} / ${team.gender}`; if (!groupedTeams[key]) groupedTeams[key] = []; groupedTeams[key].push(team); });
             
-            let finalHtml = `<h4 class="text-xl font-bold text-gray-900 mb-4">Team Championship (Best ${scoresToCount})</h4>`;
+            let finalHtml = `<h4 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2"><span class="w-1.5 h-6 bg-indigo-500 rounded-full"></span>Team Championship (Best ${scoresToCount} Scores)</h4>`;
             const sortedGroupKeys = Object.keys(groupedTeams).sort();
             sortedGroupKeys.forEach(groupKey => {
                 const teamsInGroup = groupedTeams[groupKey];
                 teamsInGroup.sort((a,b) => b.teamTotal - a.teamTotal);
                 finalHtml += `
-                     <div class="mt-6 p-6 border border-gray-100 rounded-2xl bg-white shadow-sm">
-                         <h5 class="font-bold text-lg text-gray-800 mb-3 border-b pb-2">${groupKey}</h5>
-                         <div class="table-container"><table class="w-full text-sm"><thead class="text-xs font-bold uppercase bg-gray-50 text-gray-400 sticky top-0"><tr><th class="px-4 py-3">Rank</th><th class="px-4 py-3">Team</th><th class="px-4 py-3 text-center">Contributors</th><th class="px-4 py-3 text-center font-bold">Total</th></tr></thead>
-                         <tbody class="divide-y divide-gray-50">
-                             ${teamsInGroup.map((t, i) => `<tr class="hover:bg-blue-50/50 transition" data-team="${t.team}"><td class="px-4 py-3 text-center font-bold text-gray-500">${i+1}</td><td class="px-4 py-3 font-medium text-gray-900">${t.team}</td><td class="px-4 py-3 text-center text-gray-600">${t.contributingAthletes}</td><td class="px-4 py-3 text-center font-bold text-blue-600 text-base">${t.teamTotal.toFixed(3)}</td></tr>`).join('')}
+                     <div class="mt-6 p-1 border border-slate-200 rounded-2xl bg-white shadow-sm">
+                         <div class="px-5 py-3 border-b border-slate-100 bg-slate-50/50 rounded-t-xl">
+                            <h5 class="font-bold text-base text-slate-700">${groupKey}</h5>
+                         </div>
+                         <div class="table-container"><table class="w-full text-sm"><thead class="text-xs uppercase bg-white text-slate-400 font-semibold sticky top-0"><tr><th class="px-5 py-3">Rank</th><th class="px-5 py-3">Team</th><th class="px-5 py-3 text-center">Contributors</th><th class="px-5 py-3 text-right font-bold text-slate-700">Team Total</th></tr></thead>
+                         <tbody class="divide-y divide-slate-50">
+                             ${teamsInGroup.map((t, i) => `<tr class="hover:bg-slate-50 transition-colors" data-team="${t.team}"><td class="px-5 py-3 text-center font-bold text-slate-400">${i+1}</td><td class="px-5 py-3 font-medium text-slate-800">${t.team}</td><td class="px-5 py-3 text-center text-slate-500">${t.contributingAthletes}</td><td class="px-5 py-3 text-right font-bold font-mono text-indigo-600 bg-slate-50/30">${t.teamTotal.toFixed(3)}</td></tr>`).join('')}
                          </tbody></table></div>
                      </div>`;
             });
@@ -1214,9 +1243,9 @@
         function displayAllQualifiers(scoreType, containerId) {
             const container = document.querySelector(containerId);
             const renderList = (list) => {
-                if (!list || list.length === 0) return `<li class="text-gray-400 italic">No qualifiers.</li>`;
+                if (!list || list.length === 0) return `<li class="text-slate-400 italic">No qualifiers.</li>`;
                 const qualifiedAthletes = list.map(id => allAthletes.find(ath => ath.id === id)).filter(Boolean);
-                return qualifiedAthletes.length ? qualifiedAthletes.map(a => `<li data-team="${a.team}" class="font-medium text-gray-700">${a.name} <span class="text-gray-400 text-xs">(${a.team})</span></li>`).join('') : `<li class="text-gray-400 italic">None found.</li>`;
+                return qualifiedAthletes.length ? qualifiedAthletes.map(a => `<li data-team="${a.team}" class="py-1 border-b border-slate-50 last:border-0">${a.name} <span class="text-slate-400 text-xs ml-1">(${a.team})</span></li>`).join('') : `<li class="text-slate-400">No qualifiers found.</li>`;
             };
             const groupedAthletes = {};
             allAthletes.forEach(a => { 
@@ -1231,9 +1260,9 @@
                 groupedAthletes[key].push(a); 
             });
             
-            let finalHtml = `<h4 class="text-xl font-bold text-gray-900 mb-4">Qualifiers</h4>`;
+            let finalHtml = `<h4 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2"><span class="w-1.5 h-6 bg-pink-500 rounded-full"></span>Qualifiers from Comp 1</h4>`;
             const sortedGroupKeys = Object.keys(groupedAthletes).sort();
-            if (allAthletes.filter(a=>a[`${scoreType}_totalScore`] > 0).length === 0) { container.innerHTML += `<p class="text-center py-6 text-gray-400 font-medium">Scores required for qualifiers.</p>`; return; }
+            if (allAthletes.filter(a=>a[`${scoreType}_totalScore`] > 0).length === 0) { container.innerHTML += `<p class="text-center py-8 text-slate-400 italic">No athletes scored yet.</p>`; return; }
 
             sortedGroupKeys.forEach(groupKey => {
                 const state = competitionState[groupKey];
@@ -1242,20 +1271,23 @@
                 if (competitionSettings.type === 'invitational') {
                       if (competitionSettings.runComp2) {
                            finalHtml += `
-                             <div class="mt-6 p-6 border border-gray-100 rounded-2xl bg-white shadow-sm">
-                                 <h5 class="font-bold text-lg text-gray-800 mb-4 border-b pb-2">${groupKey}</h5>
-                                 <div><h6 class="font-bold text-xs uppercase text-gray-400 mb-2">Best Player Finalists</h6><ol class="list-decimal list-inside bg-gray-50 p-4 rounded-xl text-sm space-y-2">${renderList(state.qualifiers.comp2_all_round)}</ol></div>
+                             <div class="mt-6 border border-slate-200 rounded-2xl bg-white shadow-sm overflow-hidden">
+                                 <div class="px-5 py-3 border-b border-slate-100 bg-slate-50"><h5 class="font-bold text-slate-700">${groupKey}</h5></div>
+                                 <div class="p-5">
+                                    <h6 class="font-bold text-xs uppercase text-slate-400 mb-2 tracking-wide">Best Player Championship</h6>
+                                    <ol class="list-decimal list-inside text-sm text-slate-700 font-medium space-y-1">${renderList(state.qualifiers.comp2_all_round)}</ol>
+                                 </div>
                              </div>`;
                       }
                 } else {
                     finalHtml += `
-                        <div class="mt-6 p-6 border border-gray-100 rounded-2xl bg-white shadow-sm">
-                            <h5 class="font-bold text-lg text-gray-800 mb-4 border-b pb-2">${groupKey}</h5>
-                            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                                <div><h6 class="font-bold text-xs uppercase text-gray-400 mb-2">All-Round (Comp 2)</h6><ol class="list-decimal list-inside bg-gray-50 p-4 rounded-xl text-sm space-y-2">${renderList(state.qualifiers.comp2_all_round)}</ol></div>
-                                <div><h6 class="font-bold text-xs uppercase text-gray-400 mb-2">Pole (Comp 3)</h6><ol class="list-decimal list-inside bg-gray-50 p-4 rounded-xl text-sm space-y-2">${renderList(state.qualifiers.comp3_pole)}</ol></div>
-                                <div><h6 class="font-bold text-xs uppercase text-gray-400 mb-2">Rope (Comp 3)</h6><ol class="list-decimal list-inside bg-gray-50 p-4 rounded-xl text-sm space-y-2">${renderList(state.qualifiers.comp3_rope)}</ol></div>
-                                <div><h6 class="font-bold text-xs uppercase text-gray-400 mb-2">Hanging (Comp 3)</h6><ol class="list-decimal list-inside bg-gray-50 p-4 rounded-xl text-sm space-y-2">${renderList(state.qualifiers.comp3_hanging)}</ol></div>
+                        <div class="mt-6 border border-slate-200 rounded-2xl bg-white shadow-sm overflow-hidden">
+                            <div class="px-5 py-3 border-b border-slate-100 bg-slate-50"><h5 class="font-bold text-slate-700">${groupKey}</h5></div>
+                            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-100">
+                                <div class="p-5"><h6 class="font-bold text-xs uppercase text-slate-400 mb-3 tracking-wide">Comp 2: All-Round</h6><ol class="list-decimal list-inside text-sm text-slate-700 font-medium">${renderList(state.qualifiers.comp2_all_round)}</ol></div>
+                                <div class="p-5"><h6 class="font-bold text-xs uppercase text-slate-400 mb-3 tracking-wide">Comp 3: Pole</h6><ol class="list-decimal list-inside text-sm text-slate-700 font-medium">${renderList(state.qualifiers.comp3_pole)}</ol></div>
+                                <div class="p-5"><h6 class="font-bold text-xs uppercase text-slate-400 mb-3 tracking-wide">Comp 3: Rope</h6><ol class="list-decimal list-inside text-sm text-slate-700 font-medium">${renderList(state.qualifiers.comp3_rope)}</ol></div>
+                                <div class="p-5"><h6 class="font-bold text-xs uppercase text-slate-400 mb-3 tracking-wide">Comp 3: Hanging</h6><ol class="list-decimal list-inside text-sm text-slate-700 font-medium">${renderList(state.qualifiers.comp3_hanging)}</ol></div>
                             </div>
                         </div>`;
                 }
@@ -1274,20 +1306,20 @@
         function displayComp3Results() {
             const container = document.querySelector('#comp3-results');
             const scoredAthletes = allAthletes.filter(a => a.scores?.comp3 && Object.keys(a.scores.comp3).length > 0);
-            if(scoredAthletes.length === 0) { container.innerHTML = `<h4 class="text-xl font-bold text-gray-900 mb-4">Apparatus Finals</h4><p class="text-center py-6 text-gray-400 font-medium">No scores yet.</p>`; return; }
+            if(scoredAthletes.length === 0) { container.innerHTML = `<h4 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2"><span class="w-1.5 h-6 bg-emerald-500 rounded-full"></span>Apparatus Results</h4><div class="bg-slate-50 rounded-xl p-8 text-center text-slate-400 italic">No finals scored yet.</div>`; return; }
 
             const grouped = {};
             scoredAthletes.forEach(a => { const key = `${a.agegroup} / ${a.gender}`; if (!grouped[key]) grouped[key] = {P:[], R:[], H:[]}; Object.keys(a.scores.comp3).forEach(evt => grouped[key][evt].push(a)); });
 
-            let finalHtml = `<h4 class="text-xl font-bold text-gray-900 mb-4">Apparatus Results</h4>`;
+            let finalHtml = `<h4 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2"><span class="w-1.5 h-6 bg-emerald-500 rounded-full"></span>Apparatus Championship Results (Comp 3)</h4>`;
             Object.keys(grouped).sort().forEach(groupKey => {
-                finalHtml += `<div class="mt-6 p-6 border border-gray-100 rounded-2xl bg-white shadow-sm"><h5 class="font-bold text-lg text-gray-800 mb-4 border-b pb-2">${groupKey}</h5><div class="grid grid-cols-1 lg:grid-cols-3 gap-6">`;
+                finalHtml += `<div class="mt-6 border border-slate-200 rounded-2xl bg-white shadow-sm overflow-hidden"><div class="px-5 py-3 border-b border-slate-100 bg-slate-50"><h5 class="font-bold text-slate-700">${groupKey}</h5></div><div class="grid grid-cols-1 lg:grid-cols-3 divide-y lg:divide-y-0 lg:divide-x divide-slate-100">`;
                 ['P', 'R', 'H'].forEach(evt => {
                     const eventName = {P:'Pole', R:'Rope', H:'Hanging'}[evt];
                     const athletes = grouped[groupKey][evt];
                     if (athletes.length === 0) return;
                     athletes.sort((a,b) => (b.scores.comp3[evt].averageScore - a.scores.comp3[evt].averageScore) || (b.scores.comp3[evt].tieBreakerScore - a.scores.comp3[evt].tieBreakerScore));
-                    finalHtml += `<div><h6 class="font-bold text-xs uppercase text-gray-400 mb-2">${eventName}</h6><ol class="list-decimal list-inside bg-gray-50 p-4 rounded-xl text-sm space-y-2">${athletes.map(a => `<li data-team="${a.team}" class="font-medium">${a.name} <span class="font-bold text-blue-600">(${a.scores.comp3[evt].averageScore.toFixed(3)})</span></li>`).join('')}</ol></div>`;
+                    finalHtml += `<div class="p-5"><h6 class="font-bold text-xs uppercase text-slate-400 mb-3 tracking-wide">${eventName}</h6><ol class="list-decimal list-inside text-sm text-slate-700 font-medium space-y-2">${athletes.map(a => `<li data-team="${a.team}" class="flex justify-between border-b border-slate-50 pb-1 last:border-0"><span>${a.name}</span> <span class="font-mono font-bold text-emerald-600">${a.scores.comp3[evt].averageScore.toFixed(3)}</span></li>`).join('')}</ol></div>`;
                 });
                 finalHtml += `</div></div>`;
             });
@@ -1300,8 +1332,7 @@
             db = getFirestore(app);
             auth = getAuth(app);
             
-            // Load Banner Settings Global (Mocking global by checking a specific known doc if possible, or defaulting)
-            // Note: Since we can't easily change rules, we'll try to read a specific doc.
+            // Load Banner Settings (using a dedicated document in the same collection)
             const bannerDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, 'global_settings');
              unsubscribeBanner = onSnapshot(bannerDocRef, (doc) => {
                  if (doc.exists() && doc.data().bannerTexts) {
@@ -1332,7 +1363,7 @@
                     document.body.classList.add('is-admin');
                 }
             } else {
-                userEmailSpan.textContent = '';
+                userEmailSpan.textContent = 'Guest';
                 loginBtn.classList.remove('hidden');
                 logoutBtn.classList.add('hidden');
                 createCompBtn.classList.add('hidden');
@@ -1356,7 +1387,7 @@
 
             if (unsubscribeLobby) unsubscribeLobby();
             unsubscribeLobby = onSnapshot(q, (snapshot) => {
-                // Filter out the global_settings doc from the list
+                // Filter out the global_settings doc from the list to avoid displaying it as a competition
                 competitions = snapshot.docs
                     .map(doc => ({ id: doc.id, ...doc.data() }))
                     .filter(c => c.id !== 'global_settings');
@@ -1392,8 +1423,8 @@
                         const isPublished = data.published;
                         publishToggleBtn.textContent = isPublished ? 'Unpublish' : 'Publish';
                         publishToggleBtn.className = isPublished 
-                            ? 'bg-gray-200 text-gray-800 hover:bg-gray-300 font-semibold py-2 px-5 rounded-full shadow-md text-sm'
-                            : 'bg-yellow-500 hover:bg-yellow-600 text-white font-semibold py-2 px-5 rounded-full shadow-md text-sm';
+                            ? 'bg-slate-100 text-slate-600 hover:bg-slate-200 border-slate-200 font-bold py-2 px-4 rounded-lg shadow-sm text-xs'
+                            : 'bg-amber-100 hover:bg-amber-200 text-amber-700 border-amber-200 font-bold py-2 px-4 rounded-lg shadow-sm text-xs';
                         
                         let formatName = 'Federation Format';
                          if (competitionSettings.type === 'invitational') formatName = 'Invitational Format';
@@ -1457,6 +1488,7 @@
             
             if (target.closest('#google-login-btn')) {
                 loginError.textContent = '';
+                loginError.classList.add('hidden');
                 try {
                     const provider = new GoogleAuthProvider();
                     await signInWithPopup(auth, provider);
@@ -1464,6 +1496,7 @@
                 } catch (error) {
                     console.error("Google Sign-in Error:", error);
                     loginError.textContent = error.message;
+                    loginError.classList.remove('hidden');
                 }
             }
             
@@ -1572,7 +1605,11 @@
             // Competition Interactions
             const deleteLobbyBtn = target.closest('.delete-comp-lobby-btn');
             if (deleteLobbyBtn) {
-                 alert("Please enter the competition dashboard to delete safely.");
+                 e.stopPropagation(); // prevent card click
+                 if(confirm("Are you sure you want to delete this competition from the list?")) {
+                     const id = deleteLobbyBtn.dataset.id;
+                     await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, id));
+                 }
             }
             
             // Event Delegation for dynamically created cards
@@ -1581,7 +1618,10 @@
             }
 
             const viewBtn = target.closest('.view-comp-btn');
-            if (viewBtn) selectCompetition(viewBtn.dataset.id);
+            if (viewBtn) {
+                e.stopPropagation();
+                selectCompetition(viewBtn.dataset.id);
+            }
 
             const groupBtn = target.closest('.group-btn');
             if (groupBtn) {
@@ -1624,7 +1664,7 @@
                         ? 'Finalize scores? Top players will move to Best Player Championship.' 
                         : 'Finalize scores and qualifiers? This cannot be undone.';
                     
-                    showConfirm(`Lock Comp 1 for ${groupKey}?`, text, () => {
+                    showConfirm(`Lock ${groupKey}?`, text, () => {
                         const state = competitionState[groupKey];
                         state.phase = 'finals_scoring';
                         
@@ -1959,9 +1999,9 @@
             invitationalOptions.classList.toggle('hidden', !isInvitational);
             
             if (isInvitational) {
-                csvInstruction.innerHTML = "CSV columns: <strong>name, age group, team, gender, apparatus, best-championship</strong>.";
+                csvInstruction.innerHTML = "Select CSV with columns: <code class='bg-slate-100 px-1 py-0.5 rounded text-slate-800 font-mono text-xs'>name, age group, team, gender, apparatus, best-championship</code>.";
             } else {
-                csvInstruction.innerHTML = "CSV columns: <strong>name, age group, team, gender</strong>.";
+                csvInstruction.innerHTML = "Select CSV with columns: <code class='bg-slate-100 px-1 py-0.5 rounded text-slate-800 font-mono text-xs'>name, age group, team, gender</code>.";
             }
             validateSetup();
         };
@@ -1975,8 +2015,16 @@
         document.getElementById('results-tabs').addEventListener('click', (e) => {
             e.preventDefault();
             if(!e.target.classList.contains('tab-btn')) return;
-            document.querySelectorAll('#results-tabs .tab-btn').forEach(b => {b.classList.replace('text-blue-600','text-gray-500'); b.classList.replace('border-blue-500','border-transparent')});
-            e.target.classList.replace('text-gray-500','text-blue-600'); e.target.classList.replace('border-transparent','border-blue-500');
+            document.querySelectorAll('#results-tabs .tab-btn').forEach(b => {
+                b.classList.replace('border-blue-600','border-transparent');
+                b.classList.replace('text-blue-600','text-slate-500');
+                b.classList.remove('font-bold');
+                b.classList.add('font-medium');
+            });
+            e.target.classList.replace('border-transparent','border-blue-600');
+            e.target.classList.replace('text-slate-500','text-blue-600');
+            e.target.classList.add('font-bold');
+            e.target.classList.remove('font-medium');
             document.querySelectorAll('#results-content .tab-content').forEach(c => c.classList.add('hidden'));
             document.querySelector(e.target.getAttribute('href')).classList.remove('hidden');
         });
