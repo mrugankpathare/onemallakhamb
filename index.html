@@ -41,6 +41,7 @@
             position: fixed; top: 0; left: 0; width: 100%; height: 100%; 
             background-color: rgba(255, 255, 255, 0.9); backdrop-filter: blur(10px);
             display: flex; justify-content: center; align-items: center; z-index: 100; 
+            transition: opacity 0.5s ease;
         }
         
         /* Specific Display Logic */
@@ -77,6 +78,7 @@
         <div class="text-center">
             <svg class="animate-spin h-10 w-10 text-gray-800 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
             <p class="mt-4 text-gray-500 font-medium tracking-tight">OneMallakhamb</p>
+            <p id="loading-text" class="text-xs text-gray-400 mt-2">Initializing...</p>
         </div>
     </div>
 
@@ -509,7 +511,8 @@
         const switchPage = (pageId) => {
             Object.values(pages).forEach(page => page.classList.remove('active'));
             pages[pageId]?.classList.add('active');
-            loadingOverlay.style.display = 'none';
+            loadingOverlay.style.opacity = '0';
+            setTimeout(() => { loadingOverlay.style.display = 'none'; }, 300);
         };
 
         const saveStateToFirestore = async (dataToSave) => {
@@ -632,7 +635,7 @@
         }
 
 
-        // --- Display Logic Rest (Abbreviated where logic is identical but kept structure) ---
+        // --- Display Logic Rest ---
         const declareComp2FromComp1 = (groupKey) => {
             const state = competitionState[groupKey];
             if (!state || !state.qualifiers.comp2_all_round) return;
@@ -1046,7 +1049,7 @@
             return `<button data-id="${athlete.id}" data-type="${eventType}" data-score-type="${scoreType}" class="score-btn font-semibold py-1.5 px-4 rounded-full text-sm ${buttonClass}" ${disabledAttr}>${score}</button>`;
         }
         
-        // --- Boilerplate Display Functions (Same logic, new classnames) ---
+        // --- Boilerplate Display Functions ---
         function applyTeamFilter(selectedTeam, tbodyId) {
             const tbody = document.querySelector(tbodyId);
             if (!tbody) return;
@@ -1256,6 +1259,14 @@
             // Listen for Global Settings
             listenToBannerSettings();
 
+            // Set loading state timeout
+            setTimeout(() => {
+                if(loadingOverlay.style.display !== 'none') {
+                    // Force hide loading screen after 5 seconds if auth hangs
+                    switchPage('lobby'); 
+                }
+            }, 5000);
+
             onAuthStateChanged(auth, user => {
                 currentUser = user;
                 updateAuthUI(user);
@@ -1306,10 +1317,10 @@
             unsubscribeLobby = onSnapshot(q, (snapshot) => {
                 competitions = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
                 buildLobby();
-                loadingOverlay.style.display = 'none';
+                switchPage('lobby'); // Ensure lobby is shown once data loads
             }, (error) => {
                 console.error("Firestore permission error:", error);
-                loadingOverlay.innerHTML = "<p class='text-red-500 p-4'>Error loading competitions.</p>";
+                switchPage('lobby'); // Fallback to lobby even on error
             });
         }
         
@@ -1361,7 +1372,6 @@
                            switchPage('dashboard');
                         }
                         refreshAllCalculationsAndDisplays();
-                        loadingOverlay.style.display = 'none';
                     } else {
                         selectCompetition(null);
                     }
