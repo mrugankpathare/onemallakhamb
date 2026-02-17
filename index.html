@@ -253,8 +253,9 @@
                     <input type="text" id="edit-athlete-name" class="mt-1 w-full bg-gray-50 border rounded-lg p-2">
                 </div>
                 <div>
-                    <label for="edit-athlete-team" class="block text-sm font-medium">Team</label>
-                    <input type="text" id="edit-athlete-team" class="mt-1 w-full bg-gray-50 border rounded-lg p-2">
+                    <label for="edit-athlete-team-select" class="block text-sm font-medium">Team</label>
+                    <select id="edit-athlete-team-select" class="mt-1 w-full bg-gray-50 border rounded-lg p-2 mb-2"></select>
+                    <input type="text" id="edit-athlete-team-custom" class="w-full bg-gray-50 border rounded-lg p-2 hidden" placeholder="Enter new team name">
                 </div>
             </div>
             <div class="px-6 py-4 bg-gray-50 rounded-b-2xl flex justify-end gap-4">
@@ -404,7 +405,11 @@
         const imagePreview = document.getElementById('image-preview');
         const editAthleteModal = document.getElementById('edit-athlete-modal');
         const editAthleteNameInput = document.getElementById('edit-athlete-name');
-        const editAthleteTeamInput = document.getElementById('edit-athlete-team');
+        
+        // Changed from editAthleteTeamInput to Select+Custom
+        const editAthleteTeamSelect = document.getElementById('edit-athlete-team-select');
+        const editAthleteTeamCustom = document.getElementById('edit-athlete-team-custom');
+
         const publishCompCheckbox = document.getElementById('publish-comp-checkbox');
         const publishToggleBtn = document.getElementById('publish-toggle-btn');
         const lobbyPagination = document.getElementById('lobby-pagination');
@@ -437,6 +442,11 @@
         };
         
         const promptSecurityCode = (callback) => {
+            // Admin bypass check
+            if (currentUser && currentUser.email === ADMIN_EMAIL) {
+                callback();
+                return;
+            }
             securityCallback = callback;
             securityCodeInput.value = '';
             securityCodeError.classList.add('hidden');
@@ -1277,11 +1287,6 @@
 
             const deleteLobbyBtn = target.closest('.delete-comp-lobby-btn');
             if (deleteLobbyBtn) {
-                 // Deleting from Lobby is tricky to passcode protect because we don't have the passcode in memory unless we fetch the doc first. 
-                 // Assuming lobby delete is owner-only via standard auth is safer for UX, or we implement passcode check there too.
-                 // Per requirement, "delete competition" needs code. We'll rely on Dashboard delete for secure delete or prompt here.
-                 // For now, let's keep lobby delete basic (Auth only) or implement complex fetch-check-delete.
-                 // Given the prompt, let's just use the dashboard delete which we can easily gate.
                  alert("Please enter the competition dashboard to delete safely.");
             }
             
@@ -1304,14 +1309,9 @@
             if (addAthleteBtn) {
                 promptSecurityCode(() => {
                     addingAthleteGroupKey = addAthleteBtn.dataset.groupKey;
-                    
-                    // Parse Group Key
-                    // Format: Age / Gender / App (inv) OR Age / Gender
                     const parts = addingAthleteGroupKey.split('/').map(s => s.trim());
                     const age = parts[0];
                     const gender = parts[1];
-                    
-                    // Filter athletes matching this age/gender to find existing teams
                     const groupAthletes = allAthletes.filter(a => a.agegroup === age && a.gender === gender);
                     const teams = [...new Set(groupAthletes.map(a => a.team))].sort();
                     
@@ -1383,7 +1383,6 @@
             if (submitFormatBtn) {
                 promptSecurityCode(() => {
                     const groupKey = submitFormatBtn.dataset.groupKey;
-                    // Find checked radio
                     const radios = document.querySelectorAll(`input[name="fmt-${groupKey.replace(/\s/g,'')}"]`);
                     let selected = 'standard';
                     radios.forEach(r => { if(r.checked) selected = r.value; });
@@ -1440,7 +1439,6 @@
 
                 currentScoring = { athleteId: athlete.id, eventType: scoreBtn.dataset.type, scoreType: scoreBtn.dataset.scoreType };
                 
-                // Determine format based on Group State
                 let groupKey;
                 if (competitionSettings.type === 'invitational') {
                     const app = athlete.apparatus ? athlete.apparatus.charAt(0).toUpperCase() + athlete.apparatus.slice(1).toLowerCase() : 'Unknown';
@@ -1496,7 +1494,28 @@
                     const athlete = allAthletes.find(a => a.id === editingAthleteId);
                     if (athlete) {
                         editAthleteNameInput.value = athlete.name;
-                        editAthleteTeamInput.value = athlete.team;
+                        // Populate Edit Team Select based on current category
+                        const teams = [...new Set(allAthletes
+                            .filter(a => a.agegroup === athlete.agegroup && a.gender === athlete.gender)
+                            .map(a => a.team))].sort();
+                        
+                        editAthleteTeamSelect.innerHTML = teams.map(t => `<option value="${t}">${t}</option>`).join('') + '<option value="__new__">+ Add New Team</option>';
+                        
+                        // Select current
+                        if (teams.includes(athlete.team)) {
+                            editAthleteTeamSelect.value = athlete.team;
+                            editAthleteTeamCustom.classList.add('hidden');
+                        } else {
+                             // If team unique, add to list temporarily
+                             const opt = document.createElement('option');
+                             opt.value = athlete.team;
+                             opt.text = athlete.team;
+                             opt.selected = true;
+                             editAthleteTeamSelect.insertBefore(opt, editAthleteTeamSelect.lastChild); 
+                             editAthleteTeamSelect.value = athlete.team;
+                             editAthleteTeamCustom.classList.add('hidden');
+                        }
+
                         editAthleteModal.classList.add('active');
                     }
                 });
@@ -1538,6 +1557,15 @@
                 addAthleteTeamCustom.classList.add('hidden');
             }
         });
+        
+        editAthleteTeamSelect.addEventListener('change', () => {
+             if (editAthleteTeamSelect.value === '__new__') {
+                editAthleteTeamCustom.classList.remove('hidden');
+                editAthleteTeamCustom.focus();
+            } else {
+                editAthleteTeamCustom.classList.add('hidden');
+            }
+        });
 
         document.getElementById('add-athlete-save-btn').addEventListener('click', () => {
              const name = addAthleteName.value.trim();
@@ -1552,13 +1580,11 @@
                  return;
              }
              
-             // Get context from addingAthleteGroupKey
              const parts = addingAthleteGroupKey.split('/').map(s => s.trim());
              const age = parts[0];
              const gender = parts[1];
-             const app = parts[2]; // undefined if federation
+             const app = parts[2]; 
 
-             // Check Team Max Size Constraint
              const athletesInTeam = allAthletes.filter(a => a.team === team && a.agegroup === age && a.gender === gender);
              const limit = competitionSettings.teamSize || 6;
              if (athletesInTeam.length >= limit) {
@@ -1567,7 +1593,6 @@
                  return;
              }
 
-             // Create new athlete
              const newId = allAthletes.length > 0 ? Math.max(...allAthletes.map(a => a.id)) + 1 : 0;
              const newAthlete = {
                  id: newId,
@@ -1579,12 +1604,9 @@
              };
              
              if (competitionSettings.type === 'invitational') {
-                 // For invitational, assume standard values for new players or copy from existing in group?
-                 // Prompt didn't specify, but since we are in a group defined by apparatus, assign that.
-                 // "best-championship" default to 'No' safely, or check group trend.
                  if (app) {
                      newAthlete.apparatus = app;
-                     newAthlete['best-championship'] = 'No'; // Default
+                     newAthlete['best-championship'] = 'No'; 
                  }
              }
 
@@ -1779,7 +1801,11 @@
             const athlete = allAthletes.find(a => a.id === editingAthleteId);
             if (athlete) {
                 athlete.name = editAthleteNameInput.value.trim();
-                athlete.team = editAthleteTeamInput.value.trim();
+                let newTeam = editAthleteTeamSelect.value;
+                if (newTeam === '__new__') {
+                    newTeam = editAthleteTeamCustom.value.trim();
+                }
+                if (newTeam) athlete.team = newTeam;
                 saveStateToFirestore({ allAthletes });
             }
             editAthleteModal.classList.remove('active');
