@@ -102,6 +102,11 @@
                          <label for="competition-name" class="block text-sm font-medium text-gray-700">Competition Name</label>
                          <input type="text" id="competition-name" class="mt-1 block w-full border border-gray-300 rounded-lg shadow-sm p-2.5">
                     </div>
+                    <div>
+                         <label for="organizer-passcode" class="block text-sm font-medium text-gray-700">Organizer Passcode (6-digits)</label>
+                         <input type="password" id="organizer-passcode" maxlength="6" class="mt-1 block w-full border border-gray-300 rounded-lg shadow-sm p-2.5" placeholder="******">
+                         <p class="text-xs text-gray-500 mt-1">Required to lock scores, publish, export, or delete.</p>
+                    </div>
                      <div>
                         <label class="block text-sm font-medium text-gray-700">Competition Image (Optional)</label>
                         <input type="file" id="comp-image-input" accept="image/*" class="mt-1 block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100"/>
@@ -125,10 +130,6 @@
                             <div>
                                 <input type="radio" id="fed-format" name="comp-type" value="federation" class="h-4 w-4 text-indigo-600 border-gray-300 focus:ring-indigo-500">
                                 <label for="fed-format" class="ml-3 block text-sm font-medium text-gray-700">Federation Format Competition</label>
-                            </div>
-                            <div>
-                                <input type="radio" id="fed-3-judge-format" name="comp-type" value="federation_3_judge" class="h-4 w-4 text-indigo-600 border-gray-300 focus:ring-indigo-500">
-                                <label for="fed-3-judge-format" class="ml-3 block text-sm font-medium text-gray-700">Federation 3-Judges Format</label>
                             </div>
                              <div>
                                 <input type="radio" id="invitational-format" name="comp-type" value="invitational" class="h-4 w-4 text-indigo-600 border-gray-300 focus:ring-indigo-500">
@@ -263,6 +264,44 @@
         </div>
     </div>
 
+    <div id="security-code-modal" class="modal-overlay">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm m-4">
+            <div class="p-6">
+                <h3 class="text-lg font-semibold text-gray-900 mb-2">Organizer Passcode Required</h3>
+                <p class="text-sm text-gray-500 mb-4">Enter the 6-digit passcode to perform this action.</p>
+                <input type="password" id="security-code-input" maxlength="6" class="w-full border border-gray-300 rounded-lg p-2.5 text-center text-lg tracking-widest" placeholder="******">
+                <p id="security-code-error" class="text-xs text-red-500 mt-2 hidden">Incorrect passcode</p>
+            </div>
+            <div class="px-6 py-4 bg-gray-50 rounded-b-2xl flex justify-end gap-4">
+                <button id="security-code-cancel-btn" class="bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg">Cancel</button>
+                <button id="security-code-confirm-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg">Submit</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="add-athlete-modal" class="modal-overlay">
+         <div class="bg-white rounded-2xl shadow-xl w-full max-w-md m-4">
+            <div class="p-6 border-b"><h3 class="text-xl font-semibold">Add New Athlete</h3></div>
+            <div class="p-6 space-y-4">
+                 <p class="text-sm text-gray-500">Adding to: <span id="add-athlete-group-label" class="font-semibold"></span></p>
+                <div>
+                    <label class="block text-sm font-medium">Name</label>
+                    <input type="text" id="add-athlete-name" class="mt-1 w-full bg-gray-50 border rounded-lg p-2">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium">Team</label>
+                    <select id="add-athlete-team-select" class="mt-1 w-full bg-gray-50 border rounded-lg p-2 mb-2"></select>
+                    <input type="text" id="add-athlete-team-custom" class="w-full bg-gray-50 border rounded-lg p-2 hidden" placeholder="Enter new team name">
+                </div>
+                 <p id="add-athlete-error" class="text-xs text-red-500 hidden"></p>
+            </div>
+            <div class="px-6 py-4 bg-gray-50 rounded-b-2xl flex justify-end gap-4">
+                <button id="add-athlete-cancel-btn" class="bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg">Cancel</button>
+                <button id="add-athlete-save-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg">Add Athlete</button>
+            </div>
+        </div>
+    </div>
+
     <div id="confirm-modal" class="modal-overlay">
         <div class="bg-white rounded-2xl shadow-xl w-full max-w-md m-4">
             <div class="p-6">
@@ -303,6 +342,8 @@
         let editingAthleteId = null;
         let lobbyCurrentPage = 1;
         const compsPerPage = 6;
+        let securityCallback = null;
+        let addingAthleteGroupKey = null;
 
         // --- Page Elements ---
         const pages = { login: document.getElementById('login-page'), lobby: document.getElementById('lobby-page'), setup: document.getElementById('setup-page'), dashboard: document.getElementById('dashboard-page'), groupScoring: document.getElementById('group-scoring-page'), finalsScoring: document.getElementById('finals-scoring-page') };
@@ -315,12 +356,12 @@
         const competitionList = document.getElementById('competition-list');
         const searchCompInput = document.getElementById('search-comp-input');
         const competitionNameInput = document.getElementById('competition-name');
+        const organizerPasscodeInput = document.getElementById('organizer-passcode');
         const setupError = document.getElementById('setup-error');
         const csvFileInput = document.getElementById('csv-file-input');
         const csvInstruction = document.getElementById('csv-instruction');
         const uploadError = document.getElementById('upload-error');
         const fedFormatRadio = document.getElementById('fed-format');
-        const fed3JudgeFormatRadio = document.getElementById('fed-3-judge-format');
         const invitationalFormatRadio = document.getElementById('invitational-format');
         const federationOptions = document.getElementById('federation-options');
         const invitationalOptions = document.getElementById('invitational-options');
@@ -334,15 +375,30 @@
         const competitionSummary = document.getElementById('competition-summary');
         const groupSelectionSection = document.getElementById('group-selection-section');
         const groupSelectionDashboard = document.getElementById('group-selection-dashboard');
+        
+        // Modals
         const modal = document.getElementById('scoring-modal');
         const modalTitle = document.getElementById('modal-title');
         const modalInputs = { j1: document.getElementById('modal-j1'), j2: document.getElementById('modal-j2'), j3: document.getElementById('modal-j3'), j4: document.getElementById('modal-j4'), superior: document.getElementById('modal-superior'), time: document.getElementById('modal-time'), deductions: document.getElementById('modal-deductions') };
         const modalJ1Label = document.getElementById('modal-j1-label');
         const modalJ4Wrapper = document.getElementById('modal-j4-wrapper');
         const modalSuperiorWrapper = document.getElementById('modal-superior-wrapper');
+        
         const confirmModal = document.getElementById('confirm-modal');
         const confirmModalTitle = document.getElementById('confirm-modal-title');
         const confirmModalText = document.getElementById('confirm-modal-text');
+        
+        const securityModal = document.getElementById('security-code-modal');
+        const securityCodeInput = document.getElementById('security-code-input');
+        const securityCodeError = document.getElementById('security-code-error');
+        
+        const addAthleteModal = document.getElementById('add-athlete-modal');
+        const addAthleteName = document.getElementById('add-athlete-name');
+        const addAthleteTeamSelect = document.getElementById('add-athlete-team-select');
+        const addAthleteTeamCustom = document.getElementById('add-athlete-team-custom');
+        const addAthleteError = document.getElementById('add-athlete-error');
+        const addAthleteGroupLabel = document.getElementById('add-athlete-group-label');
+
         const dashboardImage = document.getElementById('dashboard-image');
         const compImageInput = document.getElementById('comp-image-input');
         const imagePreview = document.getElementById('image-preview');
@@ -374,11 +430,20 @@
 
         const validateSetup = () => {
             const name = competitionNameInput.value.trim();
+            const passcode = organizerPasscodeInput.value.trim().length === 6;
             const file = parsedRoster !== null;
-            const format = fedFormatRadio.checked || fed3JudgeFormatRadio.checked || invitationalFormatRadio.checked;
-            startCompBtn.disabled = !(name && file && format);
+            const format = fedFormatRadio.checked || invitationalFormatRadio.checked;
+            startCompBtn.disabled = !(name && passcode && file && format);
         };
         
+        const promptSecurityCode = (callback) => {
+            securityCallback = callback;
+            securityCodeInput.value = '';
+            securityCodeError.classList.add('hidden');
+            securityModal.classList.add('active');
+            securityCodeInput.focus();
+        };
+
         const isHangingEligible = (athlete) => {
             const maleAgeGroups = ['A-18', 'U-18', 'U-17', 'U-19'];
             return athlete.gender.toLowerCase().startsWith('m') && maleAgeGroups.includes(athlete.agegroup.toUpperCase());
@@ -402,26 +467,20 @@
                 else timeDeduction = 0.50;
             }
 
-            // Determine if 3 judge mode based on function arg (which comes from group setting or global setting)
-            if (formatType === '3_judge' || formatType === 'federation_3_judge') {
+            if (formatType === '3_judge') {
                 const jScores = [j1, j2, j3].filter(s => typeof s === 'number' && !isNaN(s));
                 if (jScores.length < 3) return { averageScore: 0, tieBreakerScore: 0, jScores: [], superior: 0, time: 0, deductions: 0, timeDeduction: 0 };
-                
                 const total = jScores.reduce((a, b) => a + b, 0);
                 const averageScore = (total / 3) - timeDeduction - deductions;
                 const tieBreakerScore = j1;
-
                 return { jScores, superior: j1, time, deductions, timeDeduction, averageScore, tieBreakerScore };
-
-            } else { // Standard (4 judges + superior = 5 inputs)
+            } else { 
                 const jScores = [j1, j2, j3, j4].filter(s => typeof s === 'number' && !isNaN(s));
                 if (jScores.length < 4) return { averageScore: 0, tieBreakerScore: 0, jScores: [], superior: 0, time: 0, deductions: 0, timeDeduction: 0 };
-                
                 const x = (jScores.reduce((a, b) => a + b, 0) - Math.max(...jScores) - Math.min(...jScores)) / 2;
                 const averageScore = x - timeDeduction - deductions;
                 const baseScore = ((x + superior) / 2) - timeDeduction - deductions;
                 const tieBreakerScore = baseScore;
-
                 return { jScores, superior, time, deductions, timeDeduction, averageScore, baseScore, tieBreakerScore };
             }
         };
@@ -564,22 +623,36 @@
                 if (!isLocked) {
                     lockButtonHtml = `<button data-group-key="${groupKey}" class="lock-btn owner-controls mt-4 w-full text-white font-bold py-2 px-4 rounded bg-red-600 hover:bg-red-700">Lock Comp 1</button>`;
                 }
+                
+                // Add Athlete Button
+                const addAthleteButton = `<button data-group-key="${groupKey}" class="add-athlete-btn owner-controls text-indigo-600 hover:text-indigo-800 text-xs font-semibold mt-2 underline text-left">Add Athlete to this Group</button>`;
 
-                // Judge format selection logic for Invitational (or general flexible scoring)
-                let formatSelectorHtml = '';
-                if (!isLocked) {
-                    const currentFormat = state.judgeFormat || 'standard';
-                    formatSelectorHtml = `
-                        <div class="mt-2 owner-controls bg-gray-50 p-2 rounded">
-                            <span class="text-xs font-semibold text-gray-500 block mb-1">Judge Format</span>
-                            <select data-group-key="${groupKey}" class="judge-format-select text-xs border border-gray-300 rounded p-1 w-full">
-                                <option value="standard" ${currentFormat === 'standard' ? 'selected' : ''}>5 Judges (Standard)</option>
-                                <option value="3_judge" ${currentFormat === '3_judge' ? 'selected' : ''}>3 Judges</option>
-                            </select>
+                // Judge format selection logic
+                let controlHtml = '';
+                const currentFormat = state.judgeFormat || 'standard';
+                const isSubmitted = state.formatSubmitted;
+
+                if (!isSubmitted) {
+                    controlHtml = `
+                        <div class="mt-2 owner-controls bg-red-50 p-3 rounded border border-red-100">
+                            <span class="text-xs font-bold text-red-600 block mb-2">Select Format to Enable Scoring</span>
+                            <div class="flex gap-2 mb-2">
+                                <label class="text-xs flex items-center"><input type="radio" name="fmt-${groupKey.replace(/\s/g,'')}" value="standard" ${currentFormat !== '3_judge' ? 'checked' : ''} class="judge-fmt-radio" data-group="${groupKey}"> 5 Judges</label>
+                                <label class="text-xs flex items-center"><input type="radio" name="fmt-${groupKey.replace(/\s/g,'')}" value="3_judge" ${currentFormat === '3_judge' ? 'checked' : ''} class="judge-fmt-radio" data-group="${groupKey}"> 3 Judges</label>
+                            </div>
+                            <button data-group-key="${groupKey}" class="submit-format-btn w-full bg-red-600 hover:bg-red-700 text-white font-bold py-1 px-2 rounded text-xs">Submit & Unlock</button>
                         </div>
                     `;
                 } else {
-                    formatSelectorHtml = `<div class="mt-2 text-xs text-gray-500">Format: ${state.judgeFormat === '3_judge' ? '3 Judges' : '5 Judges'}</div>`;
+                     controlHtml = `
+                        <div class="mt-2">
+                            <div class="text-xs text-green-600 font-semibold mb-2">Format: ${state.judgeFormat === '3_judge' ? '3 Judges' : '5 Judges'} (Active)</div>
+                             <button data-group-key="${groupKey}" class="group-btn w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded">
+                                ${isLocked ? 'Score Finals' : 'Score Comp 1'}
+                            </button>
+                            ${lockButtonHtml}
+                        </div>
+                    `;
                 }
 
                 card.innerHTML = `
@@ -589,14 +662,9 @@
                              <span class="text-xs font-semibold px-2 py-1 rounded-full ${isLocked ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}">${isLocked ? 'Finals' : 'Scoring Comp 1'}</span>
                         </div>
                         <span class="text-sm text-gray-600">${groupData.count} Athletes</span>
-                        ${formatSelectorHtml}
+                        ${addAthleteButton}
                     </div>
-                    <div class="mt-4 flex flex-col space-y-2">
-                         <button data-group-key="${groupKey}" class="group-btn w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded">
-                            ${isLocked ? 'Score Finals' : 'Score Comp 1'}
-                        </button>
-                        ${lockButtonHtml}
-                    </div>`;
+                    ${controlHtml}`;
                 groupSelectionDashboard.appendChild(card);
             });
         };
@@ -862,15 +930,12 @@
                 } 
             });
 
-            // Filter teams that have at least 1 athlete, but usually we care about the top N
             const qualifiedTeams = Object.values(teams);
             
             if(qualifiedTeams.length === 0){ container.innerHTML = `<h4 class="text-lg font-semibold text-gray-800 mb-2">Team Results</h4><p class="text-center py-8 text-gray-500">No scored teams.</p>`; return; }
 
             qualifiedTeams.forEach(t => { 
-                // Sort athletes by total score descending
                 t.athletes.sort((a,b) => b[`${scoreType}_totalScore`] - a[`${scoreType}_totalScore`]); 
-                // Sum top N scores
                 t.teamTotal = t.athletes.slice(0, scoresToCount).reduce((s,a)=>s+a[`${scoreType}_totalScore`],0); 
                 t.contributingAthletes = t.athletes.slice(0, scoresToCount).length;
             });
@@ -1019,14 +1084,12 @@
             const compsRef = collection(db, `/artifacts/${__app_id}/public/data/competitions`);
             
             if (currentUser) {
-                // Logged in: See OWN competitions only (or all if admin)
                 if (currentUser.email === ADMIN_EMAIL) {
                     q = query(compsRef);
                 } else {
                     q = query(compsRef, where("ownerId", "==", currentUser.uid));
                 }
             } else {
-                // Guest: See only PUBLISHED competitions
                 q = query(compsRef, where("published", "==", true));
             }
 
@@ -1070,8 +1133,7 @@
                         publishToggleBtn.classList.toggle('hover:bg-gray-600', isPublished);
                         
                         let formatName = 'Federation Format';
-                        if (competitionSettings.type === 'federation_3_judge') formatName = 'Federation 3-Judges Format';
-                        else if (competitionSettings.type === 'invitational') formatName = 'Invitational Format';
+                         if (competitionSettings.type === 'invitational') formatName = 'Invitational Format';
 
                         let runningParts = [];
                         if (competitionSettings.runComp1) runningParts.push('Comp 1');
@@ -1130,10 +1192,12 @@
                     loginError.textContent = error.message;
                 }
             }
-
+            
+            // Setup Listeners
             if (target.id === 'start-comp-btn' && !target.disabled) {
                 target.disabled = true;
                 const competitionName = competitionNameInput.value.trim();
+                const passcode = organizerPasscodeInput.value.trim();
                 
                 const compsRef = collection(db, `/artifacts/${__app_id}/public/data/competitions`);
                 const q = query(compsRef, where("name", "==", competitionName));
@@ -1149,25 +1213,28 @@
                 try {
                     const compType = document.querySelector('input[name="comp-type"]:checked').value;
                     let settings = {};
-                    
+                    const commonSettings = {
+                         teamSize: parseInt(teamMaxSizeInput.value) || 6,
+                         teamCount: parseInt(teamCountScoresInput.value) || 5,
+                         passcode: passcode
+                    };
+
                     if (compType === 'invitational') {
                         settings = {
+                            ...commonSettings,
                             type: compType,
                             runComp1: true,
                             runComp2: bestPlayerCheckbox.checked, 
                             runComp3: false,
-                            bestPlayerCount: parseInt(bestPlayerQualifiersInput.value) || 1,
-                            teamSize: parseInt(teamMaxSizeInput.value) || 6,
-                            teamCount: parseInt(teamCountScoresInput.value) || 5
+                            bestPlayerCount: parseInt(bestPlayerQualifiersInput.value) || 1
                         };
                     } else {
                         settings = { 
+                            ...commonSettings,
                             type: compType,
                             runComp1: document.getElementById('comp1').checked, 
                             runComp2: document.getElementById('comp2').checked, 
-                            runComp3: document.getElementById('comp3').checked,
-                            teamSize: parseInt(teamMaxSizeInput.value) || 6,
-                            teamCount: parseInt(teamCountScoresInput.value) || 5
+                            runComp3: document.getElementById('comp3').checked
                         };
                     }
                     
@@ -1184,8 +1251,6 @@
                     });
                     
                     const state = {};
-                    // Initialize state with default format based on compType
-                    const defaultFormat = compType === 'federation_3_judge' ? '3_judge' : 'standard';
                     Object.keys(grouped).forEach(key => { 
                         state[key] = { 
                             phase: 'comp1_scoring', 
@@ -1194,7 +1259,8 @@
                             comp3_declared: false, 
                             comp2_locked: false, 
                             comp3_locked: false,
-                            judgeFormat: defaultFormat 
+                            judgeFormat: 'standard', // Default to 5
+                            formatSubmitted: false
                         }; 
                     });
                     
@@ -1211,16 +1277,12 @@
 
             const deleteLobbyBtn = target.closest('.delete-comp-lobby-btn');
             if (deleteLobbyBtn) {
-                const compId = deleteLobbyBtn.dataset.id;
-                const compName = deleteLobbyBtn.dataset.name;
-                showConfirm(`Delete Competition: "${compName}"?`, 'This will permanently delete all data for this competition. This action cannot be undone.', async () => {
-                    try {
-                        await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, compId));
-                    } catch (error) {
-                        console.error("Error deleting competition:", error);
-                        alert("Could not delete the competition. Please try again.");
-                    }
-                });
+                 // Deleting from Lobby is tricky to passcode protect because we don't have the passcode in memory unless we fetch the doc first. 
+                 // Assuming lobby delete is owner-only via standard auth is safer for UX, or we implement passcode check there too.
+                 // Per requirement, "delete competition" needs code. We'll rely on Dashboard delete for secure delete or prompt here.
+                 // For now, let's keep lobby delete basic (Auth only) or implement complex fetch-check-delete.
+                 // Given the prompt, let's just use the dashboard delete which we can easily gate.
+                 alert("Please enter the competition dashboard to delete safely.");
             }
             
             const viewBtn = target.closest('.view-comp-btn');
@@ -1236,54 +1298,101 @@
                     buildFinalsScoringPage(groupKey); switchPage('finalsScoring');
                 }
             }
+            
+            // Add Athlete Logic
+            const addAthleteBtn = target.closest('.add-athlete-btn');
+            if (addAthleteBtn) {
+                promptSecurityCode(() => {
+                    addingAthleteGroupKey = addAthleteBtn.dataset.groupKey;
+                    
+                    // Parse Group Key
+                    // Format: Age / Gender / App (inv) OR Age / Gender
+                    const parts = addingAthleteGroupKey.split('/').map(s => s.trim());
+                    const age = parts[0];
+                    const gender = parts[1];
+                    
+                    // Filter athletes matching this age/gender to find existing teams
+                    const groupAthletes = allAthletes.filter(a => a.agegroup === age && a.gender === gender);
+                    const teams = [...new Set(groupAthletes.map(a => a.team))].sort();
+                    
+                    addAthleteGroupLabel.textContent = addingAthleteGroupKey;
+                    addAthleteName.value = '';
+                    addAthleteTeamSelect.innerHTML = teams.map(t => `<option value="${t}">${t}</option>`).join('') + '<option value="__new__">+ Add New Team</option>';
+                    addAthleteTeamCustom.value = '';
+                    addAthleteTeamCustom.classList.add('hidden');
+                    addAthleteError.textContent = '';
+                    addAthleteError.classList.add('hidden');
+                    
+                    addAthleteModal.classList.add('active');
+                });
+            }
 
             const lockBtn = target.closest('.lock-btn');
             if (lockBtn) {
-                const groupKey = lockBtn.dataset.groupKey;
-                const text = competitionSettings.type === 'invitational' 
-                    ? 'This will finalize scores. Eligible top players will move to Best Player Championship.' 
-                    : 'This will finalize scores and qualifiers. This action cannot be undone.';
-                
-                showConfirm(`Lock Competition 1 for ${groupKey}?`, text, () => {
-                    const state = competitionState[groupKey];
-                    state.phase = 'finals_scoring';
+                promptSecurityCode(() => {
+                    const groupKey = lockBtn.dataset.groupKey;
+                    const text = competitionSettings.type === 'invitational' 
+                        ? 'This will finalize scores. Eligible top players will move to Best Player Championship.' 
+                        : 'This will finalize scores and qualifiers. This action cannot be undone.';
                     
-                    let athletesInGroup;
-                    if (competitionSettings.type === 'invitational') {
-                        athletesInGroup = allAthletes.filter(a => {
-                           const app = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
-                           return `${a.agegroup} / ${a.gender} / ${app}` === groupKey;
-                        });
-                    } else {
-                        athletesInGroup = allAthletes.filter(a => `${a.agegroup} / ${a.gender}` === groupKey);
-                    }
+                    showConfirm(`Lock Competition 1 for ${groupKey}?`, text, () => {
+                        const state = competitionState[groupKey];
+                        state.phase = 'finals_scoring';
+                        
+                        let athletesInGroup;
+                        if (competitionSettings.type === 'invitational') {
+                            athletesInGroup = allAthletes.filter(a => {
+                            const app = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
+                            return `${a.agegroup} / ${a.gender} / ${app}` === groupKey;
+                            });
+                        } else {
+                            athletesInGroup = allAthletes.filter(a => `${a.agegroup} / ${a.gender}` === groupKey);
+                        }
+                        
+                        const tieBreakerFn = a => (a.scores.comp1.P?.tieBreakerScore||0)+(a.scores.comp1.R?.tieBreakerScore||0)+(a.scores.comp1.H?.tieBreakerScore||0);
+                        const eventTieBreakerFn = (a, event) => a.scores.comp1[event]?.tieBreakerScore || 0;
+
+                        if (competitionSettings.type === 'invitational') {
+                            if (competitionSettings.runComp2) {
+                                const sampleAthlete = athletesInGroup[0];
+                                const allowsBestChamp = sampleAthlete['best-championship'] && sampleAthlete['best-championship'].toLowerCase() === 'yes';
+                                
+                                if (allowsBestChamp) {
+                                    const app = sampleAthlete.apparatus ? sampleAthlete.apparatus.charAt(0).toUpperCase() : 'P';
+                                    const count = competitionSettings.bestPlayerCount || 1;
+                                    state.qualifiers.comp2_all_round = getQualifiers(athletesInGroup, a => a.scores.comp1[app]?.averageScore || 0, a => eventTieBreakerFn(a, app), count);
+                                } else {
+                                    state.qualifiers.comp2_all_round = [];
+                                }
+                            }
+                        } else {
+                            state.qualifiers.comp2_all_round = getQualifiers(athletesInGroup, a => a.comp1_totalScore, tieBreakerFn, 18);
+                            state.qualifiers.comp3_pole = getQualifiers(athletesInGroup.filter(a => a.scores?.comp1?.P), a => a.scores.comp1.P.averageScore, a => eventTieBreakerFn(a, 'P'), 8);
+                            state.qualifiers.comp3_rope = getQualifiers(athletesInGroup.filter(a => a.scores?.comp1?.R), a => a.scores.comp1.R.averageScore, a => eventTieBreakerFn(a, 'R'), 8);
+                            state.qualifiers.comp3_hanging = getQualifiers(athletesInGroup.filter(a => a.scores?.comp1?.H && isHangingEligible(a)), a => a.scores.comp1.H.averageScore, a => eventTieBreakerFn(a, 'H'), 8);
+                        }
+
+                        if (!competitionSettings.runComp2) declareComp2FromComp1(groupKey);
+                        if (competitionSettings.type !== 'invitational' && !competitionSettings.runComp3) declareComp3FromComp1(groupKey);
+                        else saveStateToFirestore({ competitionState });
+                    });
+                });
+            }
+            
+            const submitFormatBtn = target.closest('.submit-format-btn');
+            if (submitFormatBtn) {
+                promptSecurityCode(() => {
+                    const groupKey = submitFormatBtn.dataset.groupKey;
+                    // Find checked radio
+                    const radios = document.querySelectorAll(`input[name="fmt-${groupKey.replace(/\s/g,'')}"]`);
+                    let selected = 'standard';
+                    radios.forEach(r => { if(r.checked) selected = r.value; });
                     
-                    const tieBreakerFn = a => (a.scores.comp1.P?.tieBreakerScore||0)+(a.scores.comp1.R?.tieBreakerScore||0)+(a.scores.comp1.H?.tieBreakerScore||0);
-                    const eventTieBreakerFn = (a, event) => a.scores.comp1[event]?.tieBreakerScore || 0;
-
-                    if (competitionSettings.type === 'invitational') {
-                         if (competitionSettings.runComp2) {
-                             const sampleAthlete = athletesInGroup[0];
-                             const allowsBestChamp = sampleAthlete['best-championship'] && sampleAthlete['best-championship'].toLowerCase() === 'yes';
-                             
-                             if (allowsBestChamp) {
-                                 const app = sampleAthlete.apparatus ? sampleAthlete.apparatus.charAt(0).toUpperCase() : 'P';
-                                 const count = competitionSettings.bestPlayerCount || 1;
-                                 state.qualifiers.comp2_all_round = getQualifiers(athletesInGroup, a => a.scores.comp1[app]?.averageScore || 0, a => eventTieBreakerFn(a, app), count);
-                             } else {
-                                 state.qualifiers.comp2_all_round = [];
-                             }
-                         }
-                    } else {
-                        state.qualifiers.comp2_all_round = getQualifiers(athletesInGroup, a => a.comp1_totalScore, tieBreakerFn, 18);
-                        state.qualifiers.comp3_pole = getQualifiers(athletesInGroup.filter(a => a.scores?.comp1?.P), a => a.scores.comp1.P.averageScore, a => eventTieBreakerFn(a, 'P'), 8);
-                        state.qualifiers.comp3_rope = getQualifiers(athletesInGroup.filter(a => a.scores?.comp1?.R), a => a.scores.comp1.R.averageScore, a => eventTieBreakerFn(a, 'R'), 8);
-                        state.qualifiers.comp3_hanging = getQualifiers(athletesInGroup.filter(a => a.scores?.comp1?.H && isHangingEligible(a)), a => a.scores.comp1.H.averageScore, a => eventTieBreakerFn(a, 'H'), 8);
+                    if(competitionState[groupKey]) {
+                        competitionState[groupKey].judgeFormat = selected;
+                        competitionState[groupKey].formatSubmitted = true;
+                        saveStateToFirestore({ competitionState });
                     }
-
-                    if (!competitionSettings.runComp2) declareComp2FromComp1(groupKey);
-                    if (competitionSettings.type !== 'invitational' && !competitionSettings.runComp3) declareComp3FromComp1(groupKey);
-                    else saveStateToFirestore({ competitionState });
                 });
             }
             
@@ -1302,20 +1411,24 @@
 
             const lockComp2Btn = target.closest('.lock-comp2-btn');
             if(lockComp2Btn) {
-                const groupKey = lockComp2Btn.dataset.groupKey;
-                const text = competitionSettings.type === 'invitational' ? 'Lock Best Player Championship?' : 'Lock Comp 2?';
-                showConfirm(text, 'Scores will be final and cannot be changed.', () => { 
-                    competitionState[groupKey].comp2_locked = true; 
-                    saveStateToFirestore({competitionState}); 
+                promptSecurityCode(() => {
+                    const groupKey = lockComp2Btn.dataset.groupKey;
+                    const text = competitionSettings.type === 'invitational' ? 'Lock Best Player Championship?' : 'Lock Comp 2?';
+                    showConfirm(text, 'Scores will be final and cannot be changed.', () => { 
+                        competitionState[groupKey].comp2_locked = true; 
+                        saveStateToFirestore({competitionState}); 
+                    });
                 });
             }
 
             const lockComp3Btn = target.closest('.lock-comp3-btn');
             if(lockComp3Btn) {
-                const groupKey = lockComp3Btn.dataset.groupKey;
-                showConfirm('Lock Comp 3?', 'Scores for Comp 3 will be final and cannot be changed.', () => { 
-                    competitionState[groupKey].comp3_locked = true; 
-                    saveStateToFirestore({competitionState}); 
+                promptSecurityCode(() => {
+                    const groupKey = lockComp3Btn.dataset.groupKey;
+                    showConfirm('Lock Comp 3?', 'Scores for Comp 3 will be final and cannot be changed.', () => { 
+                        competitionState[groupKey].comp3_locked = true; 
+                        saveStateToFirestore({competitionState}); 
+                    });
                 });
             }
 
@@ -1327,7 +1440,7 @@
 
                 currentScoring = { athleteId: athlete.id, eventType: scoreBtn.dataset.type, scoreType: scoreBtn.dataset.scoreType };
                 
-                // Use group format preference if scoring Comp 1, else default to competition type logic or fallback
+                // Determine format based on Group State
                 let groupKey;
                 if (competitionSettings.type === 'invitational') {
                     const app = athlete.apparatus ? athlete.apparatus.charAt(0).toUpperCase() + athlete.apparatus.slice(1).toLowerCase() : 'Unknown';
@@ -1337,7 +1450,7 @@
                 }
 
                 const state = competitionState[groupKey];
-                const format = state?.judgeFormat || (competitionSettings.type === 'federation_3_judge' ? '3_judge' : 'standard');
+                const format = state?.judgeFormat || 'standard';
 
                 if (format === '3_judge') {
                     modalJ1Label.textContent = 'J1 / Superior';
@@ -1366,31 +1479,38 @@
                 modal.classList.add('active');
             }
 
-            if (target.id === 'export-summary-btn') handleExport(false);
-            if (target.id === 'export-detailed-btn') handleExport(true);
+            if (target.id === 'export-summary-btn') promptSecurityCode(() => handleExport(false));
+            if (target.id === 'export-detailed-btn') promptSecurityCode(() => handleExport(true));
+            
             if (target.id === 'delete-comp-btn') {
-                 showConfirm('Delete This Competition?', 'This will DELETE all data permanently for all users.', async () => {
-                    await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, currentCompetitionId));
-                });
+                 promptSecurityCode(() => {
+                     showConfirm('Delete This Competition?', 'This will DELETE all data permanently for all users.', async () => {
+                        await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, currentCompetitionId));
+                    });
+                 });
             }
              const editBtn = target.closest('.edit-athlete-btn');
             if (editBtn) {
-                editingAthleteId = parseInt(editBtn.dataset.id, 10);
-                const athlete = allAthletes.find(a => a.id === editingAthleteId);
-                if (athlete) {
-                    editAthleteNameInput.value = athlete.name;
-                    editAthleteTeamInput.value = athlete.team;
-                    editAthleteModal.classList.add('active');
-                }
+                promptSecurityCode(() => {
+                    editingAthleteId = parseInt(editBtn.dataset.id, 10);
+                    const athlete = allAthletes.find(a => a.id === editingAthleteId);
+                    if (athlete) {
+                        editAthleteNameInput.value = athlete.name;
+                        editAthleteTeamInput.value = athlete.team;
+                        editAthleteModal.classList.add('active');
+                    }
+                });
             }
             if (target.id === 'publish-toggle-btn') {
-                const currentComp = competitions.find(c => c.id === currentCompetitionId);
-                const isCurrentlyPublished = currentComp.published;
-                showConfirm(
-                    `${isCurrentlyPublished ? 'Unpublish' : 'Publish'} Competition?`, 
-                    `${isCurrentlyPublished ? 'This will hide it from the public lobby.' : 'This will make it visible to everyone.'}`,
-                    () => saveStateToFirestore({ published: !isCurrentlyPublished })
-                );
+                promptSecurityCode(() => {
+                    const currentComp = competitions.find(c => c.id === currentCompetitionId);
+                    const isCurrentlyPublished = currentComp.published;
+                    showConfirm(
+                        `${isCurrentlyPublished ? 'Unpublish' : 'Publish'} Competition?`, 
+                        `${isCurrentlyPublished ? 'This will hide it from the public lobby.' : 'This will make it visible to everyone.'}`,
+                        () => saveStateToFirestore({ published: !isCurrentlyPublished })
+                    );
+                });
             }
 
              if (target.id === 'prev-page-btn') {
@@ -1409,24 +1529,91 @@
             }
         });
         
-        // Listener for dynamic judge format change
-        document.body.addEventListener('change', async (e) => {
-            if (e.target.classList.contains('judge-format-select')) {
-                const groupKey = e.target.dataset.groupKey;
-                const newFormat = e.target.value;
-                if (competitionState[groupKey]) {
-                    competitionState[groupKey].judgeFormat = newFormat;
-                    // Save immediately to persist choice
-                    await saveStateToFirestore({ competitionState });
-                }
+        // Modal Event Listeners
+        addAthleteTeamSelect.addEventListener('change', () => {
+            if (addAthleteTeamSelect.value === '__new__') {
+                addAthleteTeamCustom.classList.remove('hidden');
+                addAthleteTeamCustom.focus();
+            } else {
+                addAthleteTeamCustom.classList.add('hidden');
             }
         });
+
+        document.getElementById('add-athlete-save-btn').addEventListener('click', () => {
+             const name = addAthleteName.value.trim();
+             let team = addAthleteTeamSelect.value;
+             if (team === '__new__') {
+                 team = addAthleteTeamCustom.value.trim();
+             }
+             
+             if (!name || !team) {
+                 addAthleteError.textContent = "Name and Team are required.";
+                 addAthleteError.classList.remove('hidden');
+                 return;
+             }
+             
+             // Get context from addingAthleteGroupKey
+             const parts = addingAthleteGroupKey.split('/').map(s => s.trim());
+             const age = parts[0];
+             const gender = parts[1];
+             const app = parts[2]; // undefined if federation
+
+             // Check Team Max Size Constraint
+             const athletesInTeam = allAthletes.filter(a => a.team === team && a.agegroup === age && a.gender === gender);
+             const limit = competitionSettings.teamSize || 6;
+             if (athletesInTeam.length >= limit) {
+                 addAthleteError.textContent = `Team ${team} already has ${athletesInTeam.length} players (Max ${limit}) in this group.`;
+                 addAthleteError.classList.remove('hidden');
+                 return;
+             }
+
+             // Create new athlete
+             const newId = allAthletes.length > 0 ? Math.max(...allAthletes.map(a => a.id)) + 1 : 0;
+             const newAthlete = {
+                 id: newId,
+                 name: name,
+                 team: team,
+                 agegroup: age,
+                 gender: gender,
+                 scores: { comp1:{}, comp2:{}, comp3:{} }
+             };
+             
+             if (competitionSettings.type === 'invitational') {
+                 // For invitational, assume standard values for new players or copy from existing in group?
+                 // Prompt didn't specify, but since we are in a group defined by apparatus, assign that.
+                 // "best-championship" default to 'No' safely, or check group trend.
+                 if (app) {
+                     newAthlete.apparatus = app;
+                     newAthlete['best-championship'] = 'No'; // Default
+                 }
+             }
+
+             allAthletes.push(newAthlete);
+             saveStateToFirestore({ allAthletes });
+             addAthleteModal.classList.remove('active');
+        });
+
+        document.getElementById('add-athlete-cancel-btn').addEventListener('click', () => addAthleteModal.classList.remove('active'));
+
+        document.getElementById('security-code-confirm-btn').addEventListener('click', () => {
+             const inputCode = securityCodeInput.value;
+             if (inputCode === competitionSettings.passcode) {
+                 securityModal.classList.remove('active');
+                 if (securityCallback) securityCallback();
+             } else {
+                 securityCodeError.classList.remove('hidden');
+             }
+        });
         
+        document.getElementById('security-code-cancel-btn').addEventListener('click', () => {
+            securityModal.classList.remove('active');
+            securityCallback = null;
+        });
+
         document.getElementById('modal-save-btn').addEventListener('click', () => {
             const { athleteId, eventType, scoreType } = currentScoring;
             const athlete = allAthletes.find(a => a.id === athleteId);
             
-            // Determine format again to pass to calculator
              let groupKey;
              if (competitionSettings.type === 'invitational') {
                  const app = athlete.apparatus ? athlete.apparatus.charAt(0).toUpperCase() + athlete.apparatus.slice(1).toLowerCase() : 'Unknown';
@@ -1435,7 +1622,7 @@
                  groupKey = `${athlete.agegroup} / ${athlete.gender}`;
              }
             const state = competitionState[groupKey];
-            const format = state?.judgeFormat || (competitionSettings.type === 'federation_3_judge' ? '3_judge' : 'standard');
+            const format = state?.judgeFormat || 'standard';
 
             const scores = calculateScores({
                 j1: parseFloat(modalInputs.j1.value), j2: parseFloat(modalInputs.j2.value),
@@ -1455,7 +1642,7 @@
         document.getElementById('confirm-modal-confirm-btn').addEventListener('click', () => { if (typeof confirmAction === 'function') { confirmAction(); } confirmModal.classList.remove('active'); confirmAction = null; });
         
         const handleFormatChange = () => {
-            const isFederation = fedFormatRadio.checked || fed3JudgeFormatRadio.checked;
+            const isFederation = fedFormatRadio.checked;
             const isInvitational = invitationalFormatRadio.checked;
             federationOptions.classList.toggle('hidden', !isFederation);
             invitationalOptions.classList.toggle('hidden', !isInvitational);
@@ -1468,12 +1655,10 @@
             validateSetup();
         };
         fedFormatRadio.addEventListener('change', handleFormatChange);
-        fed3JudgeFormatRadio.addEventListener('change', handleFormatChange);
         invitationalFormatRadio.addEventListener('change', handleFormatChange);
         bestPlayerCheckbox.addEventListener('change', () => {
              bestPlayerCountWrapper.classList.toggle('hidden', !bestPlayerCheckbox.checked);
         });
-
 
         document.getElementById('modal-cancel-btn').addEventListener('click', () => modal.classList.remove('active'));
         document.getElementById('results-tabs').addEventListener('click', (e) => {
