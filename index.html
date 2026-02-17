@@ -4,7 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OneMallakhamb</title>
+    
     <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+
     <style>
         /* Apple Style Font Stack & Global Styles */
         body { 
@@ -39,8 +45,8 @@
         
         #loading-overlay { 
             position: fixed; top: 0; left: 0; width: 100%; height: 100%; 
-            background-color: rgba(255, 255, 255, 0.9); backdrop-filter: blur(10px);
-            display: flex; justify-content: center; align-items: center; z-index: 100; 
+            background-color: rgba(255, 255, 255, 0.95); backdrop-filter: blur(10px);
+            display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 100; 
             transition: opacity 0.5s ease;
         }
         
@@ -50,27 +56,10 @@
         .comp-card { background-size: cover; background-position: center; transition: transform 0.3s ease, box-shadow 0.3s ease; }
         .comp-card:hover { transform: translateY(-4px); box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04); }
 
-        /* Banner Transitions */
-        .banner-fade { animation: fadeEffect 1s; }
-        @keyframes fadeEffect { from {opacity: 0;} to {opacity: 1;} }
-        @keyframes fadeIn { from {opacity: 0; transform: scale(0.95);} to {opacity: 1; transform: scale(1);} }
-
         /* Apple-style input overrides */
         input, select, textarea { outline: none; transition: border-color 0.2s, box-shadow 0.2s; }
         input:focus, select:focus { border-color: #0071e3; box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.15); }
     </style>
-    <script>
-        const __firebase_config = {
-            apiKey: "AIzaSyAT5M76tmMbXHm2Cd3WE0ozVrfRrhGQ-Vk",
-            authDomain: "mallakkhamb.firebaseapp.com",
-            projectId: "mallakkhamb",
-            storageBucket: "mallakkhamb.appspot.com",
-            messagingSenderId: "1021098712929",
-            appId: "1:1021098712929:web:982374cb69f68314522f20",
-            measurementId: "G-MYCNN9WWK5"
-        };
-        const __app_id = "mallakkhamb";
-    </script>
 </head>
 <body class="flex flex-col min-h-screen text-gray-800">
 
@@ -78,8 +67,9 @@
         <div class="text-center">
             <svg class="animate-spin h-10 w-10 text-gray-800 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
             <p class="mt-4 text-gray-500 font-medium tracking-tight">OneMallakhamb</p>
-            <p id="loading-text" class="text-xs text-gray-400 mt-2">Initializing...</p>
+            <p id="loading-text" class="text-xs text-gray-400 mt-2">Connecting to server...</p>
         </div>
+        <button id="force-load-btn" onclick="document.getElementById('loading-overlay').style.display='none'" class="mt-8 text-xs text-blue-600 underline hidden">Stuck? Click here to skip.</button>
     </div>
 
     <div class="container mx-auto p-4 md:p-8 flex-grow max-w-7xl">
@@ -407,17 +397,29 @@
         <p class="mt-1">Created by <a href="mailto:mrugankpathare@icloud.com" class="text-gray-600 hover:text-black transition-colors font-medium">Mrugank Pathare</a></p>
     </footer>
     
-    <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-        import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-        import { getFirestore, doc, onSnapshot, setDoc, deleteDoc, addDoc, collection, query, serverTimestamp, where, getDocs, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    <script>
+        // --- 1. Firebase Initialization (Standard, No Modules) ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyAT5M76tmMbXHm2Cd3WE0ozVrfRrhGQ-Vk",
+            authDomain: "mallakkhamb.firebaseapp.com",
+            projectId: "mallakkhamb",
+            storageBucket: "mallakkhamb.appspot.com",
+            messagingSenderId: "1021098712929",
+            appId: "1:1021098712929:web:982374cb69f68314522f20",
+            measurementId: "G-MYCNN9WWK5"
+        };
+        const __app_id = "mallakkhamb";
         
-        // --- State ---
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+        const auth = firebase.auth();
+
+        // --- 2. State & Variables ---
         const ADMIN_EMAIL = "mrugankpatharepersonal@gmail.com";
-        const SETTINGS_DOC_ID = "global_settings"; // Document ID for banner settings
+        const SETTINGS_DOC_ID = "global_settings"; 
         let allAthletes = [], competitionSettings = {}, competitionState = {};
         let currentGroupKey = null, currentCompetitionId = null;
-        let confirmAction = null, db, auth, currentUser = null;
+        let confirmAction = null, currentUser = null;
         let competitions = [];
         let unsubscribeCompetition, unsubscribeLobby, unsubscribeSettings;
         let parsedRoster = null;
@@ -430,9 +432,11 @@
         let bannerTexts = ["Welcome to OneMallakhamb"];
         let bannerInterval = null;
 
-        // --- Page Elements ---
+        // --- 3. DOM Elements ---
         const pages = { login: document.getElementById('login-page'), lobby: document.getElementById('lobby-page'), setup: document.getElementById('setup-page'), dashboard: document.getElementById('dashboard-page'), groupScoring: document.getElementById('group-scoring-page'), finalsScoring: document.getElementById('finals-scoring-page') };
         const loadingOverlay = document.getElementById('loading-overlay');
+        const loadingText = document.getElementById('loading-text');
+        const forceLoadBtn = document.getElementById('force-load-btn');
         const userEmailSpan = document.getElementById('user-email');
         const loginBtn = document.getElementById('login-btn');
         const logoutBtn = document.getElementById('logout-btn');
@@ -468,31 +472,25 @@
         const modalJ1Label = document.getElementById('modal-j1-label');
         const modalJ4Wrapper = document.getElementById('modal-j4-wrapper');
         const modalSuperiorWrapper = document.getElementById('modal-superior-wrapper');
-        
         const confirmModal = document.getElementById('confirm-modal');
         const confirmModalTitle = document.getElementById('confirm-modal-title');
         const confirmModalText = document.getElementById('confirm-modal-text');
-        
         const securityModal = document.getElementById('security-code-modal');
         const securityCodeInput = document.getElementById('security-code-input');
         const securityCodeError = document.getElementById('security-code-error');
-        
         const addAthleteModal = document.getElementById('add-athlete-modal');
         const addAthleteName = document.getElementById('add-athlete-name');
         const addAthleteTeamSelect = document.getElementById('add-athlete-team-select');
         const addAthleteTeamCustom = document.getElementById('add-athlete-team-custom');
         const addAthleteError = document.getElementById('add-athlete-error');
         const addAthleteGroupLabel = document.getElementById('add-athlete-group-label');
-
         const dashboardImage = document.getElementById('dashboard-image');
         const compImageInput = document.getElementById('comp-image-input');
         const imagePreview = document.getElementById('image-preview');
         const editAthleteModal = document.getElementById('edit-athlete-modal');
         const editAthleteNameInput = document.getElementById('edit-athlete-name');
-        
         const editAthleteTeamSelect = document.getElementById('edit-athlete-team-select');
         const editAthleteTeamCustom = document.getElementById('edit-athlete-team-custom');
-
         const publishCompCheckbox = document.getElementById('publish-comp-checkbox');
         const publishToggleBtn = document.getElementById('publish-toggle-btn');
         const lobbyPagination = document.getElementById('lobby-pagination');
@@ -507,7 +505,8 @@
 
         let currentScoring = {};
 
-        // --- Core Functions ---
+        // --- 4. Logic Functions ---
+        
         const switchPage = (pageId) => {
             Object.values(pages).forEach(page => page.classList.remove('active'));
             pages[pageId]?.classList.add('active');
@@ -515,15 +514,14 @@
             setTimeout(() => { loadingOverlay.style.display = 'none'; }, 300);
         };
 
-        const saveStateToFirestore = async (dataToSave) => {
+        const saveStateToFirestore = (dataToSave) => {
             if (!currentCompetitionId) return;
-            const competitionDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, currentCompetitionId);
-            try {
-                await setDoc(competitionDocRef, dataToSave, { merge: true });
-            } catch (error) {
-                console.error("Error saving state to Firestore:", error);
-                alert("Could not save data. Please check your connection.");
-            }
+            db.collection("artifacts").doc(__app_id).collection("public").doc("data").collection("competitions").doc(currentCompetitionId)
+              .set(dataToSave, { merge: true })
+              .catch(err => {
+                  console.error("Save error", err);
+                  alert("Could not save data. Connection issue?");
+              });
         };
 
         const validateSetup = () => {
@@ -608,34 +606,34 @@
             bannerInterval = setInterval(rotate, 4000);
         }
 
-        async function saveBannerSettings() {
+        function saveBannerSettings() {
             const rawText = bannerTextInput.value;
             const newTexts = rawText.split(';').map(t => t.trim()).filter(t => t.length > 0);
             
-            try {
-                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/settings`), { bannerTexts: newTexts }, { merge: true });
-                bannerSettingsModal.classList.remove('active');
-            } catch (error) {
-                console.error("Error saving banner settings", error);
-                alert("Failed to save settings.");
-            }
+            db.collection("artifacts").doc(__app_id).collection("public").doc("data").collection("settings").doc("global")
+              .set({ bannerTexts: newTexts }, { merge: true })
+              .then(() => bannerSettingsModal.classList.remove('active'))
+              .catch(error => {
+                  console.error("Error saving banner settings", error);
+                  alert("Failed to save settings.");
+              });
         }
 
         function listenToBannerSettings() {
              if (unsubscribeSettings) unsubscribeSettings();
-             unsubscribeSettings = onSnapshot(doc(db, `/artifacts/${__app_id}/public/data/settings`), (doc) => {
-                 if (doc.exists()) {
-                     const data = doc.data();
-                     if (data.bannerTexts && Array.isArray(data.bannerTexts)) {
-                         bannerTexts = data.bannerTexts;
-                         startBannerRotation();
+             unsubscribeSettings = db.collection("artifacts").doc(__app_id).collection("public").doc("data").collection("settings").doc("global")
+                .onSnapshot((doc) => {
+                     if (doc.exists) {
+                         const data = doc.data();
+                         if (data.bannerTexts && Array.isArray(data.bannerTexts)) {
+                             bannerTexts = data.bannerTexts;
+                             startBannerRotation();
+                         }
                      }
-                 }
              });
         }
 
-
-        // --- Display Logic Rest ---
+        // --- 5. Calculation Helpers ---
         const declareComp2FromComp1 = (groupKey) => {
             const state = competitionState[groupKey];
             if (!state || !state.qualifiers.comp2_all_round) return;
@@ -1049,350 +1047,17 @@
             return `<button data-id="${athlete.id}" data-type="${eventType}" data-score-type="${scoreType}" class="score-btn font-semibold py-1.5 px-4 rounded-full text-sm ${buttonClass}" ${disabledAttr}>${score}</button>`;
         }
         
-        // --- Boilerplate Display Functions ---
-        function applyTeamFilter(selectedTeam, tbodyId) {
-            const tbody = document.querySelector(tbodyId);
-            if (!tbody) return;
-            tbody.querySelectorAll('tr').forEach(row => {
-                row.style.display = (selectedTeam === 'All' || row.dataset.team === selectedTeam) ? '' : 'none';
-            });
-        };
-
-        function displayAllResults() {
-            displayComp1Results();
-            displayComp2Results();
-            displayComp3Results();
-        };
-        
-        function displayComp1Results() {
-            const container = document.getElementById('comp1-results');
-            container.innerHTML = `
-                <div id="individual-results-comp1"></div>
-                <div id="team-results-comp1" class="mt-8"></div>
-                <div id="qualifier-results-comp1" class="mt-8"></div>`;
-            displayIndividualResults('comp1', '#individual-results-comp1');
-            displayTeamResults('comp1', '#team-results-comp1');
-            displayAllQualifiers('comp1', '#qualifier-results-comp1');
-        };
-
-        function displayIndividualResults(scoreType, containerId) {
-            const container = document.querySelector(containerId);
-            const totalScoreField = `${scoreType}_totalScore`;
-            const scoredAthletes = allAthletes.filter(a => a[totalScoreField] > 0);
-            if (scoredAthletes.length === 0) { container.innerHTML = `<h4 class="text-lg font-bold text-gray-900 mb-2">Individual Results</h4><p class="text-center py-8 text-gray-400">No results yet.</p>`; return; }
-            
-            const groupedResults = {};
-            scoredAthletes.forEach(a => {
-                let key;
-                if (competitionSettings.type === 'invitational' && scoreType === 'comp1') {
-                    const app = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
-                    key = `${a.agegroup} / ${a.gender} / ${app}`;
-                } else {
-                    key = `${a.agegroup} / ${a.gender}`;
-                }
-                
-                if (!groupedResults[key]) groupedResults[key] = [];
-                groupedResults[key].push(a);
-            });
-            
-            const titleText = competitionSettings.type === 'invitational' && scoreType === 'comp2' ? "Best Player Championship" : `Individual All-Round (${scoreType.replace('comp','Comp ')})`;
-            let finalHtml = `<h4 class="text-xl font-bold text-gray-900 mb-4">${titleText}</h4>`;
-            const sortedGroupKeys = Object.keys(groupedResults).sort();
-
-            sortedGroupKeys.forEach(groupKey => {
-                const athletesInGroup = groupedResults[groupKey];
-                athletesInGroup.sort((a, b) => {
-                    if (b[totalScoreField] !== a[totalScoreField]) return b[totalScoreField] - a[totalScoreField];
-                    const tieA = (a.scores?.[scoreType]?.P?.tieBreakerScore || 0) + (a.scores?.[scoreType]?.R?.tieBreakerScore || 0) + (a.scores?.[scoreType]?.H?.tieBreakerScore || 0);
-                    const tieB = (b.scores?.[scoreType]?.P?.tieBreakerScore || 0) + (b.scores?.[scoreType]?.R?.tieBreakerScore || 0) + (b.scores?.[scoreType]?.H?.tieBreakerScore || 0);
-                    return tieB - tieA;
-                });
-
-                finalHtml += `
-                    <div class="mt-6 bg-gray-50 rounded-2xl border border-gray-100 overflow-hidden">
-                        <div class="p-4 bg-gray-100 border-b border-gray-200"><h5 class="font-bold text-gray-700">${groupKey}</h5></div>
-                        <div class="overflow-x-auto"><table class="w-full text-sm min-w-[700px]"><thead class="text-xs uppercase bg-white border-b border-gray-100 text-gray-500"><tr><th class="px-6 py-3">Rank</th><th class="px-6 py-3">Name</th><th class="px-6 py-3">Team</th><th class="px-6 py-3 text-center">Pole</th><th class="px-6 py-3 text-center">Rope</th><th class="px-6 py-3 text-center">Hanging</th><th class="px-6 py-3 text-center font-bold">Total</th></tr></thead>
-                        <tbody class="divide-y divide-gray-100 bg-white">
-                            ${athletesInGroup.map((data, index) => `
-                                <tr class="hover:bg-gray-50" data-team="${data.team}">
-                                    <td class="px-6 py-3 text-center font-bold text-gray-400">#${index + 1}</td>
-                                    <td class="px-6 py-3 font-medium text-gray-800">${data.name}</td><td class="px-6 py-3 text-gray-500">${data.team}</td>
-                                    <td class="px-6 py-3 text-center">${data.scores?.[scoreType]?.P?.averageScore.toFixed(3) || '-'}</td>
-                                    <td class="px-6 py-3 text-center">${data.scores?.[scoreType]?.R?.averageScore.toFixed(3) || '-'}</td>
-                                    <td class="px-6 py-3 text-center">${data.scores?.[scoreType]?.H?.averageScore.toFixed(3) || '-'}</td>
-                                    <td class="px-6 py-3 text-center font-bold text-blue-600">${data[totalScoreField].toFixed(3)}</td>
-                                </tr>`).join('')}
-                        </tbody></table></div>
-                    </div>`;
-            });
-            container.innerHTML = finalHtml;
-        };
-        
-        function displayTeamResults(scoreType, containerId) {
-            const container = document.querySelector(containerId);
-            const teams = {};
-            const scoresToCount = competitionSettings.teamCount || 5;
-
-            allAthletes.forEach(a => { 
-                if(a[`${scoreType}_totalScore`] > 0) { 
-                    const key = `${a.team}|${a.agegroup}|${a.gender}`; 
-                    if(!teams[key]) teams[key] = { team: a.team, agegroup: a.agegroup, gender: a.gender, athletes: [] }; 
-                    teams[key].athletes.push(a); 
-                } 
-            });
-
-            const qualifiedTeams = Object.values(teams);
-            
-            if(qualifiedTeams.length === 0){ container.innerHTML = ``; return; }
-
-            qualifiedTeams.forEach(t => { 
-                t.athletes.sort((a,b) => b[`${scoreType}_totalScore`] - a[`${scoreType}_totalScore`]); 
-                t.teamTotal = t.athletes.slice(0, scoresToCount).reduce((s,a)=>s+a[`${scoreType}_totalScore`],0); 
-                t.contributingAthletes = t.athletes.slice(0, scoresToCount).length;
-            });
-
-            const groupedTeams = {};
-            qualifiedTeams.forEach(team => { const key = `${team.agegroup} / ${team.gender}`; if (!groupedTeams[key]) groupedTeams[key] = []; groupedTeams[key].push(team); });
-            
-            let finalHtml = `<h4 class="text-xl font-bold text-gray-900 mb-4 mt-8">Team Championship</h4>`;
-            const sortedGroupKeys = Object.keys(groupedTeams).sort();
-            sortedGroupKeys.forEach(groupKey => {
-                const teamsInGroup = groupedTeams[groupKey];
-                teamsInGroup.sort((a,b) => b.teamTotal - a.teamTotal);
-                finalHtml += `
-                      <div class="mt-6 bg-gray-50 rounded-2xl border border-gray-100 overflow-hidden">
-                          <div class="p-4 bg-gray-100 border-b border-gray-200"><h5 class="font-bold text-gray-700">${groupKey}</h5></div>
-                          <div class="overflow-x-auto"><table class="w-full text-sm"><thead class="text-xs uppercase bg-white border-b border-gray-100 text-gray-500"><tr><th class="px-6 py-3">Rank</th><th class="px-6 py-3">Team</th><th class="px-6 py-3 text-center">Contributors</th><th class="px-6 py-3 text-center font-bold">Total</th></tr></thead>
-                          <tbody class="divide-y divide-gray-100 bg-white">
-                             ${teamsInGroup.map((t, i) => `<tr class="hover:bg-gray-50" data-team="${t.team}"><td class="px-6 py-3 text-center font-bold text-gray-400">#${i+1}</td><td class="px-6 py-3 font-medium">${t.team}</td><td class="px-6 py-3 text-center">${t.contributingAthletes}</td><td class="px-6 py-3 text-center font-bold text-blue-600">${t.teamTotal.toFixed(3)}</td></tr>`).join('')}
-                          </tbody></table></div>
-                      </div>`;
-            });
-            container.innerHTML = finalHtml;
-        };
-
-        function displayAllQualifiers(scoreType, containerId) {
-            const container = document.querySelector(containerId);
-            const renderList = (list) => {
-                if (!list || list.length === 0) return `<li class="text-gray-400 italic p-2">No qualifiers yet.</li>`;
-                const qualifiedAthletes = list.map(id => allAthletes.find(ath => ath.id === id)).filter(Boolean);
-                return qualifiedAthletes.length ? qualifiedAthletes.map(a => `<li class="p-2 border-b border-gray-50 last:border-0 hover:bg-gray-50" data-team="${a.team}"><span class="font-medium text-gray-800">${a.name}</span> <span class="text-xs text-gray-400 uppercase ml-1">${a.team}</span></li>`).join('') : `<li class="text-gray-400">No qualifiers found.</li>`;
-            };
-            const groupedAthletes = {};
-            allAthletes.forEach(a => { 
-                let key;
-                if (competitionSettings.type === 'invitational') {
-                    const app = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
-                    key = `${a.agegroup} / ${a.gender} / ${app}`;
-                } else {
-                    key = `${a.agegroup} / ${a.gender}`;
-                }
-                if (!groupedAthletes[key]) groupedAthletes[key] = []; 
-                groupedAthletes[key].push(a); 
-            });
-            
-            let finalHtml = `<h4 class="text-xl font-bold text-gray-900 mb-4 mt-8">Qualifiers</h4>`;
-            const sortedGroupKeys = Object.keys(groupedAthletes).sort();
-            if (allAthletes.filter(a=>a[`${scoreType}_totalScore`] > 0).length === 0) { container.innerHTML += ``; return; }
-
-            sortedGroupKeys.forEach(groupKey => {
-                const state = competitionState[groupKey];
-                if (!state || state.phase === 'comp1_scoring') return; 
-
-                if (competitionSettings.type === 'invitational') {
-                      if (competitionSettings.runComp2) {
-                           finalHtml += `
-                             <div class="mt-6 bg-gray-50 p-4 rounded-2xl border border-gray-100">
-                                 <h5 class="font-bold text-gray-800 mb-3">${groupKey}</h5>
-                                 <div class="bg-white rounded-xl p-4 shadow-sm"><h6 class="font-bold text-xs uppercase text-gray-500 mb-2">Best Player Championship</h6><ol class="list-decimal list-inside text-sm space-y-1">${renderList(state.qualifiers.comp2_all_round)}</ol></div>
-                             </div>`;
-                      }
-                } else {
-                    finalHtml += `
-                        <div class="mt-6 bg-gray-50 p-4 rounded-2xl border border-gray-100">
-                            <h5 class="font-bold text-gray-800 mb-3">${groupKey}</h5>
-                            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                                <div class="bg-white rounded-xl p-4 shadow-sm"><h6 class="font-bold text-xs uppercase text-gray-500 mb-2">Comp 2: All-Round</h6><ol class="list-decimal list-inside text-sm space-y-1">${renderList(state.qualifiers.comp2_all_round)}</ol></div>
-                                <div class="bg-white rounded-xl p-4 shadow-sm"><h6 class="font-bold text-xs uppercase text-gray-500 mb-2">Comp 3: Pole</h6><ol class="list-decimal list-inside text-sm space-y-1">${renderList(state.qualifiers.comp3_pole)}</ol></div>
-                                <div class="bg-white rounded-xl p-4 shadow-sm"><h6 class="font-bold text-xs uppercase text-gray-500 mb-2">Comp 3: Rope</h6><ol class="list-decimal list-inside text-sm space-y-1">${renderList(state.qualifiers.comp3_rope)}</ol></div>
-                                <div class="bg-white rounded-xl p-4 shadow-sm"><h6 class="font-bold text-xs uppercase text-gray-500 mb-2">Comp 3: Hanging</h6><ol class="list-decimal list-inside text-sm space-y-1">${renderList(state.qualifiers.comp3_hanging)}</ol></div>
-                            </div>
-                        </div>`;
-                }
-            });
-            container.innerHTML = finalHtml;
-        };
-
-        function displayComp2Results() { 
-            const container = document.getElementById('comp2-results');
-            displayIndividualResults('comp2', '#comp2-results'); 
-        }
-        function displayComp3Results() {
-            const container = document.querySelector('#comp3-results');
-            const scoredAthletes = allAthletes.filter(a => a.scores?.comp3 && Object.keys(a.scores.comp3).length > 0);
-            if(scoredAthletes.length === 0) { container.innerHTML = `<h4 class="text-lg font-bold text-gray-900 mb-2">Apparatus Results</h4><p class="text-center py-8 text-gray-400">No results yet.</p>`; return; }
-
-            const grouped = {};
-            scoredAthletes.forEach(a => { const key = `${a.agegroup} / ${a.gender}`; if (!grouped[key]) grouped[key] = {P:[], R:[], H:[]}; Object.keys(a.scores.comp3).forEach(evt => grouped[key][evt].push(a)); });
-
-            let finalHtml = `<h4 class="text-xl font-bold text-gray-900 mb-4">Apparatus Championship</h4>`;
-            Object.keys(grouped).sort().forEach(groupKey => {
-                finalHtml += `<div class="mt-6 bg-gray-50 p-4 rounded-2xl border border-gray-100"><h5 class="font-bold text-gray-800 mb-3">${groupKey}</h5><div class="grid grid-cols-1 lg:grid-cols-3 gap-4">`;
-                ['P', 'R', 'H'].forEach(evt => {
-                    const eventName = {P:'Pole', R:'Rope', H:'Hanging'}[evt];
-                    const athletes = grouped[groupKey][evt];
-                    if (athletes.length === 0) return;
-                    athletes.sort((a,b) => (b.scores.comp3[evt].averageScore - a.scores.comp3[evt].averageScore) || (b.scores.comp3[evt].tieBreakerScore - a.scores.comp3[evt].tieBreakerScore));
-                    finalHtml += `<div class="bg-white rounded-xl p-4 shadow-sm"><h6 class="font-bold text-xs uppercase text-gray-500 mb-2">${eventName}</h6><ol class="list-decimal list-inside text-sm space-y-1">${athletes.map(a => `<li class="p-2 border-b border-gray-50 last:border-0" data-team="${a.team}"><span class="font-medium">${a.name}</span> <span class="float-right font-bold text-blue-600">${a.scores.comp3[evt].averageScore.toFixed(3)}</span></li>`).join('')}</ol></div>`;
-                });
-                finalHtml += `</div></div>`;
-            });
-            container.innerHTML = finalHtml;
-        };
-        
-        async function initializeAppWithAuth() {
-            const firebaseConfig = typeof __firebase_config !== 'undefined' ? __firebase_config : {};
-            const app = initializeApp(firebaseConfig);
-            db = getFirestore(app);
-            auth = getAuth(app);
-            
-            // Listen for Global Settings
-            listenToBannerSettings();
-
-            // Set loading state timeout
-            setTimeout(() => {
-                if(loadingOverlay.style.display !== 'none') {
-                    // Force hide loading screen after 5 seconds if auth hangs
-                    switchPage('lobby'); 
-                }
-            }, 5000);
-
-            onAuthStateChanged(auth, user => {
-                currentUser = user;
-                updateAuthUI(user);
-                listenForCompetitions(); 
-                if (!user && !currentCompetitionId) {
-                    switchPage('lobby');
-                }
-            });
-        }
-
-        function updateAuthUI(user) {
-            document.body.classList.remove('is-owner', 'is-admin');
-            if (user) {
-                userEmailSpan.textContent = user.email;
-                loginBtn.classList.add('hidden');
-                logoutBtn.classList.remove('hidden');
-                createCompBtn.classList.remove('hidden');
-                groupSelectionSection.style.display = 'block';
-                if (user.email === ADMIN_EMAIL) {
-                    document.body.classList.add('is-admin');
-                    adminBannerSettingsBtn.classList.remove('hidden'); // Show Banner settings
-                }
-            } else {
-                userEmailSpan.textContent = 'Guest';
-                loginBtn.classList.remove('hidden');
-                logoutBtn.classList.add('hidden');
-                createCompBtn.classList.add('hidden');
-                groupSelectionSection.style.display = 'none';
-                adminBannerSettingsBtn.classList.add('hidden');
-            }
-        }
-
-        function listenForCompetitions() {
-            let q;
-            const compsRef = collection(db, `/artifacts/${__app_id}/public/data/competitions`);
-            
-            if (currentUser) {
-                if (currentUser.email === ADMIN_EMAIL) {
-                    q = query(compsRef);
-                } else {
-                    q = query(compsRef, where("ownerId", "==", currentUser.uid));
-                }
-            } else {
-                q = query(compsRef, where("published", "==", true));
-            }
-
-            if (unsubscribeLobby) unsubscribeLobby();
-            unsubscribeLobby = onSnapshot(q, (snapshot) => {
-                competitions = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-                buildLobby();
-                switchPage('lobby'); // Ensure lobby is shown once data loads
-            }, (error) => {
-                console.error("Firestore permission error:", error);
-                switchPage('lobby'); // Fallback to lobby even on error
-            });
-        }
-        
-        function selectCompetition(competitionId) {
-            currentCompetitionId = competitionId;
-            if (unsubscribeCompetition) unsubscribeCompetition();
-
-            if (competitionId) {
-                loadingOverlay.style.display = 'flex';
-                const competitionDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, competitionId);
-                unsubscribeCompetition = onSnapshot(competitionDocRef, (doc) => {
-                    if (doc.exists()) {
-                        const data = doc.data();
-                        allAthletes = data.allAthletes || [];
-                        competitionSettings = data.competitionSettings || {};
-                        competitionState = data.competitionState || {};
-                        
-                        const isOwner = currentUser && currentUser.uid === data.ownerId;
-                        document.body.classList.toggle('is-owner', isOwner);
-
-                        dashboardTitle.textContent = data.name;
-                        dashboardImage.src = data.imageUrl || '';
-                        dashboardImage.classList.toggle('hidden', !data.imageUrl);
-
-                        const isPublished = data.published;
-                        publishToggleBtn.textContent = isPublished ? 'Unpublish' : 'Publish';
-                        publishToggleBtn.classList.toggle('bg-yellow-500', !isPublished);
-                        
-                        let formatName = 'Federation Format';
-                         if (competitionSettings.type === 'invitational') formatName = 'Invitational Format';
-
-                        let runningParts = [];
-                        if (competitionSettings.runComp1) runningParts.push('Comp 1');
-                        if (competitionSettings.runComp2) runningParts.push(competitionSettings.type === 'invitational' ? 'Best Player' : 'Comp 2');
-                        if (competitionSettings.runComp3) runningParts.push('Comp 3');
-                        
-                        competitionSummary.textContent = `${formatName} • ${runningParts.join(', ')}`;
-                        
-                         if (competitionSettings.type === 'invitational') {
-                            document.getElementById('tab-comp2').textContent = 'Best Player';
-                            document.getElementById('tab-comp3').classList.add('hidden'); 
-                        } else {
-                            document.getElementById('tab-comp2').textContent = 'Comp 2: All-Round';
-                            document.getElementById('tab-comp3').classList.remove('hidden');
-                        }
-
-                        const activePageId = document.querySelector('.page.active')?.id;
-                        if (!['dashboard-page', 'group-scoring-page', 'finals-scoring-page'].includes(activePageId)) {
-                           switchPage('dashboard');
-                        }
-                        refreshAllCalculationsAndDisplays();
-                    } else {
-                        selectCompetition(null);
-                    }
-                });
-            } else {
-                currentCompetitionId = null;
-                document.body.classList.remove('is-owner');
-                switchPage('lobby');
-            }
-        }
-        
+        // --- 6. Event Listeners ---
         document.body.addEventListener('change', (e) => {
              if (e.target.id === 'group-filter-team') applyTeamFilter(e.target.value, '#group-scoring-tbody');
              if (['filter-age', 'filter-gender', 'filter-team'].includes(e.target.id)) filterResults();
         });
 
-        document.body.addEventListener('click', async (e) => {
+        document.body.addEventListener('click', (e) => {
             const target = e.target;
             
             if (target.closest('#login-btn')) switchPage('login');
-            if (target.closest('#logout-btn')) signOut(auth);
+            if (target.closest('#logout-btn')) auth.signOut();
             if (target.closest('#back-to-lobby-btn') || target.closest('#back-to-lobby-btn-setup') || target.closest('#back-to-lobby-btn-dash') || target.closest('.back-to-dashboard-btn')) {
                 if (target.closest('#back-to-lobby-btn') || target.closest('#back-to-lobby-btn-setup') || target.closest('#back-to-lobby-btn-dash')) {
                     selectCompetition(null);
@@ -1402,28 +1067,19 @@
             }
             if (target.closest('#create-comp-btn')) switchPage('setup');
             
-            // --- Banner Settings Interactions ---
             if (target.id === 'admin-banner-settings-btn') {
                 bannerTextInput.value = bannerTexts.join('; ');
                 bannerSettingsModal.classList.add('active');
             }
-            if (target.id === 'banner-settings-save') {
-                await saveBannerSettings();
-            }
-            if (target.id === 'banner-settings-cancel') {
-                bannerSettingsModal.classList.remove('active');
-            }
+            if (target.id === 'banner-settings-save') saveBannerSettings();
+            if (target.id === 'banner-settings-cancel') bannerSettingsModal.classList.remove('active');
 
             if (target.closest('#google-login-btn')) {
                 loginError.textContent = '';
-                try {
-                    const provider = new GoogleAuthProvider();
-                    await signInWithPopup(auth, provider);
-                    switchPage('lobby'); 
-                } catch (error) {
-                    console.error("Google Sign-in Error:", error);
-                    loginError.textContent = error.message;
-                }
+                const provider = new firebase.auth.GoogleAuthProvider();
+                auth.signInWithPopup(provider)
+                    .then(() => switchPage('lobby'))
+                    .catch(err => loginError.textContent = err.message);
             }
             
             if (target.id === 'start-comp-btn' && !target.disabled) {
@@ -1431,20 +1087,18 @@
                 const competitionName = competitionNameInput.value.trim();
                 const passcode = organizerPasscodeInput.value.trim();
                 
-                const compsRef = collection(db, `/artifacts/${__app_id}/public/data/competitions`);
-                const q = query(compsRef, where("name", "==", competitionName));
-                const querySnapshot = await getDocs(q);
+                db.collection("artifacts").doc(__app_id).collection("public").doc("data").collection("competitions").where("name", "==", competitionName).get()
+                .then(querySnapshot => {
+                    if (!querySnapshot.empty) {
+                        setupError.textContent = "A competition with this name already exists.";
+                        setupError.classList.remove('hidden');
+                        target.disabled = false;
+                        return;
+                    }
+                    
+                    setupError.textContent = '';
+                    setupError.classList.add('hidden');
 
-                if (!querySnapshot.empty) {
-                    setupError.textContent = "A competition with this name already exists.";
-                    setupError.classList.remove('hidden');
-                    target.disabled = false;
-                    return;
-                }
-                setupError.textContent = '';
-                setupError.classList.add('hidden');
-
-                try {
                     const compType = document.querySelector('input[name="comp-type"]:checked').value;
                     let settings = {};
                     const commonSettings = {
@@ -1489,16 +1143,27 @@
                         state[key] = { phase: 'comp1_scoring', qualifiers: {}, comp2_declared: false, comp3_declared: false, comp2_locked: false, comp3_locked: false, judgeFormat: 'standard', formatSubmitted: false }; 
                     });
                     
-                    const newComp = { name: competitionName, ownerId: currentUser.uid, ownerEmail: currentUser.email, createdAt: serverTimestamp(), allAthletes: parsedRoster, competitionSettings: settings, competitionState: state, imageUrl: competitionImageBase64, published: publishCompCheckbox.checked };
+                    const newComp = { 
+                        name: competitionName, 
+                        ownerId: currentUser.uid, 
+                        ownerEmail: currentUser.email, 
+                        createdAt: firebase.firestore.FieldValue.serverTimestamp(), 
+                        allAthletes: parsedRoster, 
+                        competitionSettings: settings, 
+                        competitionState: state, 
+                        imageUrl: competitionImageBase64, 
+                        published: publishCompCheckbox.checked 
+                    };
                     
-                    const newDocRef = await addDoc(collection(db, `/artifacts/${__app_id}/public/data/competitions`), newComp);
-                    selectCompetition(newDocRef.id);
-                } catch (error) {
-                    console.error("Error creating competition:", error);
-                    setupError.textContent = "An error occurred. Please try again.";
-                    setupError.classList.remove('hidden');
-                    target.disabled = false;
-                }
+                    db.collection("artifacts").doc(__app_id).collection("public").doc("data").collection("competitions").add(newComp)
+                    .then(docRef => selectCompetition(docRef.id))
+                    .catch(error => {
+                        console.error("Error creating competition:", error);
+                        setupError.textContent = "An error occurred. Please try again.";
+                        setupError.classList.remove('hidden');
+                        target.disabled = false;
+                    });
+                });
             }
 
             const deleteLobbyBtn = target.closest('.delete-comp-lobby-btn');
@@ -1702,8 +1367,8 @@
             
             if (target.id === 'delete-comp-btn') {
                  promptSecurityCode(() => {
-                     showConfirm('Delete This Competition?', 'This will DELETE all data permanently.', async () => {
-                        await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, currentCompetitionId));
+                     showConfirm('Delete This Competition?', 'This will DELETE all data permanently.', () => {
+                        db.collection("artifacts").doc(__app_id).collection("public").doc("data").collection("competitions").doc(currentCompetitionId).delete();
                     });
                  });
             }
@@ -2078,7 +1743,22 @@
             buildLobby();
         });
 
-        initializeAppWithAuth();
+        // --- 7. Force Timeout Logic ---
+        setTimeout(() => {
+            const overlay = document.getElementById('loading-overlay');
+            if (overlay.style.opacity !== '0' && overlay.style.display !== 'none') {
+                document.getElementById('loading-text').textContent = "Connection taking longer than usual...";
+                document.getElementById('force-load-btn').classList.remove('hidden');
+            }
+        }, 5000); 
+
+        // --- 8. Start Listener (Auth will trigger Logic) ---
+        auth.onAuthStateChanged(user => {
+            currentUser = user;
+            updateAuthUI(user);
+            listenForCompetitions(); 
+            if (!user && !currentCompetitionId) switchPage('lobby');
+        });
 
     </script>
 </body>
