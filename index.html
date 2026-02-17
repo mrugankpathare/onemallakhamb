@@ -1397,15 +1397,19 @@
             
             const declareComp2Btn = target.closest('.declare-comp2-btn');
             if (declareComp2Btn) {
-                const groupKey = declareComp2Btn.dataset.groupKey;
-                const text = competitionSettings.type === 'invitational' ? 'Initialize Best Player Finalists?' : 'Declare Comp 2 Results?';
-                showConfirm(text, 'This cannot be undone.', () => declareComp2FromComp1(groupKey));
+                promptSecurityCode(() => {
+                    const groupKey = declareComp2Btn.dataset.groupKey;
+                    const text = competitionSettings.type === 'invitational' ? 'Initialize Best Player Finalists?' : 'Declare Comp 2 Results?';
+                    showConfirm(text, 'This cannot be undone.', () => declareComp2FromComp1(groupKey));
+                });
             }
 
             const declareComp3Btn = target.closest('.declare-comp3-btn');
             if (declareComp3Btn) {
-                const groupKey = declareComp3Btn.dataset.groupKey;
-                showConfirm('Declare Comp 3 Results?', 'This will use Comp 1 scores as the final results for Comp 3. This cannot be undone.', () => declareComp3FromComp1(groupKey));
+                promptSecurityCode(() => {
+                    const groupKey = declareComp3Btn.dataset.groupKey;
+                    showConfirm('Declare Comp 3 Results?', 'This will use Comp 1 scores as the final results for Comp 3. This cannot be undone.', () => declareComp3FromComp1(groupKey));
+                });
             }
 
             const lockComp2Btn = target.closest('.lock-comp2-btn');
