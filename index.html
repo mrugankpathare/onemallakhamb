@@ -14,7 +14,7 @@
         }
         
         /* Custom Scrollbar */
-        .table-container { max-height: 65vh; overflow-y: auto; scrollbar-width: thin; }
+        .table-container { scrollbar-width: thin; }
         ::-webkit-scrollbar { width: 6px; height: 6px; }
         ::-webkit-scrollbar-track { background: transparent; }
         ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
@@ -99,7 +99,7 @@
         </div>
     </header>
 
-    <div id="banner-settings-modal" class="modal-overlay">
+    <div id="banner-settings-modal" class="modal-overlay z-[60]">
         <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg m-4 p-6">
             <h3 class="text-xl font-bold text-slate-900 mb-2">Banner Settings</h3>
             <p class="text-sm text-slate-500 mb-6">Manage the rotating text displayed on the Guest Page.</p>
@@ -185,7 +185,7 @@
                     <span><strong>Important Note for Organizers:</strong> Once a competition or group is locked or deleted, you cannot undo it yourself. If you make a mistake, contact <strong>mrugankpatharepersonal@gmail.com</strong> within 24 hours to retrieve or unlock it.</span>
                 </div>
 
-                <div id="setup-error" class="text-red-500 text-center mb-6 text-sm font-medium"></div>
+                <div id="setup-error" class="text-red-500 text-center mb-6 text-sm font-bold"></div>
                 
                 <div class="space-y-8">
                      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -346,7 +346,7 @@
 
     </div>
 
-    <div id="public-category-modal" class="modal-overlay">
+    <div id="public-category-modal" class="modal-overlay z-[60]">
         <div class="bg-white rounded-3xl shadow-2xl w-full max-w-4xl m-4 overflow-hidden flex flex-col max-h-[90vh]">
             <div class="p-6 border-b border-slate-100 bg-slate-50 flex justify-between items-center z-10">
                 <div>
@@ -361,7 +361,7 @@
             <div class="p-6 overflow-y-auto flex-grow bg-slate-50">
                 <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden mb-8">
                     <h4 class="font-bold text-slate-700 p-4 border-b border-slate-100 bg-slate-50 flex items-center gap-2"><span class="w-1.5 h-4 bg-blue-500 rounded-full"></span>Player Rankings</h4>
-                    <div class="overflow-x-auto max-h-[40vh] overflow-y-auto">
+                    <div class="overflow-x-auto max-h-[40vh] overflow-y-auto relative">
                         <table class="w-full text-sm text-left">
                             <thead class="text-xs font-bold uppercase text-slate-400 bg-white sticky top-0 z-10 shadow-sm">
                                 <tr><th class="px-5 py-3">Rank</th><th class="px-5 py-3">Athlete</th><th class="px-5 py-3">Team</th><th class="px-5 py-3 text-right">Score</th></tr>
@@ -373,7 +373,7 @@
 
                 <div id="public-teams-container" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
                     <h4 class="font-bold text-slate-700 p-4 border-b border-slate-100 bg-slate-50 flex items-center gap-2"><span class="w-1.5 h-4 bg-indigo-500 rounded-full"></span>Team Championship</h4>
-                    <div class="overflow-x-auto max-h-[30vh] overflow-y-auto">
+                    <div class="overflow-x-auto max-h-[30vh] overflow-y-auto relative">
                         <table class="w-full text-sm text-left">
                             <thead class="text-xs font-bold uppercase text-slate-400 bg-white sticky top-0 z-10 shadow-sm">
                                 <tr><th class="px-5 py-3">Rank</th><th class="px-5 py-3">Team</th><th class="px-5 py-3 text-center">Contributors</th><th class="px-5 py-3 text-right">Total Score</th></tr>
@@ -387,7 +387,7 @@
     </div>
 
 
-    <div id="scoring-modal" class="modal-overlay">
+    <div id="scoring-modal" class="modal-overlay z-[60]">
         <div class="bg-white rounded-2xl shadow-2xl w-full max-w-3xl m-4 overflow-hidden">
             <div class="p-6 border-b border-slate-100 bg-slate-50 flex justify-between items-center">
                 <h3 id="modal-title" class="text-lg font-bold text-slate-800">Score Event</h3>
@@ -410,7 +410,7 @@
         </div>
     </div>
     
-    <div id="edit-athlete-modal" class="modal-overlay">
+    <div id="edit-athlete-modal" class="modal-overlay z-[60]">
         <div class="bg-white rounded-2xl shadow-xl w-full max-w-md m-4 p-6">
             <h3 class="text-xl font-bold text-slate-800 mb-4">Edit Athlete</h3>
             <div class="space-y-4">
@@ -443,7 +443,7 @@
         </div>
     </div>
 
-    <div id="add-team-modal" class="modal-overlay">
+    <div id="add-team-modal" class="modal-overlay z-[60]">
          <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg m-4 p-6">
             <h3 class="text-xl font-bold text-slate-800 mb-1">Bulk Add Team</h3>
             <p class="text-sm text-slate-500 mb-4">Adding to: <span id="add-team-group-label" class="font-mono text-purple-600 font-bold"></span></p>
@@ -483,7 +483,7 @@
         </div>
     </div>
 
-    <div id="add-athlete-modal" class="modal-overlay">
+    <div id="add-athlete-modal" class="modal-overlay z-[60]">
          <div class="bg-white rounded-2xl shadow-xl w-full max-w-md m-4 p-6">
             <h3 class="text-xl font-bold text-slate-800 mb-1">Add Single Athlete</h3>
             <p class="text-sm text-slate-500 mb-4">Adding to: <span id="add-athlete-group-label" class="font-mono text-blue-600 font-bold"></span></p>
@@ -547,11 +547,12 @@
         let bannerTexts = ["Online Judging Scorer & Points Display Tool"];
         let bannerInterval = null;
         
-        // Track filters per group so they don't reset
         let groupTeamFilters = {}; 
         let showArchivedAdmin = false;
-        
-        let publicModalData = []; // Data for guest view modal
+
+        // Make globally accessible for inline onclick
+        window.selectCompetition = selectCompetition;
+        window.removeBannerText = removeBannerText;
 
         // --- Page Elements ---
         const pages = { login: document.getElementById('login-page'), lobby: document.getElementById('lobby-page'), setup: document.getElementById('setup-page'), dashboard: document.getElementById('dashboard-page'), groupScoring: document.getElementById('group-scoring-page'), finalsScoring: document.getElementById('finals-scoring-page') };
@@ -581,6 +582,7 @@
         const teamCountScoresInput = document.getElementById('team-count-scores');
         const startCompBtn = document.getElementById('start-comp-btn');
         const dashboardTitle = document.getElementById('dashboard-title');
+        const dashboardImage = document.getElementById('dashboard-image');
         const competitionSummary = document.getElementById('competition-summary');
         const groupSelectionSection = document.getElementById('group-selection-section');
         const groupSelectionDashboard = document.getElementById('group-selection-dashboard');
@@ -618,7 +620,6 @@
         const addTeamGroupLabel = document.getElementById('add-team-group-label');
         const addTeamMaxLimit = document.getElementById('add-team-max-limit');
 
-        const dashboardImage = document.getElementById('dashboard-image');
         const compImageInput = document.getElementById('comp-image-input');
         const imagePreview = document.getElementById('image-preview');
         const editAthleteModal = document.getElementById('edit-athlete-modal');
@@ -651,15 +652,15 @@
         let currentScoring = {};
 
         // --- Core Functions ---
-        const switchPage = (pageId) => {
+        function switchPage(pageId) {
             Object.values(pages).forEach(page => page && page.classList.remove('active'));
             if (pages[pageId]) {
                 setTimeout(() => pages[pageId].classList.add('active'), 50);
             }
             loadingOverlay.style.display = 'none';
-        };
+        }
 
-        const saveStateToFirestore = async (dataToSave) => {
+        async function saveStateToFirestore(dataToSave) {
             if (!currentCompetitionId) return;
             const competitionDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, currentCompetitionId);
             try {
@@ -668,17 +669,17 @@
                 console.error("Error saving state to Firestore:", error);
                 alert("Could not save data. Please check your connection.");
             }
-        };
+        }
 
-        const validateSetup = () => {
+        function validateSetup() {
             const name = competitionNameInput.value.trim();
             const passcode = organizerPasscodeInput.value.trim().length === 6;
             const file = parsedRoster !== null;
             const format = fedFormatRadio.checked || invitationalFormatRadio.checked;
             startCompBtn.disabled = !(name && passcode && file && format);
-        };
+        }
         
-        const promptSecurityCode = (callback) => {
+        function promptSecurityCode(callback) {
             if (currentUser && currentUser.email === ADMIN_EMAIL) {
                 callback();
                 return;
@@ -688,7 +689,7 @@
             securityCodeError.classList.add('hidden');
             securityModal.classList.add('active');
             securityCodeInput.focus();
-        };
+        }
         
         function startBannerRotation() {
             if (bannerInterval) clearInterval(bannerInterval);
@@ -706,6 +707,7 @@
                 bannerRotatingText.classList.add('fade-text');
                 index = (index + 1) % bannerTexts.length;
             };
+            
             updateText();
             if(bannerTexts.length > 1) {
                 bannerInterval = setInterval(updateText, 4000);
@@ -730,11 +732,11 @@
             `).join('');
         }
         
-        window.removeBannerText = (index) => {
+        function removeBannerText(index) {
             bannerTexts.splice(index, 1);
             renderBannerSettingsList();
             saveBannerSettings();
-        };
+        }
 
         const isHangingEligible = (athlete) => {
             if (!athlete || !athlete.gender || !athlete.agegroup) return false;
@@ -844,8 +846,8 @@
                     a.comp1_totalScore = (a.scores?.comp1?.P?.averageScore || 0) + (a.scores?.comp1?.R?.averageScore || 0) + (isHangingEligible(a) ? (a.scores?.comp1?.H?.averageScore || 0) : 0);
                     a.comp2_totalScore = (a.scores?.comp2?.P?.averageScore || 0) + (a.scores?.comp2?.R?.averageScore || 0) + (isHangingEligible(a) ? (a.scores?.comp2?.H?.averageScore || 0) : 0);
                 });
-                buildGroupSelectionDashboard();
-                buildPublicDashboard();
+                try { buildGroupSelectionDashboard(); } catch(e) { console.error(e); }
+                try { buildPublicDashboard(); } catch(e) { console.error(e); }
                 
                 if (pages.groupScoring.classList.contains('active')) buildGroupScoringPage(currentGroupKey);
                 if (pages.finalsScoring.classList.contains('active')) buildFinalsScoringPage(currentGroupKey);
@@ -916,7 +918,6 @@
             const grid = document.getElementById('public-category-grid');
             grid.innerHTML = '';
             
-            // Build groups
             const categoryKeys = Object.keys(competitionState).sort();
             
             categoryKeys.forEach(groupKey => {
@@ -926,24 +927,20 @@
                 
                 let isFinal = false;
                 let scoredAthletes = [];
-                let phaseLabel = "Comp 1";
                 
                 if (isBP) {
                     isFinal = state.comp2_locked;
-                    phaseLabel = "Championship";
-                    // Gather qualifiers for BP
                     const ids = state.qualifiers?.comp2_all_round || [];
                     scoredAthletes = ids.map(id => allAthletes.find(a => a.id === id)).filter(a => a && a.scores?.comp2);
-                    // Sort by comp2
                     scoredAthletes.sort((a,b) => {
                         const sA = (a.scores?.comp2?.P?.averageScore||0) + (a.scores?.comp2?.R?.averageScore||0) + (a.scores?.comp2?.H?.averageScore||0);
                         const sB = (b.scores?.comp2?.P?.averageScore||0) + (b.scores?.comp2?.R?.averageScore||0) + (b.scores?.comp2?.H?.averageScore||0);
                         return sB - sA;
                     });
                 } else if (isInvitational) {
-                    isFinal = state.phase !== 'comp1_scoring'; // Locked means final for them
-                    phaseLabel = "Comp 1";
+                    isFinal = state.phase !== 'comp1_scoring'; 
                     const parts = groupKey.split(' / ');
+                    if(parts.length < 2) return;
                     const age = parts[0];
                     const gender = parts[1];
                     const app = parts[2];
@@ -955,16 +952,20 @@
                     });
                     scoredAthletes.sort((a,b) => (b.scores?.comp1?.[evtKey]?.averageScore||0) - (a.scores?.comp1?.[evtKey]?.averageScore||0));
                 } else {
-                    // Federation
                     isFinal = state.phase !== 'comp1_scoring';
                     const parts = groupKey.split(' / ');
+                    if(parts.length < 2) return;
                     scoredAthletes = allAthletes.filter(a => a.agegroup === parts[0] && a.gender === parts[1] && a.comp1_totalScore > 0);
                     scoredAthletes.sort((a,b) => b.comp1_totalScore - a.comp1_totalScore);
                 }
                 
-                // Only show if there are athletes
-                const [ageG, genderG] = groupKey.split(' / ');
-                const totalInGroup = allAthletes.filter(a => isBP ? (a.gender === groupKey.replace('Best Player - ','')) : (a.agegroup === ageG && a.gender === genderG)).length;
+                const parts = groupKey.split(' / ');
+                let totalInGroup = 0;
+                if(isBP) {
+                    totalInGroup = allAthletes.filter(a => a.gender === groupKey.replace('Best Player - ','')).length;
+                } else if (parts.length >= 2) {
+                     totalInGroup = allAthletes.filter(a => a.agegroup === parts[0] && a.gender === parts[1]).length;
+                }
                 if(totalInGroup === 0 && !isBP) return;
 
                 const top3 = scoredAthletes.slice(0, 3);
@@ -977,8 +978,8 @@
                         let score = 0;
                         if(isBP) score = (a.scores?.comp2?.P?.averageScore||0) + (a.scores?.comp2?.R?.averageScore||0) + (a.scores?.comp2?.H?.averageScore||0);
                         else if(isInvitational) {
-                            const parts = groupKey.split(' / ');
-                            const evtKey = parts.length > 2 && parts[2] ? parts[2].charAt(0) : 'P';
+                            const pParts = groupKey.split(' / ');
+                            const evtKey = pParts.length > 2 && pParts[2] ? pParts[2].charAt(0) : 'P';
                             score = a.scores?.comp1?.[evtKey]?.averageScore || 0;
                         } else {
                             score = a.comp1_totalScore;
@@ -1026,18 +1027,22 @@
                 athletesInGroup = ids.map(id => allAthletes.find(a => a.id === id)).filter(a => a && a.scores?.comp2);
             } else if (isInvitational) {
                 const parts = groupKey.split(' / ');
-                const age = parts[0];
-                const gender = parts[1];
-                const app = parts[2];
-                athletesInGroup = allAthletes.filter(a => {
-                    const athApp = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
-                    return a.agegroup === age && a.gender === gender && athApp === app;
-                });
+                if(parts.length >= 3) {
+                    const age = parts[0];
+                    const gender = parts[1];
+                    const app = parts[2];
+                    athletesInGroup = allAthletes.filter(a => {
+                        const athApp = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
+                        return a.agegroup === age && a.gender === gender && athApp === app;
+                    });
+                }
             } else {
                 const parts = groupKey.split(' / ');
-                const age = parts[0];
-                const gender = parts[1];
-                athletesInGroup = allAthletes.filter(a => a.agegroup === age && a.gender === gender);
+                if(parts.length >= 2) {
+                    const age = parts[0];
+                    const gender = parts[1];
+                    athletesInGroup = allAthletes.filter(a => a.agegroup === age && a.gender === gender);
+                }
             }
 
             // Calculate exact scores for sorting
@@ -1083,11 +1088,10 @@
                 }).join('');
             };
             
-            // Event listener for filter
             publicTeamFilter.onchange = (e) => renderPlayers(e.target.value);
             renderPlayers('All Teams');
 
-            // Render Teams (Only for Federation or Invitational Comp 1 without Apparatus split)
+            // Render Teams
             if (isBP) {
                 publicTeamsContainer.style.display = 'none';
             } else {
@@ -1136,7 +1140,7 @@
         function buildLobby() {
             startBannerRotation(); 
             
-            let filteredComps = competitions.filter(comp => comp.name.toLowerCase().includes(searchCompInput.value.toLowerCase()));
+            let filteredComps = competitions.filter(comp => (comp.name || '').toLowerCase().includes(searchCompInput.value.toLowerCase()));
 
             if (showArchivedAdmin) {
                 document.getElementById('lobby-section-title').textContent = "Archived Competitions";
@@ -1166,7 +1170,7 @@
             }
             
             competitionList.innerHTML = paginatedComps.map(comp => `
-                <div class="comp-card relative aspect-video rounded-2xl shadow-sm overflow-hidden text-white flex flex-col justify-end p-6 cursor-pointer" onclick="document.dispatchEvent(new CustomEvent('comp-card-click', {detail: '${comp.id}'}))" style="background-image: linear-gradient(to top, rgba(15, 23, 42, 0.9), rgba(15, 23, 42, 0)), url(${comp.imageUrl || 'https://placehold.co/600x400/1e293b/ffffff?text=Mallakhamb'});">
+                <div class="comp-card relative aspect-video rounded-2xl shadow-sm overflow-hidden text-white flex flex-col justify-end p-6 cursor-pointer" onclick="window.selectCompetition('${comp.id}')" style="background-image: linear-gradient(to top, rgba(15, 23, 42, 0.9), rgba(15, 23, 42, 0)), url(${comp.imageUrl || 'https://placehold.co/600x400/1e293b/ffffff?text=Mallakhamb'});">
                     <div class="relative z-10">
                         <p class="font-bold text-xl md:text-2xl mb-1">${comp.name}</p>
                         <p class="text-xs text-slate-300 font-medium tracking-wide mb-4">Host: ${comp.ownerEmail}</p>
@@ -1198,7 +1202,6 @@
             if (!competitionState) return;
             const groupedAthletes = {};
             
-            // Re-initialize state robustly in case athletes were added to new groups
             allAthletes.forEach(athlete => {
                 let groupKey, app = '';
                 if (competitionSettings.type === 'invitational') {
@@ -1218,7 +1221,6 @@
                 }
                 groupedAthletes[groupKey].count++;
                 
-                // Auto-create missing states
                 if (!competitionState[groupKey] && !groupKey.startsWith('Best Player')) {
                     competitionState[groupKey] = { 
                         phase: 'comp1_scoring', qualifiers: {}, comp2_declared: false, 
@@ -1240,10 +1242,8 @@
                 const state = competitionState[groupKey];
                 if (!state) return; 
 
-                // Is it a Best Player group?
                 if (groupKey.startsWith('Best Player - ')) {
                     hasBestPlayerGroups = true;
-                    
                     const count = state.qualifiers?.comp2_all_round?.length || 0;
                     
                     const card = document.createElement('div');
@@ -1263,10 +1263,9 @@
                         </div>
                     `;
                     bestPlayerDashboard.appendChild(card);
-                    return; // skip normal rendering
+                    return; 
                 }
 
-                // Normal Group Rendering
                 const groupData = groupedAthletes[groupKey] || { count: 0, agegroup: '', gender: '', app: '' };
                 const isLocked = state.phase !== 'comp1_scoring';
                 const isInvitational = competitionSettings.type === 'invitational';
@@ -1276,12 +1275,11 @@
                 
                 let lockButtonHtml = '';
                 if (!isLocked) {
-                    lockButtonHtml = `<button data-group-key="${groupKey}" class="lock-btn owner-controls mt-2 w-full text-red-600 border border-red-200 hover:bg-red-50 font-bold py-2 px-4 rounded-xl text-xs transition-colors">Lock Scores</button>`;
+                    lockButtonHtml = `<button data-group-key="${groupKey}" class="lock-btn mt-2 w-full text-red-600 border border-red-200 hover:bg-red-50 font-bold py-2 px-4 rounded-xl text-xs transition-colors">Lock Scores</button>`;
                 }
                 
-                const addAthleteButton = `<button data-group-key="${groupKey}" data-age="${groupData.agegroup}" data-gender="${groupData.gender}" data-app="${groupData.app}" class="add-athlete-btn owner-controls text-blue-600 hover:text-blue-800 text-xs font-bold mt-2 flex items-center gap-1 transition-colors"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg> Athlete</button>`;
-                
-                const addTeamButton = `<button data-group-key="${groupKey}" data-age="${groupData.agegroup}" data-gender="${groupData.gender}" data-app="${groupData.app}" class="add-team-btn owner-controls text-purple-600 hover:text-purple-800 text-xs font-bold mt-2 flex items-center gap-1 transition-colors"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg> Team</button>`;
+                const addAthleteButton = `<button data-group-key="${groupKey}" data-age="${groupData.agegroup}" data-gender="${groupData.gender}" data-app="${groupData.app}" class="add-athlete-btn text-blue-600 hover:text-blue-800 text-xs font-bold mt-2 flex items-center gap-1 transition-colors"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg> Athlete</button>`;
+                const addTeamButton = `<button data-group-key="${groupKey}" data-age="${groupData.agegroup}" data-gender="${groupData.gender}" data-app="${groupData.app}" class="add-team-btn text-purple-600 hover:text-purple-800 text-xs font-bold mt-2 flex items-center gap-1 transition-colors"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg> Team</button>`;
 
                 let controlHtml = '';
                 const currentFormat = state.judgeFormat || 'standard';
@@ -1289,7 +1287,7 @@
 
                 if (!isSubmitted) {
                     controlHtml = `
-                        <div class="mt-4 owner-controls bg-slate-50 p-3 rounded-xl border border-slate-200">
+                        <div class="mt-4 bg-slate-50 p-3 rounded-xl border border-slate-200">
                             <span class="text-[10px] font-bold text-slate-500 uppercase block mb-2 tracking-wide">Select Judge Format</span>
                             <div class="flex gap-3 mb-3">
                                 <label class="text-xs font-medium text-slate-700 flex items-center cursor-pointer"><input type="radio" name="fmt-${groupKey.replace(/\s/g,'')}" value="standard" ${currentFormat !== '3_judge' ? 'checked' : ''} class="judge-fmt-radio mr-1 text-blue-600" data-group="${groupKey}"> 5 Judges</label>
@@ -1300,7 +1298,6 @@
                     `;
                 } else {
                     if (isLocked) {
-                        // For invitational, hiding "Score Finals" per request
                         let scoreFinalsBtn = '';
                         if (!isInvitational) {
                             scoreFinalsBtn = `<button data-group-key="${groupKey}" class="group-btn w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-xl shadow-md shadow-blue-100 transition-all transform active:scale-95 text-sm">Score Finals</button>`;
@@ -1342,7 +1339,6 @@
                 groupSelectionDashboard.appendChild(card);
             });
             
-            // Toggle visibility of best player section
             if (hasBestPlayerGroups && competitionSettings.type === 'invitational' && competitionSettings.runComp2) {
                 bestPlayerSection.classList.remove('hidden');
             } else {
@@ -1365,7 +1361,6 @@
 
             const teams = ['All Teams', ...new Set(athletesInGroup.map(a => a.team).sort())];
             
-            // Initialize filter state if not exists
             if(!groupTeamFilters[groupKey]) groupTeamFilters[groupKey] = 'All Teams';
             
             pages.groupScoring.innerHTML = `
@@ -1399,7 +1394,6 @@
                     </div>
                 </section>`;
 
-            // Restore Sticky Filter State
             const filterEl = document.getElementById('group-filter-team');
             if (filterEl) {
                 if (teams.includes(groupTeamFilters[groupKey])) {
@@ -1567,373 +1561,11 @@
             });
         };
 
-        function displayAllResults() {
-            displayComp1Results();
-            displayComp2Results();
-            displayComp3Results();
-        };
-        
-        function displayComp1Results() {
-            const container = document.getElementById('comp1-results');
-            container.innerHTML = `
-                <div id="individual-results-comp1"></div>
-                <div id="team-results-comp1" class="mt-10"></div>
-                <div id="qualifier-results-comp1" class="mt-10"></div>`;
-            displayIndividualResults('comp1', '#individual-results-comp1');
-            displayTeamResults('comp1', '#team-results-comp1');
-            displayAllQualifiers('comp1', '#qualifier-results-comp1');
-        };
-
-        function displayIndividualResults(scoreType, containerId) {
-            const container = document.querySelector(containerId);
-            const totalScoreField = `${scoreType}_totalScore`;
-            const scoredAthletes = allAthletes.filter(a => a[totalScoreField] > 0);
-            if (scoredAthletes.length === 0) { container.innerHTML = `<h4 class="text-lg font-bold text-slate-800 mb-4">Individual Results</h4><div class="bg-slate-50 rounded-xl p-8 text-center text-slate-400 italic">No results yet.</div>`; return; }
-            
-            const groupedResults = {};
-            scoredAthletes.forEach(a => {
-                let key;
-                if (competitionSettings.type === 'invitational' && scoreType === 'comp1') {
-                    const app = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
-                    key = `${a.agegroup} / ${a.gender} / ${app}`;
-                } else if (scoreType === 'comp2' && competitionSettings.type === 'invitational') {
-                    key = `Best Player - ${a.gender}`;
-                } else {
-                    key = `${a.agegroup} / ${a.gender}`;
-                }
-                
-                if (!groupedResults[key]) groupedResults[key] = [];
-                groupedResults[key].push(a);
-            });
-            
-            const titleText = competitionSettings.type === 'invitational' && scoreType === 'comp2' ? "Best Player Championship Results" : `Individual All-Round Results (${scoreType.replace('comp','Comp ')})`;
-            let finalHtml = `<h4 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2"><span class="w-1.5 h-6 bg-blue-500 rounded-full"></span>${titleText}</h4>`;
-            const sortedGroupKeys = Object.keys(groupedResults).sort();
-
-            sortedGroupKeys.forEach(groupKey => {
-                const athletesInGroup = groupedResults[groupKey];
-                athletesInGroup.sort((a, b) => {
-                    if (b[totalScoreField] !== a[totalScoreField]) return b[totalScoreField] - a[totalScoreField];
-                    const tieA = (a.scores?.[scoreType]?.P?.tieBreakerScore || 0) + (a.scores?.[scoreType]?.R?.tieBreakerScore || 0) + (a.scores?.[scoreType]?.H?.tieBreakerScore || 0);
-                    const tieB = (b.scores?.[scoreType]?.P?.tieBreakerScore || 0) + (b.scores?.[scoreType]?.R?.tieBreakerScore || 0) + (b.scores?.[scoreType]?.H?.tieBreakerScore || 0);
-                    return tieB - tieA;
-                });
-
-                finalHtml += `
-                    <div class="mt-6 p-1 border border-slate-200 rounded-2xl bg-white shadow-sm">
-                        <div class="px-5 py-3 border-b border-slate-100 bg-slate-50/50 rounded-t-xl">
-                            <h5 class="font-bold text-base text-slate-700">${groupKey}</h5>
-                        </div>
-                        <div class="table-container max-h-[60vh] overflow-y-auto"><table class="w-full text-sm min-w-[700px] relative">
-                        <thead class="text-xs uppercase bg-white text-slate-400 font-semibold sticky top-0 z-10 shadow-sm"><tr><th class="px-5 py-3">Rank</th><th class="px-5 py-3">Name</th><th class="px-5 py-3">Team</th><th class="px-4 py-3 text-center">Pole</th><th class="px-4 py-3 text-center">Rope</th><th class="px-4 py-3 text-center">Hanging</th><th class="px-5 py-3 text-right font-bold text-slate-700">Total</th></tr></thead>
-                        <tbody class="divide-y divide-slate-50">
-                            ${athletesInGroup.map((data, index) => `
-                                <tr class="hover:bg-slate-50 transition-colors" data-team="${data.team}">
-                                    <td class="px-5 py-3 text-center font-bold text-slate-400">${index + 1}</td>
-                                    <td class="px-5 py-3 font-medium text-slate-800">${data.name}</td><td class="px-5 py-3 text-slate-500">${data.team}</td>
-                                    <td class="px-4 py-3 text-center font-mono text-slate-600">${data.scores?.[scoreType]?.P?.averageScore.toFixed(3) || '-'}</td>
-                                    <td class="px-4 py-3 text-center font-mono text-slate-600">${data.scores?.[scoreType]?.R?.averageScore.toFixed(3) || '-'}</td>
-                                    <td class="px-4 py-3 text-center font-mono text-slate-600">${data.scores?.[scoreType]?.H?.averageScore.toFixed(3) || '-'}</td>
-                                    <td class="px-5 py-3 text-right font-bold font-mono text-blue-600 bg-slate-50/30">${data[totalScoreField].toFixed(3)}</td>
-                                </tr>`).join('')}
-                        </tbody></table></div>
-                    </div>`;
-            });
-            container.innerHTML = finalHtml;
-        };
-        
-        function displayTeamResults(scoreType, containerId) {
-            const container = document.querySelector(containerId);
-            const teams = {};
-            const scoresToCount = competitionSettings.teamCount || 5;
-
-            allAthletes.forEach(a => { 
-                if(a[`${scoreType}_totalScore`] > 0) { 
-                    const key = `${a.team}|${a.agegroup}|${a.gender}`; 
-                    if(!teams[key]) teams[key] = { team: a.team, agegroup: a.agegroup, gender: a.gender, athletes: [] }; 
-                    teams[key].athletes.push(a); 
-                } 
-            });
-
-            const qualifiedTeams = Object.values(teams);
-            
-            if(qualifiedTeams.length === 0){ container.innerHTML = `<h4 class="text-lg font-bold text-slate-800 mb-4">Team Results</h4><div class="bg-slate-50 rounded-xl p-8 text-center text-slate-400 italic">No scored teams.</div>`; return; }
-
-            qualifiedTeams.forEach(t => { 
-                t.athletes.sort((a,b) => b[`${scoreType}_totalScore`] - a[`${scoreType}_totalScore`]); 
-                t.teamTotal = t.athletes.slice(0, scoresToCount).reduce((s,a)=>s+a[`${scoreType}_totalScore`],0); 
-                t.contributingAthletes = t.athletes.slice(0, scoresToCount).length;
-            });
-
-            const groupedTeams = {};
-            qualifiedTeams.forEach(team => { const key = `${team.agegroup} / ${team.gender}`; if (!groupedTeams[key]) groupedTeams[key] = []; groupedTeams[key].push(team); });
-            
-            let finalHtml = `<h4 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2"><span class="w-1.5 h-6 bg-indigo-500 rounded-full"></span>Team Championship (Best ${scoresToCount} Scores)</h4>`;
-            const sortedGroupKeys = Object.keys(groupedTeams).sort();
-            sortedGroupKeys.forEach(groupKey => {
-                const teamsInGroup = groupedTeams[groupKey];
-                teamsInGroup.sort((a,b) => b.teamTotal - a.teamTotal);
-                finalHtml += `
-                     <div class="mt-6 p-1 border border-slate-200 rounded-2xl bg-white shadow-sm">
-                         <div class="px-5 py-3 border-b border-slate-100 bg-slate-50/50 rounded-t-xl">
-                            <h5 class="font-bold text-base text-slate-700">${groupKey}</h5>
-                         </div>
-                         <div class="table-container max-h-[60vh] overflow-y-auto"><table class="w-full text-sm relative"><thead class="text-xs uppercase bg-white text-slate-400 font-semibold sticky top-0 z-10 shadow-sm"><tr><th class="px-5 py-3">Rank</th><th class="px-5 py-3">Team</th><th class="px-5 py-3 text-center">Contributors</th><th class="px-5 py-3 text-right font-bold text-slate-700">Team Total</th></tr></thead>
-                         <tbody class="divide-y divide-slate-50">
-                             ${teamsInGroup.map((t, i) => `<tr class="hover:bg-slate-50 transition-colors" data-team="${t.team}"><td class="px-5 py-3 text-center font-bold text-slate-400">${i+1}</td><td class="px-5 py-3 font-medium text-slate-800">${t.team}</td><td class="px-5 py-3 text-center text-slate-500">${t.contributingAthletes}</td><td class="px-5 py-3 text-right font-bold font-mono text-indigo-600 bg-slate-50/30">${t.teamTotal.toFixed(3)}</td></tr>`).join('')}
-                         </tbody></table></div>
-                     </div>`;
-            });
-            container.innerHTML = finalHtml;
-        };
-
-        function displayAllQualifiers(scoreType, containerId) {
-            const container = document.querySelector(containerId);
-            const renderList = (list) => {
-                if (!list || list.length === 0) return `<li class="text-slate-400 italic">No qualifiers.</li>`;
-                const qualifiedAthletes = list.map(id => allAthletes.find(ath => ath.id === id)).filter(Boolean);
-                return qualifiedAthletes.length ? qualifiedAthletes.map(a => `<li data-team="${a.team}" class="py-1 border-b border-slate-50 last:border-0">${a.name} <span class="text-slate-400 text-xs ml-1">(${a.team})</span></li>`).join('') : `<li class="text-slate-400">No qualifiers found.</li>`;
-            };
-            const groupedAthletes = {};
-            allAthletes.forEach(a => { 
-                let key;
-                if (competitionSettings.type === 'invitational') {
-                    const app = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
-                    key = `${a.agegroup} / ${a.gender} / ${app}`;
-                } else {
-                    key = `${a.agegroup} / ${a.gender}`;
-                }
-                if (!groupedAthletes[key]) groupedAthletes[key] = []; 
-                groupedAthletes[key].push(a); 
-            });
-            
-            let finalHtml = `<h4 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2"><span class="w-1.5 h-6 bg-pink-500 rounded-full"></span>Qualifiers from Comp 1</h4>`;
-            const sortedGroupKeys = Object.keys(groupedAthletes).sort();
-            if (allAthletes.filter(a=>a[`${scoreType}_totalScore`] > 0).length === 0) { container.innerHTML += `<p class="text-center py-8 text-slate-400 italic">No athletes scored yet.</p>`; return; }
-
-            sortedGroupKeys.forEach(groupKey => {
-                const state = competitionState[groupKey];
-                if (!state || state.phase === 'comp1_scoring' || groupKey.startsWith('Best Player')) return; 
-
-                if (competitionSettings.type === 'invitational') {
-                      if (competitionSettings.runComp2) {
-                          const genderMatch = groupKey.split('/')[1].trim();
-                          const bpGlobalState = competitionState[`Best Player - ${genderMatch}`];
-                          
-                          if (bpGlobalState) {
-                               const localQualifiers = (bpGlobalState.qualifiers?.comp2_all_round || []).filter(id => {
-                                   const ath = allAthletes.find(a => a.id === id);
-                                   if (!ath) return false;
-                                   const athApp = ath.apparatus ? ath.apparatus.charAt(0).toUpperCase() + ath.apparatus.slice(1).toLowerCase() : 'Unknown';
-                                   return `${ath.agegroup} / ${ath.gender} / ${athApp}` === groupKey;
-                               });
-                               
-                               finalHtml += `
-                                 <div class="mt-6 border border-slate-200 rounded-2xl bg-white shadow-sm overflow-hidden">
-                                     <div class="px-5 py-3 border-b border-slate-100 bg-slate-50"><h5 class="font-bold text-slate-700">${groupKey}</h5></div>
-                                     <div class="p-5">
-                                        <h6 class="font-bold text-xs uppercase text-slate-400 mb-2 tracking-wide">Sent to Best Player Championship</h6>
-                                        <ol class="list-decimal list-inside text-sm text-slate-700 font-medium space-y-1">${renderList(localQualifiers)}</ol>
-                                     </div>
-                                 </div>`;
-                          }
-                      }
-                } else {
-                    finalHtml += `
-                        <div class="mt-6 border border-slate-200 rounded-2xl bg-white shadow-sm overflow-hidden">
-                            <div class="px-5 py-3 border-b border-slate-100 bg-slate-50"><h5 class="font-bold text-slate-700">${groupKey}</h5></div>
-                            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-100">
-                                <div class="p-5"><h6 class="font-bold text-xs uppercase text-slate-400 mb-3 tracking-wide">Comp 2: All-Round</h6><ol class="list-decimal list-inside text-sm text-slate-700 font-medium">${renderList(state.qualifiers?.comp2_all_round)}</ol></div>
-                                <div class="p-5"><h6 class="font-bold text-xs uppercase text-slate-400 mb-3 tracking-wide">Comp 3: Pole</h6><ol class="list-decimal list-inside text-sm text-slate-700 font-medium">${renderList(state.qualifiers?.comp3_pole)}</ol></div>
-                                <div class="p-5"><h6 class="font-bold text-xs uppercase text-slate-400 mb-3 tracking-wide">Comp 3: Rope</h6><ol class="list-decimal list-inside text-sm text-slate-700 font-medium">${renderList(state.qualifiers?.comp3_rope)}</ol></div>
-                                <div class="p-5"><h6 class="font-bold text-xs uppercase text-slate-400 mb-3 tracking-wide">Comp 3: Hanging</h6><ol class="list-decimal list-inside text-sm text-slate-700 font-medium">${renderList(state.qualifiers?.comp3_hanging)}</ol></div>
-                            </div>
-                        </div>`;
-                }
-            });
-            container.innerHTML = finalHtml;
-        };
-
-        function displayComp2Results() { 
-            const container = document.getElementById('comp2-results');
-            displayIndividualResults('comp2', '#comp2-results');
-        }
-        function displayComp3Results() {
-            const container = document.querySelector('#comp3-results');
-            const scoredAthletes = allAthletes.filter(a => a.scores?.comp3 && Object.keys(a.scores.comp3).length > 0);
-            if(scoredAthletes.length === 0) { container.innerHTML = `<h4 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2"><span class="w-1.5 h-6 bg-emerald-500 rounded-full"></span>Apparatus Results</h4><div class="bg-slate-50 rounded-xl p-8 text-center text-slate-400 italic">No finals scored yet.</div>`; return; }
-
-            const grouped = {};
-            scoredAthletes.forEach(a => { const key = `${a.agegroup} / ${a.gender}`; if (!grouped[key]) grouped[key] = {P:[], R:[], H:[]}; Object.keys(a.scores.comp3).forEach(evt => grouped[key][evt].push(a)); });
-
-            let finalHtml = `<h4 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2"><span class="w-1.5 h-6 bg-emerald-500 rounded-full"></span>Apparatus Championship Results (Comp 3)</h4>`;
-            Object.keys(grouped).sort().forEach(groupKey => {
-                finalHtml += `<div class="mt-6 border border-slate-200 rounded-2xl bg-white shadow-sm overflow-hidden"><div class="px-5 py-3 border-b border-slate-100 bg-slate-50"><h5 class="font-bold text-slate-700">${groupKey}</h5></div><div class="grid grid-cols-1 lg:grid-cols-3 divide-y lg:divide-y-0 lg:divide-x divide-slate-100">`;
-                ['P', 'R', 'H'].forEach(evt => {
-                    const eventName = {P:'Pole', R:'Rope', H:'Hanging'}[evt];
-                    const athletes = grouped[groupKey][evt];
-                    if (athletes.length === 0) return;
-                    athletes.sort((a,b) => (b.scores.comp3[evt].averageScore - a.scores.comp3[evt].averageScore) || (b.scores.comp3[evt].tieBreakerScore - a.scores.comp3[evt].tieBreakerScore));
-                    finalHtml += `<div class="p-5"><h6 class="font-bold text-xs uppercase text-slate-400 mb-3 tracking-wide">${eventName}</h6><ol class="list-decimal list-inside text-sm text-slate-700 font-medium space-y-2">${athletes.map(a => `<li data-team="${a.team}" class="flex justify-between border-b border-slate-50 pb-1 last:border-0"><span>${a.name}</span> <span class="font-mono font-bold text-emerald-600">${a.scores.comp3[evt].averageScore.toFixed(3)}</span></li>`).join('')}</ol></div>`;
-                });
-                finalHtml += `</div></div>`;
-            });
-            container.innerHTML = finalHtml;
-        };
-        
-        async function initializeAppWithAuth() {
-            const firebaseConfig = typeof __firebase_config !== 'undefined' ? __firebase_config : {};
-            const app = initializeApp(firebaseConfig);
-            db = getFirestore(app);
-            auth = getAuth(app);
-            
-            // Load Banner Settings Real-time
-            const bannerDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, 'global_settings');
-             unsubscribeBanner = onSnapshot(bannerDocRef, (doc) => {
-                 if (doc.exists() && doc.data().bannerTexts) {
-                     bannerTexts = doc.data().bannerTexts;
-                     startBannerRotation();
-                     if (bannerSettingsModal.classList.contains('active')) {
-                         renderBannerSettingsList();
-                     }
-                 }
-            });
-
-            onAuthStateChanged(auth, user => {
-                currentUser = user;
-                updateAuthUI(user);
-                listenForCompetitions(); 
-                if (!user && !currentCompetitionId) {
-                    switchPage('lobby');
-                }
-            });
-        }
-
-        function updateAuthUI(user) {
-            document.body.classList.remove('is-owner', 'is-admin');
-            if (user) {
-                userEmailSpan.textContent = user.email;
-                loginBtn.classList.add('hidden');
-                logoutBtn.classList.remove('hidden');
-                createCompBtn.classList.remove('hidden');
-                
-                if (user.email === ADMIN_EMAIL) {
-                    document.body.classList.add('is-admin');
-                }
-            } else {
-                userEmailSpan.textContent = 'Guest';
-                loginBtn.classList.remove('hidden');
-                logoutBtn.classList.add('hidden');
-                createCompBtn.classList.add('hidden');
-            }
-        }
-
-        function listenForCompetitions() {
-            let q;
-            const compsRef = collection(db, `/artifacts/${__app_id}/public/data/competitions`);
-            
-            if (currentUser) {
-                if (currentUser.email === ADMIN_EMAIL) {
-                    q = query(compsRef);
-                } else {
-                    q = query(compsRef, where("ownerId", "==", currentUser.uid));
-                }
-            } else {
-                q = query(compsRef, where("published", "==", true));
-            }
-
-            if (unsubscribeLobby) unsubscribeLobby();
-            unsubscribeLobby = onSnapshot(q, (snapshot) => {
-                competitions = snapshot.docs
-                    .map(doc => ({ id: doc.id, ...doc.data() }))
-                    .filter(c => c.id !== 'global_settings');
-                buildLobby();
-                loadingOverlay.style.display = 'none';
-            }, (error) => {
-                console.error("Firestore permission error:", error);
-                loadingOverlay.innerHTML = "<p class='text-red-500 font-bold'>Error loading data. Check permissions.</p>";
-            });
-        }
-        
-        function selectCompetition(competitionId) {
-            currentCompetitionId = competitionId;
-            if (unsubscribeCompetition) unsubscribeCompetition();
-
-            if (competitionId) {
-                loadingOverlay.style.display = 'flex';
-                groupTeamFilters = {}; // Reset on new comp load
-                
-                const competitionDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, competitionId);
-                unsubscribeCompetition = onSnapshot(competitionDocRef, (doc) => {
-                    try {
-                        if (doc.exists()) {
-                            const data = doc.data();
-                            allAthletes = data.allAthletes || [];
-                            competitionSettings = data.competitionSettings || {};
-                            competitionState = data.competitionState || {};
-                            
-                            const isOwner = currentUser && currentUser.uid === data.ownerId;
-                            document.body.classList.toggle('is-owner', isOwner);
-
-                            dashboardTitle.textContent = data.name;
-                            if (dashboardImage) {
-                                dashboardImage.src = data.imageUrl || '';
-                                dashboardImage.classList.toggle('hidden', !data.imageUrl);
-                            }
-
-                            const isPublished = data.published;
-                            publishToggleBtn.textContent = isPublished ? 'Unpublish' : 'Publish';
-                            publishToggleBtn.className = isPublished 
-                                ? 'bg-slate-100 text-slate-600 hover:bg-slate-200 border-slate-200 font-bold py-2 px-4 rounded-lg shadow-sm text-xs'
-                                : 'bg-amber-100 hover:bg-amber-200 text-amber-700 border-amber-200 font-bold py-2 px-4 rounded-lg shadow-sm text-xs';
-                            
-                            let formatName = 'Federation Format';
-                             if (competitionSettings.type === 'invitational') formatName = 'Invitational Format';
-
-                            let runningParts = [];
-                            if (competitionSettings.runComp1) runningParts.push('Comp 1');
-                            if (competitionSettings.runComp2) runningParts.push(competitionSettings.type === 'invitational' ? 'Best Player' : 'Comp 2');
-                            if (competitionSettings.runComp3) runningParts.push('Comp 3');
-                            
-                            competitionSummary.textContent = `${formatName} • ${runningParts.join(', ')}`;
-                            
-                             if (competitionSettings.type === 'invitational') {
-                                document.getElementById('tab-comp2').textContent = 'Best Player';
-                                document.getElementById('tab-comp3').classList.add('hidden'); 
-                            } else {
-                                document.getElementById('tab-comp2').textContent = 'Comp 2';
-                                document.getElementById('tab-comp3').classList.remove('hidden');
-                            }
-
-                            const activePageId = document.querySelector('.page.active')?.id;
-                            if (!['dashboard-page', 'group-scoring-page', 'finals-scoring-page'].includes(activePageId)) {
-                               switchPage('dashboard');
-                            }
-                            refreshAllCalculationsAndDisplays();
-                            loadingOverlay.style.display = 'none';
-                        } else {
-                            selectCompetition(null);
-                        }
-                    } catch (e) {
-                        console.error("Error inside competition snapshot listener", e);
-                        loadingOverlay.style.display = 'none';
-                    }
-                });
-            } else {
-                currentCompetitionId = null;
-                document.body.classList.remove('is-owner');
-                switchPage('lobby');
-            }
-        }
-        
-        // --- Listeners ---
+        // --- Event Listeners ---
         document.body.addEventListener('change', (e) => {
              if (e.target.id === 'group-filter-team') {
                  groupTeamFilters[currentGroupKey] = e.target.value;
                  applyTeamFilter(e.target.value, '#group-scoring-tbody');
-             }
-             if (['filter-age', 'filter-gender', 'filter-team'].includes(e.target.id)) {
-                 filterResults();
              }
         });
 
@@ -1996,18 +1628,18 @@
                 const competitionName = competitionNameInput.value.trim();
                 const passcode = organizerPasscodeInput.value.trim();
                 
-                const compsRef = collection(db, `/artifacts/${__app_id}/public/data/competitions`);
-                const q = query(compsRef, where("name", "==", competitionName));
-                const querySnapshot = await getDocs(q);
-
-                if (!querySnapshot.empty) {
-                    setupError.textContent = "A competition with this name already exists.";
-                    target.disabled = false;
-                    return;
-                }
-                setupError.textContent = '';
-
                 try {
+                    const compsRef = collection(db, `/artifacts/${__app_id}/public/data/competitions`);
+                    const q = query(compsRef, where("name", "==", competitionName));
+                    const querySnapshot = await getDocs(q);
+
+                    if (!querySnapshot.empty) {
+                        setupError.textContent = "A competition with this name already exists.";
+                        target.disabled = false;
+                        return;
+                    }
+                    setupError.textContent = '';
+
                     const compType = document.querySelector('input[name="comp-type"]:checked').value;
                     let settings = {};
                     const commonSettings = {
@@ -2067,16 +1699,18 @@
                     // Add global Best Player states
                     if (settings.type === 'invitational' && settings.runComp2) {
                         parsedGenders.forEach(g => {
-                            state[`Best Player - ${g}`] = {
-                                phase: 'finals_scoring',
-                                qualifiers: { comp2_all_round: [] },
-                                comp2_declared: true, // auto-declared
-                                comp3_declared: true,
-                                comp2_locked: false,
-                                comp3_locked: false,
-                                judgeFormat: 'standard',
-                                formatSubmitted: true
-                            };
+                            if (g) {
+                                state[`Best Player - ${g}`] = {
+                                    phase: 'finals_scoring',
+                                    qualifiers: { comp2_all_round: [] },
+                                    comp2_declared: true, // auto-declared
+                                    comp3_declared: true,
+                                    comp2_locked: false,
+                                    comp3_locked: false,
+                                    judgeFormat: 'standard',
+                                    formatSubmitted: true
+                                };
+                            }
                         });
                     }
                     
@@ -2086,7 +1720,7 @@
                     selectCompetition(newDocRef.id);
                 } catch (error) {
                     console.error("Error creating competition:", error);
-                    setupError.textContent = "An error occurred. Please try again.";
+                    setupError.textContent = "Error: " + error.message;
                     target.disabled = false;
                 }
             }
@@ -2116,15 +1750,10 @@
                  alert("Please enter the dashboard and select 'Delete' from the top right to safely remove this competition.");
             }
             
-            // Event Delegation for dynamically created cards
-            if(e.type === 'comp-card-click') {
-                 selectCompetition(e.detail);
-            }
-
             const viewBtn = target.closest('.view-comp-btn');
             if (viewBtn) {
                 e.stopPropagation();
-                selectCompetition(viewBtn.dataset.id);
+                window.selectCompetition(viewBtn.dataset.id);
             }
 
             const viewComp1Btn = target.closest('.view-comp1-btn');
@@ -2267,9 +1896,9 @@
                         if (competitionSettings.type === 'invitational') {
                             if (competitionSettings.runComp2) {
                                 const sampleAthlete = athletesInGroup[0];
-                                const allowsBestChamp = !sampleAthlete.hasOwnProperty('best-championship') || (sampleAthlete['best-championship'] && sampleAthlete['best-championship'].toLowerCase() === 'yes');
+                                const allowsBestChamp = !sampleAthlete || !sampleAthlete.hasOwnProperty('best-championship') || (sampleAthlete['best-championship'] && sampleAthlete['best-championship'].toLowerCase() === 'yes');
                                 
-                                if (allowsBestChamp) {
+                                if (allowsBestChamp && sampleAthlete) {
                                     const parts = groupKey.split(' / ');
                                     const evtKey = parts.length > 2 && parts[2] ? parts[2].charAt(0) : 'P';
                                     const count = competitionSettings.bestPlayerCount || 1;
@@ -2494,7 +2123,7 @@
                 }
             }
             if (target.id === 'next-page-btn') {
-                const filteredComps = competitions.filter(comp => comp.name.toLowerCase().includes(searchCompInput.value.toLowerCase()));
+                const filteredComps = competitions.filter(comp => (comp.name || '').toLowerCase().includes(searchCompInput.value.toLowerCase()));
                 const totalPages = Math.ceil(filteredComps.length / compsPerPage);
                 if (lobbyCurrentPage < totalPages) {
                     lobbyCurrentPage++;
@@ -2709,7 +2338,7 @@
                 headers.forEach((h, i) => {
                     let val = values[i] ? values[i].trim() : '';
                     if (h === 'best-championship') h = 'best-championship'; 
-                    athlete[h] = val;
+                    athlete[h] = val || '';
                 });
                 return athlete;
             });
@@ -2818,7 +2447,6 @@
                 if (newGender === '__new__') newGender = editAthleteGenderCustom.value.trim();
                 if (newGender) athlete.gender = newGender;
 
-                // Track new group in state
                 let newGroupKey;
                 if (competitionSettings.type === 'invitational') {
                     const app = athlete.apparatus ? athlete.apparatus.charAt(0).toUpperCase() + athlete.apparatus.slice(1).toLowerCase() : 'Unknown';
@@ -2920,8 +2548,10 @@
             lobbyCurrentPage = 1;
             buildLobby();
         });
-
-        initializeAppWithAuth();
+        
+        document.addEventListener('DOMContentLoaded', () => {
+            initializeAppWithAuth();
+        });
 
     </script>
 </body>
