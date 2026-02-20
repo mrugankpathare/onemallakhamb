@@ -34,13 +34,8 @@
         #loading-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(255, 255, 255, 0.9); display: flex; justify-content: center; align-items: center; z-index: 100; backdrop-filter: blur(5px); }
         
         /* --- Permissions System --- */
-        /* By default, owner controls are HIDDEN */
         .owner-controls { display: none !important; }
-        
-        /* They are only displayed if the body has the 'is-owner' or 'is-admin' class */
         body.is-owner .owner-controls, body.is-admin .owner-controls { display: flex !important; }
-        
-        /* Admin specific visibility */
         .admin-only { display: none !important; }
         body.is-admin .admin-only { display: flex !important; }
 
@@ -383,10 +378,46 @@
                     <select id="edit-athlete-team-select" class="w-full border border-slate-300 rounded-lg p-2.5 bg-white mb-2"></select>
                     <input type="text" id="edit-athlete-team-custom" class="w-full border border-slate-300 rounded-lg p-2.5 hidden" placeholder="Enter new team name">
                 </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700 mb-1">Age Group</label>
+                        <select id="edit-athlete-age-select" class="w-full border border-slate-300 rounded-lg p-2.5 bg-white mb-2"></select>
+                        <input type="text" id="edit-athlete-age-custom" class="w-full border border-slate-300 rounded-lg p-2.5 hidden" placeholder="e.g. U-14">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700 mb-1">Gender</label>
+                        <select id="edit-athlete-gender-select" class="w-full border border-slate-300 rounded-lg p-2.5 bg-white mb-2"></select>
+                        <input type="text" id="edit-athlete-gender-custom" class="w-full border border-slate-300 rounded-lg p-2.5 hidden" placeholder="e.g. Male">
+                    </div>
+                </div>
             </div>
             <div class="mt-6 flex justify-end gap-3">
                 <button id="edit-athlete-cancel-btn" class="text-slate-500 hover:text-slate-700 font-medium px-4">Cancel</button>
-                <button id="edit-athlete-save-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded-lg">Save</button>
+                <button id="edit-athlete-save-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded-lg">Save Changes</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="add-team-modal" class="modal-overlay">
+         <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg m-4 p-6">
+            <h3 class="text-xl font-bold text-slate-800 mb-1">Bulk Add Team</h3>
+            <p class="text-sm text-slate-500 mb-4">Adding to: <span id="add-team-group-label" class="font-mono text-purple-600 font-bold"></span></p>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Team Name</label>
+                    <select id="add-team-select" class="w-full border border-slate-300 rounded-lg p-2.5 bg-white mb-2"></select>
+                    <input type="text" id="add-team-custom" class="w-full border border-slate-300 rounded-lg p-2.5 hidden" placeholder="Enter new team name">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Athlete Names</label>
+                    <textarea id="add-team-names" rows="6" class="w-full border border-slate-300 rounded-lg p-2.5 resize-none font-medium text-slate-700" placeholder="Enter names here...&#10;One name per line."></textarea>
+                    <p class="text-xs text-slate-500 mt-1">Maximum allowed per team: <span id="add-team-max-limit" class="font-bold text-slate-800"></span></p>
+                </div>
+                 <p id="add-team-error" class="text-xs text-red-500 hidden font-bold"></p>
+            </div>
+            <div class="mt-6 flex justify-end gap-3">
+                <button id="add-team-cancel-btn" class="text-slate-500 hover:text-slate-700 font-medium px-4">Cancel</button>
+                <button id="add-team-save-btn" class="bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-6 rounded-lg">Add All</button>
             </div>
         </div>
     </div>
@@ -409,8 +440,8 @@
 
     <div id="add-athlete-modal" class="modal-overlay">
          <div class="bg-white rounded-2xl shadow-xl w-full max-w-md m-4 p-6">
-            <h3 class="text-xl font-bold text-slate-800 mb-1">Add New Athlete</h3>
-            <p class="text-sm text-slate-500 mb-4">Adding to: <span id="add-athlete-group-label" class="font-mono text-blue-600"></span></p>
+            <h3 class="text-xl font-bold text-slate-800 mb-1">Add Single Athlete</h3>
+            <p class="text-sm text-slate-500 mb-4">Adding to: <span id="add-athlete-group-label" class="font-mono text-blue-600 font-bold"></span></p>
             <div class="space-y-4">
                 <div>
                     <label class="block text-sm font-medium text-slate-700 mb-1">Name</label>
@@ -421,11 +452,11 @@
                     <select id="add-athlete-team-select" class="w-full border border-slate-300 rounded-lg p-2.5 bg-white mb-2"></select>
                     <input type="text" id="add-athlete-team-custom" class="w-full border border-slate-300 rounded-lg p-2.5 hidden" placeholder="Enter new team name">
                 </div>
-                 <p id="add-athlete-error" class="text-xs text-red-500 hidden"></p>
+                 <p id="add-athlete-error" class="text-xs text-red-500 hidden font-bold"></p>
             </div>
             <div class="mt-6 flex justify-end gap-3">
                 <button id="add-athlete-cancel-btn" class="text-slate-500 hover:text-slate-700 font-medium px-4">Cancel</button>
-                <button id="add-athlete-save-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded-lg">Add</button>
+                <button id="add-athlete-save-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded-lg">Add Athlete</button>
             </div>
         </div>
     </div>
@@ -525,6 +556,14 @@
         const addAthleteError = document.getElementById('add-athlete-error');
         const addAthleteGroupLabel = document.getElementById('add-athlete-group-label');
 
+        const addTeamModal = document.getElementById('add-team-modal');
+        const addTeamSelect = document.getElementById('add-team-select');
+        const addTeamCustom = document.getElementById('add-team-custom');
+        const addTeamNamesArea = document.getElementById('add-team-names');
+        const addTeamError = document.getElementById('add-team-error');
+        const addTeamGroupLabel = document.getElementById('add-team-group-label');
+        const addTeamMaxLimit = document.getElementById('add-team-max-limit');
+
         const dashboardImage = document.getElementById('dashboard-image');
         const compImageInput = document.getElementById('comp-image-input');
         const imagePreview = document.getElementById('image-preview');
@@ -533,6 +572,10 @@
         
         const editAthleteTeamSelect = document.getElementById('edit-athlete-team-select');
         const editAthleteTeamCustom = document.getElementById('edit-athlete-team-custom');
+        const editAthleteAgeSelect = document.getElementById('edit-athlete-age-select');
+        const editAthleteAgeCustom = document.getElementById('edit-athlete-age-custom');
+        const editAthleteGenderSelect = document.getElementById('edit-athlete-gender-select');
+        const editAthleteGenderCustom = document.getElementById('edit-athlete-gender-custom');
 
         const publishCompCheckbox = document.getElementById('publish-comp-checkbox');
         const publishToggleBtn = document.getElementById('publish-toggle-btn');
@@ -589,11 +632,10 @@
             if (bannerInterval) clearInterval(bannerInterval);
             let index = 0;
             if (bannerTexts.length === 0) {
-                bannerRotatingText.textContent = "Welcome to OneMallakhamb";
+                bannerRotatingText.textContent = "Online Judging Scorer & Points Display Tool";
                 return;
             }
             
-            // This function now targets the LOBBY PAGE banner
             if (!pages.lobby.classList.contains('active')) {
                  return;
             }
@@ -605,8 +647,11 @@
                 bannerRotatingText.classList.add('fade-text');
                 index = (index + 1) % bannerTexts.length;
             };
+            
             updateText();
-            bannerInterval = setInterval(updateText, 4000);
+            if(bannerTexts.length > 1) {
+                bannerInterval = setInterval(updateText, 4000);
+            }
         }
 
         async function saveBannerSettings() {
@@ -809,7 +854,7 @@
         }
         
         function buildLobby() {
-            startBannerRotation(); // Ensure banner starts when lobby builds
+            startBannerRotation(); // Ensure banner updates on lobby build
             
             const searchTerm = searchCompInput.value.toLowerCase();
             const filteredComps = competitions.filter(comp => comp.name.toLowerCase().includes(searchTerm));
@@ -884,7 +929,9 @@
                     lockButtonHtml = `<button data-group-key="${groupKey}" class="lock-btn owner-controls mt-2 w-full text-red-600 border border-red-200 hover:bg-red-50 font-bold py-2 px-4 rounded-xl text-xs transition-colors">Lock Scores</button>`;
                 }
                 
-                const addAthleteButton = `<button data-group-key="${groupKey}" class="add-athlete-btn owner-controls text-blue-600 hover:text-blue-800 text-xs font-bold mt-2 flex items-center gap-1 transition-colors"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg> Add Athlete</button>`;
+                const addAthleteButton = `<button data-group-key="${groupKey}" class="add-athlete-btn owner-controls text-blue-600 hover:text-blue-800 text-xs font-bold mt-2 flex items-center gap-1 transition-colors"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg> Athlete</button>`;
+                
+                const addTeamButton = `<button data-group-key="${groupKey}" class="add-team-btn owner-controls text-purple-600 hover:text-purple-800 text-xs font-bold mt-2 flex items-center gap-1 transition-colors"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg> Team</button>`;
 
                 let controlHtml = '';
                 const currentFormat = state.judgeFormat || 'standard';
@@ -920,7 +967,10 @@
                              <span class="text-[10px] font-bold px-2 py-1 rounded-full ${isLocked ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'} uppercase tracking-wide">${isLocked ? 'Finals' : 'Live'}</span>
                         </div>
                         <span class="text-xs font-medium text-slate-500">${groupData.count} Athletes</span>
-                        ${addAthleteButton}
+                        <div class="flex gap-4">
+                            ${addAthleteButton}
+                            ${addTeamButton}
+                        </div>
                     </div>
                     ${controlHtml}`;
                 groupSelectionDashboard.appendChild(card);
@@ -1194,21 +1244,21 @@
             const teams = {};
             const scoresToCount = competitionSettings.teamCount || 5;
 
-            allAthletes.forEach(a => { 
-                if(a[`${scoreType}_totalScore`] > 0) { 
-                    const key = `${a.team}|${a.agegroup}|${a.gender}`; 
-                    if(!teams[key]) teams[key] = { team: a.team, agegroup: a.agegroup, gender: a.gender, athletes: [] }; 
-                    teams[key].athletes.push(a); 
-                } 
+            allAthletes.forEach(a => { 
+                if(a[`${scoreType}_totalScore`] > 0) { 
+                    const key = `${a.team}|${a.agegroup}|${a.gender}`; 
+                    if(!teams[key]) teams[key] = { team: a.team, agegroup: a.agegroup, gender: a.gender, athletes: [] }; 
+                    teams[key].athletes.push(a); 
+                } 
             });
 
             const qualifiedTeams = Object.values(teams);
             
             if(qualifiedTeams.length === 0){ container.innerHTML = `<h4 class="text-lg font-bold text-slate-800 mb-4">Team Results</h4><div class="bg-slate-50 rounded-xl p-8 text-center text-slate-400 italic">No scored teams.</div>`; return; }
 
-            qualifiedTeams.forEach(t => { 
-                t.athletes.sort((a,b) => b[`${scoreType}_totalScore`] - a[`${scoreType}_totalScore`]); 
-                t.teamTotal = t.athletes.slice(0, scoresToCount).reduce((s,a)=>s+a[`${scoreType}_totalScore`],0); 
+            qualifiedTeams.forEach(t => { 
+                t.athletes.sort((a,b) => b[`${scoreType}_totalScore`] - a[`${scoreType}_totalScore`]); 
+                t.teamTotal = t.athletes.slice(0, scoresToCount).reduce((s,a)=>s+a[`${scoreType}_totalScore`],0); 
                 t.contributingAthletes = t.athletes.slice(0, scoresToCount).length;
             });
 
@@ -1331,7 +1381,10 @@
              unsubscribeBanner = onSnapshot(bannerDocRef, (doc) => {
                  if (doc.exists() && doc.data().bannerTexts) {
                      bannerTexts = doc.data().bannerTexts;
-                     if(bannerTexts.length > 0) startBannerRotation();
+                     startBannerRotation();
+                     if (bannerSettingsModal.classList.contains('active')) {
+                         renderBannerSettingsList();
+                     }
                  }
             });
 
@@ -1381,7 +1434,6 @@
 
             if (unsubscribeLobby) unsubscribeLobby();
             unsubscribeLobby = onSnapshot(q, (snapshot) => {
-                // Filter out the global_settings doc from the list to avoid displaying it as a competition
                 competitions = snapshot.docs
                     .map(doc => ({ id: doc.id, ...doc.data() }))
                     .filter(c => c.id !== 'global_settings');
@@ -1627,6 +1679,7 @@
                 }
             }
             
+            // Add Single Athlete
             const addAthleteBtn = target.closest('.add-athlete-btn');
             if (addAthleteBtn) {
                 promptSecurityCode(() => {
@@ -1646,6 +1699,30 @@
                     addAthleteError.classList.add('hidden');
                     
                     addAthleteModal.classList.add('active');
+                });
+            }
+
+            // Add Bulk Team
+            const addTeamBtn = target.closest('.add-team-btn');
+            if (addTeamBtn) {
+                promptSecurityCode(() => {
+                    addingAthleteGroupKey = addTeamBtn.dataset.groupKey;
+                    const parts = addingAthleteGroupKey.split('/').map(s => s.trim());
+                    const age = parts[0];
+                    const gender = parts[1];
+                    const groupAthletes = allAthletes.filter(a => a.agegroup === age && a.gender === gender);
+                    const teams = [...new Set(groupAthletes.map(a => a.team))].sort();
+                    
+                    addTeamGroupLabel.textContent = addingAthleteGroupKey;
+                    addTeamSelect.innerHTML = teams.map(t => `<option value="${t}">${t}</option>`).join('') + '<option value="__new__">+ Add New Team</option>';
+                    addTeamCustom.value = '';
+                    addTeamCustom.classList.add('hidden');
+                    addTeamNamesArea.value = '';
+                    addTeamError.textContent = '';
+                    addTeamError.classList.add('hidden');
+                    addTeamMaxLimit.textContent = competitionSettings.teamSize || 6;
+                    
+                    addTeamModal.classList.add('active');
                 });
             }
 
@@ -1813,6 +1890,8 @@
                     });
                  });
             }
+            
+            // Edit Athlete
              const editBtn = target.closest('.edit-athlete-btn');
             if (editBtn) {
                 promptSecurityCode(() => {
@@ -1820,24 +1899,40 @@
                     const athlete = allAthletes.find(a => a.id === editingAthleteId);
                     if (athlete) {
                         editAthleteNameInput.value = athlete.name;
-                        const teams = [...new Set(allAthletes
-                            .filter(a => a.agegroup === athlete.agegroup && a.gender === athlete.gender)
-                            .map(a => a.team))].sort();
                         
+                        // Populate Teams
+                        const teams = [...new Set(allAthletes.map(a => a.team))].sort();
                         editAthleteTeamSelect.innerHTML = teams.map(t => `<option value="${t}">${t}</option>`).join('') + '<option value="__new__">+ Add New Team</option>';
-                        
                         if (teams.includes(athlete.team)) {
                             editAthleteTeamSelect.value = athlete.team;
                             editAthleteTeamCustom.classList.add('hidden');
                         } else {
-                             const opt = document.createElement('option');
-                             opt.value = athlete.team;
-                             opt.text = athlete.team;
-                             opt.selected = true;
-                             editAthleteTeamSelect.insertBefore(opt, editAthleteTeamSelect.lastChild); 
-                             editAthleteTeamSelect.value = athlete.team;
-                             editAthleteTeamCustom.classList.add('hidden');
+                             const opt = document.createElement('option'); opt.value = athlete.team; opt.text = athlete.team; opt.selected = true;
+                             editAthleteTeamSelect.insertBefore(opt, editAthleteTeamSelect.lastChild); editAthleteTeamCustom.classList.add('hidden');
                         }
+
+                        // Populate Age Groups
+                        const ages = [...new Set(allAthletes.map(a => a.agegroup))].sort();
+                        editAthleteAgeSelect.innerHTML = ages.map(a => `<option value="${a}">${a}</option>`).join('') + '<option value="__new__">+ Custom</option>';
+                        if (ages.includes(athlete.agegroup)) {
+                            editAthleteAgeSelect.value = athlete.agegroup;
+                            editAthleteAgeCustom.classList.add('hidden');
+                        } else {
+                             const opt = document.createElement('option'); opt.value = athlete.agegroup; opt.text = athlete.agegroup; opt.selected = true;
+                             editAthleteAgeSelect.insertBefore(opt, editAthleteAgeSelect.lastChild); editAthleteAgeCustom.classList.add('hidden');
+                        }
+
+                        // Populate Genders
+                        const genders = [...new Set(allAthletes.map(a => a.gender))].sort();
+                        editAthleteGenderSelect.innerHTML = genders.map(g => `<option value="${g}">${g}</option>`).join('') + '<option value="__new__">+ Custom</option>';
+                        if (genders.includes(athlete.gender)) {
+                            editAthleteGenderSelect.value = athlete.gender;
+                            editAthleteGenderCustom.classList.add('hidden');
+                        } else {
+                             const opt = document.createElement('option'); opt.value = athlete.gender; opt.text = athlete.gender; opt.selected = true;
+                             editAthleteGenderSelect.insertBefore(opt, editAthleteGenderSelect.lastChild); editAthleteGenderCustom.classList.add('hidden');
+                        }
+
                         editAthleteModal.classList.add('active');
                     }
                 });
@@ -1870,31 +1965,90 @@
             }
         });
         
-        // Modal Event Listeners
+        // Modal Select Change Events
         addAthleteTeamSelect.addEventListener('change', () => {
             if (addAthleteTeamSelect.value === '__new__') {
-                addAthleteTeamCustom.classList.remove('hidden');
-                addAthleteTeamCustom.focus();
-            } else {
-                addAthleteTeamCustom.classList.add('hidden');
-            }
+                addAthleteTeamCustom.classList.remove('hidden'); addAthleteTeamCustom.focus();
+            } else { addAthleteTeamCustom.classList.add('hidden'); }
+        });
+        
+        addTeamSelect.addEventListener('change', () => {
+            if (addTeamSelect.value === '__new__') {
+                addTeamCustom.classList.remove('hidden'); addTeamCustom.focus();
+            } else { addTeamCustom.classList.add('hidden'); }
         });
         
         editAthleteTeamSelect.addEventListener('change', () => {
              if (editAthleteTeamSelect.value === '__new__') {
-                editAthleteTeamCustom.classList.remove('hidden');
-                editAthleteTeamCustom.focus();
-            } else {
-                editAthleteTeamCustom.classList.add('hidden');
-            }
+                editAthleteTeamCustom.classList.remove('hidden'); editAthleteTeamCustom.focus();
+            } else { editAthleteTeamCustom.classList.add('hidden'); }
         });
+        editAthleteAgeSelect.addEventListener('change', () => {
+             if (editAthleteAgeSelect.value === '__new__') {
+                editAthleteAgeCustom.classList.remove('hidden'); editAthleteAgeCustom.focus();
+            } else { editAthleteAgeCustom.classList.add('hidden'); }
+        });
+        editAthleteGenderSelect.addEventListener('change', () => {
+             if (editAthleteGenderSelect.value === '__new__') {
+                editAthleteGenderCustom.classList.remove('hidden'); editAthleteGenderCustom.focus();
+            } else { editAthleteGenderCustom.classList.add('hidden'); }
+        });
+
+        // Add Bulk Team Save Logic
+        document.getElementById('add-team-save-btn').addEventListener('click', () => {
+            let team = addTeamSelect.value;
+            if (team === '__new__') team = addTeamCustom.value.trim();
+            
+            const rawNames = addTeamNamesArea.value.split('\n').map(n => n.trim()).filter(n => n);
+            
+            if (!team || rawNames.length === 0) {
+                addTeamError.textContent = "Team name and at least one athlete name are required.";
+                addTeamError.classList.remove('hidden');
+                return;
+            }
+            
+            const parts = addingAthleteGroupKey.split('/').map(s => s.trim());
+            const age = parts[0];
+            const gender = parts[1];
+            const app = parts[2]; 
+
+            const athletesInTeam = allAthletes.filter(a => a.team === team && a.agegroup === age && a.gender === gender);
+            const limit = competitionSettings.teamSize || 6;
+            
+            if (athletesInTeam.length + rawNames.length > limit) {
+                 addTeamError.textContent = `Adding ${rawNames.length} players exceeds max limit (${limit}) for Team ${team}. Currently has ${athletesInTeam.length}.`;
+                 addTeamError.classList.remove('hidden');
+                 return;
+            }
+
+            let currentMaxId = allAthletes.length > 0 ? Math.max(...allAthletes.map(a => a.id)) : -1;
+            
+            rawNames.forEach(name => {
+                currentMaxId++;
+                const newAthlete = {
+                    id: currentMaxId,
+                    name: name,
+                    team: team,
+                    agegroup: age,
+                    gender: gender,
+                    scores: { comp1:{}, comp2:{}, comp3:{} }
+                };
+                if (competitionSettings.type === 'invitational' && app) {
+                    newAthlete.apparatus = app;
+                    newAthlete['best-championship'] = 'No'; 
+                }
+                allAthletes.push(newAthlete);
+            });
+
+            saveStateToFirestore({ allAthletes });
+            addTeamModal.classList.remove('active');
+        });
+        document.getElementById('add-team-cancel-btn').addEventListener('click', () => addTeamModal.classList.remove('active'));
 
         document.getElementById('add-athlete-save-btn').addEventListener('click', () => {
              const name = addAthleteName.value.trim();
              let team = addAthleteTeamSelect.value;
-             if (team === '__new__') {
-                 team = addAthleteTeamCustom.value.trim();
-             }
+             if (team === '__new__') team = addAthleteTeamCustom.value.trim();
              
              if (!name || !team) {
                  addAthleteError.textContent = "Name and Team required.";
@@ -1936,7 +2090,6 @@
              saveStateToFirestore({ allAthletes });
              addAthleteModal.classList.remove('active');
         });
-
         document.getElementById('add-athlete-cancel-btn').addEventListener('click', () => addAthleteModal.classList.remove('active'));
 
         document.getElementById('security-code-confirm-btn').addEventListener('click', () => {
@@ -1948,7 +2101,6 @@
                  securityCodeError.classList.remove('hidden');
              }
         });
-        
         document.getElementById('security-code-cancel-btn').addEventListener('click', () => {
             securityModal.classList.remove('active');
             securityCallback = null;
@@ -2131,12 +2283,37 @@
             const athlete = allAthletes.find(a => a.id === editingAthleteId);
             if (athlete) {
                 athlete.name = editAthleteNameInput.value.trim();
+                
                 let newTeam = editAthleteTeamSelect.value;
-                if (newTeam === '__new__') {
-                    newTeam = editAthleteTeamCustom.value.trim();
-                }
+                if (newTeam === '__new__') newTeam = editAthleteTeamCustom.value.trim();
                 if (newTeam) athlete.team = newTeam;
-                saveStateToFirestore({ allAthletes });
+
+                let newAge = editAthleteAgeSelect.value;
+                if (newAge === '__new__') newAge = editAthleteAgeCustom.value.trim();
+                if (newAge) athlete.agegroup = newAge;
+
+                let newGender = editAthleteGenderSelect.value;
+                if (newGender === '__new__') newGender = editAthleteGenderCustom.value.trim();
+                if (newGender) athlete.gender = newGender;
+
+                // Make sure the new group is tracked in state
+                let newGroupKey;
+                if (competitionSettings.type === 'invitational') {
+                    const app = athlete.apparatus ? athlete.apparatus.charAt(0).toUpperCase() + athlete.apparatus.slice(1).toLowerCase() : 'Unknown';
+                    newGroupKey = `${athlete.agegroup} / ${athlete.gender} / ${app}`;
+                } else {
+                    newGroupKey = `${athlete.agegroup} / ${athlete.gender}`;
+                }
+                
+                if (!competitionState[newGroupKey]) {
+                    competitionState[newGroupKey] = { 
+                        phase: 'comp1_scoring', qualifiers: {}, comp2_declared: false, 
+                        comp3_declared: false, comp2_locked: false, comp3_locked: false, 
+                        judgeFormat: 'standard', formatSubmitted: false 
+                    };
+                }
+
+                saveStateToFirestore({ allAthletes, competitionState });
             }
             editAthleteModal.classList.remove('active');
             editingAthleteId = null;
