@@ -1694,7 +1694,13 @@
                     addAthleteName.value = '';
                     addAthleteTeamSelect.innerHTML = teams.map(t => `<option value="${t}">${t}</option>`).join('') + '<option value="__new__">+ Add New Team</option>';
                     addAthleteTeamCustom.value = '';
-                    addAthleteTeamCustom.classList.add('hidden');
+                    
+                    if (addAthleteTeamSelect.value === '__new__') {
+                        addAthleteTeamCustom.classList.remove('hidden');
+                    } else {
+                        addAthleteTeamCustom.classList.add('hidden');
+                    }
+                    
                     addAthleteError.textContent = '';
                     addAthleteError.classList.add('hidden');
                     
@@ -1716,7 +1722,13 @@
                     addTeamGroupLabel.textContent = addingAthleteGroupKey;
                     addTeamSelect.innerHTML = teams.map(t => `<option value="${t}">${t}</option>`).join('') + '<option value="__new__">+ Add New Team</option>';
                     addTeamCustom.value = '';
-                    addTeamCustom.classList.add('hidden');
+                    
+                    if (addTeamSelect.value === '__new__') {
+                        addTeamCustom.classList.remove('hidden');
+                    } else {
+                        addTeamCustom.classList.add('hidden');
+                    }
+                    
                     addTeamNamesArea.value = '';
                     addTeamError.textContent = '';
                     addTeamError.classList.add('hidden');
@@ -2296,7 +2308,7 @@
                 if (newGender === '__new__') newGender = editAthleteGenderCustom.value.trim();
                 if (newGender) athlete.gender = newGender;
 
-                // Make sure the new group is tracked in state
+                // Track new group in state
                 let newGroupKey;
                 if (competitionSettings.type === 'invitational') {
                     const app = athlete.apparatus ? athlete.apparatus.charAt(0).toUpperCase() + athlete.apparatus.slice(1).toLowerCase() : 'Unknown';
