@@ -170,7 +170,7 @@
                 </div>
             </div>
 
-            <div class="bg-indigo-50 border border-indigo-100 rounded-2xl p-4 mb-8 text-center text-indigo-700 text-sm font-medium shadow-sm">
+            <div id="get-featured-banner" class="hidden bg-indigo-50 border border-indigo-100 rounded-2xl p-4 mb-8 text-center text-indigo-700 text-sm font-medium shadow-sm">
                 🌟 Want to feature your competition here? Contact Admin (<a href="mailto:mrugankpatharepersonal@gmail.com" class="font-bold underline hover:text-indigo-900">mrugankpatharepersonal@gmail.com</a>) to get it featured!
             </div>
 
@@ -548,6 +548,7 @@
         const createCompBtn = document.getElementById('create-comp-btn');
         const adminArchiveBtn = document.getElementById('admin-archive-btn');
         const loginError = document.getElementById('login-error');
+        const getFeaturedBanner = document.getElementById('get-featured-banner');
         
         const featuredCompsSection = document.getElementById('featured-comps-section');
         const featuredCompetitionList = document.getElementById('featured-competition-list');
@@ -1532,6 +1533,7 @@
                 loginBtn.classList.add('hidden');
                 logoutBtn.classList.remove('hidden');
                 createCompBtn.classList.remove('hidden');
+                if (getFeaturedBanner) getFeaturedBanner.classList.remove('hidden');
                 
                 if (user.email === ADMIN_EMAIL) {
                     document.body.classList.add('is-admin');
@@ -1541,6 +1543,7 @@
                 loginBtn.classList.remove('hidden');
                 logoutBtn.classList.add('hidden');
                 createCompBtn.classList.add('hidden');
+                if (getFeaturedBanner) getFeaturedBanner.classList.add('hidden');
             }
         }
 
