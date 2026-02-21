@@ -55,7 +55,7 @@
         .fade-text { animation: fadeEffect 1s; }
         @keyframes fadeEffect { from {opacity: 0;} to {opacity: 1;} }
 
-        /* News Ticker Animation */
+        /* News Ticker Animation - Slowed Down */
         @keyframes ticker-scroll {
             0% { transform: translateX(100vw); }
             100% { transform: translateX(-100%); }
@@ -69,7 +69,7 @@
         }
         .ticker-content {
             display: inline-flex;
-            animation: ticker-scroll 20s linear infinite;
+            animation: ticker-scroll 35s linear infinite; /* Slower 35s animation */
         }
         .ticker-wrapper:hover .ticker-content {
             animation-play-state: paused;
@@ -198,7 +198,14 @@
                 <div id="competition-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
                     <p class="text-center text-slate-400 py-12 col-span-full italic">No competitions found.</p>
                 </div>
-                <div id="lobby-pagination" class="mt-10 flex justify-center items-center gap-4"></div>
+                <div id="lobby-pagination" class="mt-8 flex justify-center items-center gap-4"></div>
+            </section>
+
+            <section id="upcoming-comps-section" class="mt-10 hidden">
+                <h2 class="text-xl font-bold text-slate-800 tracking-tight mb-4 flex items-center gap-2">
+                    <span class="w-2 h-6 bg-blue-300 rounded-full"></span> Upcoming Competitions
+                </h2>
+                <div id="upcoming-competition-list" class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden divide-y divide-slate-100"></div>
             </section>
         </div>
 
@@ -215,13 +222,17 @@
                     <span><strong>Important Note for Organizers:</strong> Once a competition or group is locked or deleted, you cannot undo it yourself. If you make a mistake, contact <strong>mrugankpatharepersonal@gmail.com</strong> within 24 hours to retrieve or unlock it.</span>
                 </div>
 
-                <div id="setup-error" class="text-red-500 text-center mb-6 text-sm font-medium"></div>
+                <div id="setup-error" class="text-red-500 text-center mb-6 text-sm font-bold bg-red-50 p-3 rounded-lg hidden"></div>
                 
                 <div class="space-y-8">
                      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                          <div>
                              <label class="block text-sm font-semibold text-slate-700 mb-1">Competition Name</label>
                              <input type="text" id="competition-name" class="block w-full border border-slate-300 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all">
+                        </div>
+                        <div>
+                             <label class="block text-sm font-semibold text-slate-700 mb-1">Competition Date</label>
+                             <input type="date" id="competition-date" class="block w-full border border-slate-300 rounded-lg p-3 text-slate-700 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all" required>
                         </div>
                         <div>
                              <label class="block text-sm font-semibold text-slate-700 mb-1">Organizer Passcode (6-digits)</label>
@@ -640,6 +651,12 @@
             if(el) { el.classList.toggle('hidden'); }
         };
 
+        const formatDate = (dateString) => {
+            if (!dateString) return 'Date TBD';
+            const date = new Date(dateString);
+            return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        };
+
         // --- Core Functions ---
         const switchPage = (pageId) => {
             Object.values(pages).forEach(page => page.classList.remove('active'));
@@ -658,13 +675,19 @@
             }
         };
 
+        // Live validation listeners fix for setup page
         const validateSetup = () => {
             const name = competitionNameInput.value.trim();
+            const date = document.getElementById('competition-date').value;
             const passcode = organizerPasscodeInput.value.trim().length === 6;
             const file = parsedRoster !== null;
             const format = fedFormatRadio.checked || invitationalFormatRadio.checked;
-            startCompBtn.disabled = !(name && passcode && file && format);
+            startCompBtn.disabled = !(name && date && passcode && file && format);
         };
+        
+        competitionNameInput.addEventListener('input', validateSetup);
+        document.getElementById('competition-date').addEventListener('input', validateSetup);
+        organizerPasscodeInput.addEventListener('input', validateSetup);
         
         const promptSecurityCode = (callback) => {
             if (currentUser && currentUser.email === ADMIN_EMAIL) {
@@ -857,8 +880,8 @@
             });
             
             recent.sort((x, y) => y.ts - x.ts);
-            // Limit to last 15 globally for a good scroll length
-            recent = recent.slice(0, 15); 
+            // Limit strictly to the last 6 points globally
+            recent = recent.slice(0, 6); 
 
             const container = document.getElementById('recent-scores-widget');
             if(!container) return;
@@ -1069,6 +1092,7 @@
                     ${comp.isFeatured && !isFeaturedSection ? `<div class="absolute top-4 right-4 bg-yellow-400 text-yellow-900 text-[10px] font-bold px-2 py-1 rounded shadow-sm tracking-widest uppercase">Featured</div>` : ''}
                     <div class="relative z-10 w-full">
                         <h3 class="font-bold text-lg md:text-xl mb-1 line-clamp-2 leading-tight break-words">${comp.name}</h3>
+                        <p class="text-xs text-slate-200 font-bold tracking-wide mb-1 flex items-center gap-1.5 opacity-90"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg> ${formatDate(comp.date)}</p>
                         <p class="text-xs text-slate-300 font-medium tracking-wide mb-4 line-clamp-1">Host: ${comp.ownerEmail}</p>
                         <div class="flex items-center gap-3 w-full">
                             ${toggleFeatureBtn}
@@ -1083,6 +1107,8 @@
             startBannerRotation();
             
             let filteredComps = competitions.filter(comp => comp.name.toLowerCase().includes(searchCompInput.value.toLowerCase()));
+            const upcomingCompsSection = document.getElementById('upcoming-comps-section');
+            const upcomingCompetitionList = document.getElementById('upcoming-competition-list');
 
             if (showArchivedAdmin) {
                 document.getElementById('lobby-section-title').textContent = "Archived Competitions";
@@ -1091,6 +1117,7 @@
                 adminArchiveBtn.classList.replace('hover:bg-amber-600', 'hover:bg-red-600');
                 filteredComps = filteredComps.filter(c => c.isArchived === true);
                 featuredCompsSection.classList.add('hidden');
+                upcomingCompsSection.classList.add('hidden');
             } else {
                 document.getElementById('lobby-section-title').textContent = "Live Competitions";
                 adminArchiveBtn.textContent = "Archives";
@@ -1098,13 +1125,61 @@
                 adminArchiveBtn.classList.replace('hover:bg-red-600', 'hover:bg-amber-600');
                 filteredComps = filteredComps.filter(c => !c.isArchived);
                 
-                // Extract and display featured comps
-                const featuredComps = filteredComps.filter(c => c.isFeatured);
+                // Get today's date strictly (YYYY-MM-DD)
+                const todayStr = new Date().toISOString().split('T')[0];
+                
+                // Split into Live and Upcoming
+                const liveComps = [];
+                const upcomingComps = [];
+                
+                filteredComps.forEach(c => {
+                    if (c.date && c.date > todayStr) {
+                        upcomingComps.push(c);
+                    } else {
+                        liveComps.push(c);
+                    }
+                });
+
+                // Sort Live: Most recent date first, fallback to newest created
+                liveComps.sort((a, b) => {
+                    const dateDiff = (b.date || "").localeCompare(a.date || "");
+                    if (dateDiff !== 0) return dateDiff;
+                    const aTime = a.createdAt?.toMillis?.() || 0;
+                    const bTime = b.createdAt?.toMillis?.() || 0;
+                    return bTime - aTime;
+                });
+                
+                // Sort Upcoming: Earliest date first (closest to today)
+                upcomingComps.sort((a, b) => a.date.localeCompare(b.date));
+
+                // Reassign filtered comps to just the live ones for pagination
+                filteredComps = liveComps;
+
+                // Extract and display featured comps from LIVE comps only
+                const featuredComps = liveComps.filter(c => c.isFeatured);
                 if (featuredComps.length > 0 && !searchCompInput.value) {
                     featuredCompetitionList.innerHTML = featuredComps.map(c => createCompCard(c, true)).join('');
                     featuredCompsSection.classList.remove('hidden');
                 } else {
                     featuredCompsSection.classList.add('hidden');
+                }
+
+                // Render Upcoming List
+                if (upcomingComps.length > 0 && !searchCompInput.value) {
+                    upcomingCompetitionList.innerHTML = upcomingComps.map(c => `
+                        <div class="p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center hover:bg-slate-50 transition-colors gap-3">
+                            <div>
+                                <h4 class="font-bold text-slate-800 text-lg">${c.name}</h4>
+                                <p class="text-xs text-slate-500 mt-1">Host: ${c.ownerEmail}</p>
+                            </div>
+                            <div class="text-right w-full sm:w-auto">
+                                <span class="text-sm font-bold text-blue-700 bg-blue-50 px-3 py-1.5 rounded-lg border border-blue-100 flex items-center justify-center sm:justify-start gap-1.5"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg> ${formatDate(c.date)}</span>
+                            </div>
+                        </div>
+                    `).join('');
+                    upcomingCompsSection.classList.remove('hidden');
+                } else {
+                    upcomingCompsSection.classList.add('hidden');
                 }
             }
 
@@ -1116,7 +1191,7 @@
             const paginatedComps = filteredComps.slice(start, end);
 
             if (paginatedComps.length === 0) {
-                competitionList.innerHTML = `<p class="text-center text-slate-400 py-12 col-span-full italic">No ${showArchivedAdmin ? 'archived' : 'active'} competitions found.</p>`;
+                competitionList.innerHTML = `<p class="text-center text-slate-400 py-12 col-span-full italic">No ${showArchivedAdmin ? 'archived' : 'live'} competitions found.</p>`;
                 lobbyPagination.innerHTML = '';
                 return;
             }
@@ -1694,21 +1769,25 @@
             // Setup & Comp Creation
             if (target.id === 'start-comp-btn' && !target.disabled) {
                 target.disabled = true;
-                const competitionName = competitionNameInput.value.trim();
-                const passcode = organizerPasscodeInput.value.trim();
-                
-                const compsRef = collection(db, `/artifacts/${__app_id}/public/data/competitions`);
-                const q = query(compsRef, where("name", "==", competitionName));
-                const querySnapshot = await getDocs(q);
-
-                if (!querySnapshot.empty) {
-                    setupError.textContent = "A competition with this name already exists.";
-                    target.disabled = false;
-                    return;
-                }
                 setupError.textContent = '';
+                setupError.classList.add('hidden');
 
                 try {
+                    const competitionName = competitionNameInput.value.trim();
+                    const date = document.getElementById('competition-date').value;
+                    const passcode = organizerPasscodeInput.value.trim();
+                    
+                    const compsRef = collection(db, `/artifacts/${__app_id}/public/data/competitions`);
+                    const q = query(compsRef, where("name", "==", competitionName));
+                    const querySnapshot = await getDocs(q);
+
+                    if (!querySnapshot.empty) {
+                        setupError.textContent = "A competition with this name already exists.";
+                        setupError.classList.remove('hidden');
+                        target.disabled = false;
+                        return;
+                    }
+
                     const compType = document.querySelector('input[name="comp-type"]:checked').value;
                     let settings = {};
                     const commonSettings = {
@@ -1781,13 +1860,14 @@
                         });
                     }
                     
-                    const newComp = { name: competitionName, ownerId: currentUser.uid, ownerEmail: currentUser.email, createdAt: serverTimestamp(), allAthletes: parsedRoster, competitionSettings: settings, competitionState: state, imageUrl: competitionImageBase64, published: publishCompCheckbox.checked, isArchived: false, isFeatured: false };
+                    const newComp = { name: competitionName, date: date, ownerId: currentUser.uid, ownerEmail: currentUser.email, createdAt: serverTimestamp(), allAthletes: parsedRoster, competitionSettings: settings, competitionState: state, imageUrl: competitionImageBase64, published: publishCompCheckbox.checked, isArchived: false, isFeatured: false };
                     
                     const newDocRef = await addDoc(collection(db, `/artifacts/${__app_id}/public/data/competitions`), newComp);
                     selectCompetition(newDocRef.id);
                 } catch (error) {
                     console.error("Error creating competition:", error);
-                    setupError.textContent = "An error occurred. Please try again.";
+                    setupError.textContent = `Error: ${error.message}`;
+                    setupError.classList.remove('hidden');
                     target.disabled = false;
                 }
             }
