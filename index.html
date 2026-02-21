@@ -545,7 +545,7 @@
         const compsPerPage = 6;
         let securityCallback = null;
         let addingAthleteGroupKey = null;
-        let bannerTexts = ["Online Judging Scorer & Points Display Tool"];
+        let bannerTexts = ["powered by Mallakhamb Ek Dhyas"];
         let bannerInterval = null;
         let activeTeamFilter = 'All Teams'; // Sticky filter state
         let showArchivedAdmin = false;
@@ -700,7 +700,7 @@
             if (bannerInterval) clearInterval(bannerInterval);
             let index = 0;
             if (!bannerTexts || bannerTexts.length === 0) {
-                bannerRotatingText.textContent = "Online Judging Scorer & Points Display Tool";
+                bannerRotatingText.textContent = "powered by Mallakhamb Ek Dhyas";
                 return;
             }
             if (!pages.lobby.classList.contains('active')) return;
