@@ -1359,6 +1359,39 @@
                 if (groupKey.startsWith('Best Player - ')) {
                     hasBestPlayerGroups = true;
                     const count = state.qualifiers?.comp2_all_round?.length || 0;
+
+                    let bpControlHtml = '';
+                    const currentFormat = state.judgeFormat || 'standard';
+                    const isSubmitted = state.formatSubmitted;
+
+                    if (!isSubmitted) {
+                        bpControlHtml = `
+                            <div class="mt-4 owner-controls bg-purple-50 p-3 rounded-xl border border-purple-200">
+                                <span class="text-[10px] font-bold text-purple-600 uppercase block mb-2 tracking-wide">Select Judge Format</span>
+                                <div class="flex gap-3 mb-3">
+                                    <label class="text-xs font-medium text-slate-700 flex items-center cursor-pointer"><input type="radio" name="fmt-${groupKey.replace(/\s/g,'')}" value="standard" ${currentFormat !== '3_judge' ? 'checked' : ''} class="judge-fmt-radio mr-1 text-purple-600" data-group="${groupKey}"> 5 Judges</label>
+                                    <label class="text-xs font-medium text-slate-700 flex items-center cursor-pointer"><input type="radio" name="fmt-${groupKey.replace(/\s/g,'')}" value="3_judge" ${currentFormat === '3_judge' ? 'checked' : ''} class="judge-fmt-radio mr-1 text-purple-600" data-group="${groupKey}"> 3 Judges</label>
+                                </div>
+                                <button data-group-key="${groupKey}" class="submit-format-btn w-full bg-purple-800 hover:bg-purple-900 text-white font-bold py-1.5 px-2 rounded-lg text-xs transition-colors">Confirm</button>
+                            </div>
+                        `;
+                    } else {
+                        const formatBadge = `<div class="text-[10px] text-green-600 font-bold uppercase tracking-wide mb-1 flex items-center justify-between w-full">
+                            <span><span class="w-1.5 h-1.5 rounded-full bg-green-500 inline-block mr-1"></span> ${state.judgeFormat === '3_judge' ? '3 Judges' : '5 Judges'}</span>
+                            ${isAdmin ? `<button data-group-key="${groupKey}" class="admin-reset-format-btn text-blue-500 hover:text-blue-700 underline capitalize">Edit Format</button>` : ''}
+                        </div>`;
+
+                        bpControlHtml = `
+                            <div class="mt-4">
+                                ${formatBadge}
+                                <button data-group-key="${groupKey}" class="group-btn w-full bg-purple-600 hover:bg-purple-700 text-white font-bold py-2.5 px-4 rounded-xl shadow-md shadow-purple-200 transition-all transform active:scale-95 text-sm mb-1">
+                                    Score Championship
+                                </button>
+                                ${isAdmin ? `<button data-group-key="${groupKey}" class="edit-finalists-btn mt-1 w-full text-purple-700 bg-purple-100 border border-purple-200 hover:bg-purple-200 font-bold py-2 px-4 rounded-xl text-xs transition-colors">Edit Finalists (Admin)</button>` : ''}
+                                ${isAdmin && state.comp2_locked ? `<button data-group-key="${groupKey}" class="unlock-btn mt-1 w-full text-white bg-slate-800 hover:bg-slate-900 font-bold py-2 px-4 rounded-xl text-xs transition-colors">Admin Unlock</button>` : ''}
+                            </div>
+                        `;
+                    }
                     
                     const card = document.createElement('div');
                     card.className = `p-5 bg-purple-50 border border-purple-100 rounded-2xl shadow-sm flex flex-col justify-between h-full`;
@@ -1369,13 +1402,7 @@
                             </div>
                             <span class="text-xs font-medium text-purple-600">${count} Finalists</span>
                         </div>
-                        <div class="mt-4">
-                            <button data-group-key="${groupKey}" class="group-btn w-full bg-purple-600 hover:bg-purple-700 text-white font-bold py-2.5 px-4 rounded-xl shadow-md shadow-purple-200 transition-all transform active:scale-95 text-sm mb-1">
-                                Score Championship
-                            </button>
-                            ${isAdmin ? `<button data-group-key="${groupKey}" class="edit-finalists-btn mt-1 w-full text-purple-700 bg-purple-100 border border-purple-200 hover:bg-purple-200 font-bold py-2 px-4 rounded-xl text-xs transition-colors">Edit Finalists (Admin)</button>` : ''}
-                            ${isAdmin && state.comp2_locked ? `<button data-group-key="${groupKey}" class="unlock-btn mt-1 w-full text-white bg-slate-800 hover:bg-slate-900 font-bold py-2 px-4 rounded-xl text-xs transition-colors">Admin Unlock</button>` : ''}
-                        </div>
+                        ${bpControlHtml}
                     `;
                     bestPlayerDashboard.appendChild(card);
                     return; 
@@ -1421,6 +1448,11 @@
                         </div>
                     `;
                 } else {
+                    const formatBadge = `<div class="text-[10px] text-green-600 font-bold uppercase tracking-wide mb-1 flex items-center justify-between w-full">
+                        <span><span class="w-1.5 h-1.5 rounded-full bg-green-500 inline-block mr-1"></span> ${state.judgeFormat === '3_judge' ? '3 Judges' : '5 Judges'}</span>
+                        ${isAdmin ? `<button data-group-key="${groupKey}" class="admin-reset-format-btn text-blue-500 hover:text-blue-700 underline capitalize ml-2">Edit Format</button>` : ''}
+                    </div>`;
+
                     if (isLocked) {
                         let scoreFinalsHtml = '';
                         if (!(competitionSettings.type === 'invitational' && competitionSettings.runComp2)) {
@@ -1428,7 +1460,7 @@
                         }
                         controlHtml = `
                             <div class="mt-4 flex flex-col gap-2">
-                                <div class="text-[10px] text-green-600 font-bold uppercase tracking-wide mb-1 flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-green-500"></span> ${state.judgeFormat === '3_judge' ? '3 Judges' : '5 Judges'}</div>
+                                ${formatBadge}
                                 <button data-group-key="${groupKey}" class="view-comp1-btn w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 px-4 rounded-xl text-sm transition-all shadow-sm">View Comp 1</button>
                                 ${scoreFinalsHtml}
                                 ${isAdmin ? `<button data-group-key="${groupKey}" class="unlock-btn mt-1 w-full text-white bg-slate-800 hover:bg-slate-900 font-bold py-2 px-4 rounded-xl text-xs transition-colors">Admin Unlock</button>` : ''}
@@ -1437,7 +1469,7 @@
                     } else {
                         controlHtml = `
                             <div class="mt-4 flex flex-col gap-2">
-                                <div class="text-[10px] text-green-600 font-bold uppercase tracking-wide mb-1 flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-green-500"></span> ${state.judgeFormat === '3_judge' ? '3 Judges' : '5 Judges'}</div>
+                                ${formatBadge}
                                 <button data-group-key="${groupKey}" class="group-btn w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-4 rounded-xl shadow-md shadow-blue-100 transition-all transform active:scale-95 text-sm">Score Comp 1</button>
                                 ${lockButtonHtml}
                             </div>
@@ -1971,7 +2003,7 @@
                                 comp2_locked: false,
                                 comp3_locked: false,
                                 judgeFormat: 'standard',
-                                formatSubmitted: true
+                                formatSubmitted: false
                             };
                         });
                     }
@@ -2130,6 +2162,17 @@
                     competitionState[editRanksGroupKey].manualRanks = newManualRanks;
                     await saveStateToFirestore({ competitionState });
                     document.getElementById('edit-ranks-modal').classList.remove('active');
+                    refreshAllCalculationsAndDisplays();
+                }
+            }
+
+            // Admin Edit Format Button Logic
+            const resetFormatBtn = target.closest('.admin-reset-format-btn');
+            if (resetFormatBtn) {
+                const groupKey = resetFormatBtn.dataset.groupKey;
+                if (confirm(`Admin Action: This will let you edit the format for ${groupKey}. Proceed?`)) {
+                    competitionState[groupKey].formatSubmitted = false;
+                    saveStateToFirestore({ competitionState });
                     refreshAllCalculationsAndDisplays();
                 }
             }
@@ -2378,7 +2421,7 @@
                                     if (!competitionState[bpKey]) {
                                         competitionState[bpKey] = {
                                             phase: 'finals_scoring', qualifiers: { comp2_all_round: [] },
-                                            comp2_declared: true, comp3_declared: true, comp2_locked: false, comp3_locked: false, judgeFormat: 'standard', formatSubmitted: true
+                                            comp2_declared: true, comp3_declared: true, comp2_locked: false, comp3_locked: false, judgeFormat: 'standard', formatSubmitted: false
                                         };
                                     }
 
@@ -2419,7 +2462,49 @@
                     if(competitionState[groupKey]) {
                         competitionState[groupKey].judgeFormat = selected;
                         competitionState[groupKey].formatSubmitted = true;
-                        saveStateToFirestore({ competitionState });
+                        
+                        // Bulk recalculate existing scores if format is changed mid-competition
+                        let athletesInGroup = [];
+                        if (competitionSettings.type === 'invitational' && groupKey.startsWith('Best Player')) {
+                            const qualIds = competitionState[groupKey].qualifiers?.comp2_all_round || [];
+                            athletesInGroup = allAthletes.filter(a => qualIds.includes(a.id));
+                        } else if (competitionSettings.type === 'invitational') {
+                            athletesInGroup = allAthletes.filter(a => {
+                                const app = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
+                                return `${a.agegroup} / ${a.gender} / ${app}` === groupKey;
+                            });
+                        } else {
+                            athletesInGroup = allAthletes.filter(a => `${a.agegroup} / ${a.gender}` === groupKey);
+                        }
+
+                        athletesInGroup.forEach(a => {
+                            if (a.scores) {
+                                ['comp1', 'comp2', 'comp3'].forEach(scoreType => {
+                                    if (a.scores[scoreType]) {
+                                        ['P', 'R', 'H'].forEach(evt => {
+                                            if (a.scores[scoreType][evt]) {
+                                                const oldScore = a.scores[scoreType][evt];
+                                                if (typeof oldScore.averageScore !== 'undefined') {
+                                                    const newScores = calculateScores({
+                                                        j1: typeof oldScore.jScores?.[0] === 'number' ? oldScore.jScores[0] : NaN,
+                                                        j2: typeof oldScore.jScores?.[1] === 'number' ? oldScore.jScores[1] : NaN,
+                                                        j3: typeof oldScore.jScores?.[2] === 'number' ? oldScore.jScores[2] : NaN,
+                                                        j4: typeof oldScore.jScores?.[3] === 'number' ? oldScore.jScores[3] : NaN,
+                                                        superior: typeof oldScore.superior === 'number' ? oldScore.superior : NaN,
+                                                        time: typeof oldScore.time === 'number' ? oldScore.time : 0,
+                                                        deductions: typeof oldScore.deductions === 'number' ? oldScore.deductions : 0
+                                                    }, selected);
+                                                    newScores.timestamp = oldScore.timestamp || Date.now();
+                                                    a.scores[scoreType][evt] = newScores;
+                                                }
+                                            }
+                                        });
+                                    }
+                                });
+                            }
+                        });
+
+                        saveStateToFirestore({ competitionState, allAthletes });
                     }
                 });
             }
