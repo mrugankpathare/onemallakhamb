@@ -165,7 +165,7 @@
                     <h2 class="text-3xl md:text-4xl font-bold mb-4 tracking-tight">Online Judging Scorer & Points Display Tool</h2>
                     <div class="w-24 h-1 bg-blue-500 mx-auto mb-6 rounded-full"></div>
                     <div id="banner-rotating-text" class="text-slate-200 text-lg md:text-xl font-light italic min-h-[2rem] flex items-center justify-center fade-text">
-                        "Our Game Is Evolving, So Are We!"
+                        powered by Mallakhamb Ek Dhyas
                     </div>
                 </div>
             </div>
@@ -626,7 +626,7 @@
         const compsPerPage = 6;
         let securityCallback = null;
         let addingAthleteGroupKey = null;
-        let bannerTexts = ["Online Judging Scorer & Points Display Tool"];
+        let bannerTexts = ["powered by Mallakhamb Ek Dhyas"]; // Updated default banner text
         let bannerInterval = null;
         let activeTeamFilter = 'All Teams'; // Sticky filter state
         let showArchivedAdmin = false;
@@ -750,13 +750,18 @@
         };
 
         const saveStateToFirestore = async (dataToSave) => {
-            if (!currentCompetitionId) return;
+            if (!currentCompetitionId || !currentUser) return; // Prevent guests from triggering saves
+            
+            // Check specific permissions to completely eliminate unauthorized request alerts for guests
+            const isOwner = document.body.classList.contains('is-owner');
+            const isAdmin = document.body.classList.contains('is-admin');
+            if (!isOwner && !isAdmin) return; 
+
             const competitionDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, currentCompetitionId);
             try {
                 await setDoc(competitionDocRef, dataToSave, { merge: true });
             } catch (error) {
                 console.error("Error saving state to Firestore:", error);
-                alert("Could not save data. Please check your connection.");
             }
         };
 
@@ -791,7 +796,7 @@
             if (bannerInterval) clearInterval(bannerInterval);
             let index = 0;
             if (!bannerTexts || bannerTexts.length === 0) {
-                bannerRotatingText.textContent = "Online Judging Scorer & Points Display Tool";
+                bannerRotatingText.textContent = "powered by Mallakhamb Ek Dhyas";
                 return;
             }
             if (!pages.lobby.classList.contains('active')) return;
