@@ -2482,9 +2482,24 @@
                             athletesInGroup = allAthletes.filter(a => `${a.agegroup} / ${a.gender}` === groupKey);
                         }
 
+                        // --- NEW FIX: Restrict which score types get recalculated ---
+                        let scoreTypesToRecalc = [];
+                        if (competitionSettings.type === 'invitational') {
+                            if (groupKey.startsWith('Best Player')) {
+                                scoreTypesToRecalc = ['comp2'];
+                            } else {
+                                scoreTypesToRecalc = ['comp1'];
+                            }
+                        } else {
+                            // Federation Format: Only recalculate unlocked phases to prevent data destruction
+                            if (competitionState[groupKey].phase === 'comp1_scoring') scoreTypesToRecalc.push('comp1');
+                            if (!competitionState[groupKey].comp2_locked) scoreTypesToRecalc.push('comp2');
+                            if (!competitionState[groupKey].comp3_locked) scoreTypesToRecalc.push('comp3');
+                        }
+
                         athletesInGroup.forEach(a => {
                             if (a.scores) {
-                                ['comp1', 'comp2', 'comp3'].forEach(scoreType => {
+                                scoreTypesToRecalc.forEach(scoreType => {
                                     if (a.scores[scoreType]) {
                                         ['P', 'R', 'H'].forEach(evt => {
                                             if (a.scores[scoreType][evt]) {
@@ -2510,6 +2525,7 @@
                         });
 
                         saveStateToFirestore({ competitionState, allAthletes });
+                        refreshAllCalculationsAndDisplays();
                     }
                 });
             }
