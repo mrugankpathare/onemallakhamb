@@ -1108,9 +1108,10 @@
         }
         
         function buildLobby() {
-            startBannerRotation();
-            
-            let filteredComps = competitions.filter(comp => comp.name.toLowerCase().includes(searchCompInput.value.toLowerCase()));
+    startBannerRotation();
+    
+    // Added safety fallback (comp.name || '') to prevent crashes on nameless documents
+    let filteredComps = competitions.filter(comp => (comp.name || '').toLowerCase().includes((searchCompInput.value || '').toLowerCase()));
             const upcomingCompsSection = document.getElementById('upcoming-comps-section');
             const upcomingCompetitionList = document.getElementById('upcoming-competition-list');
 
@@ -1729,22 +1730,40 @@
 
             if (unsubscribeLobby) unsubscribeLobby();
             unsubscribeLobby = onSnapshot(q, (snapshot) => {
-                competitions = snapshot.docs
-                    .map(doc => ({ id: doc.id, ...doc.data() }))
-                    .filter(c => c.id !== 'global_settings');
-                    
-                // Special local filter: if you're not admin/owner, ALSO merge in published competitions
-                // so scorers can see the published competition to score it.
-                if (currentUser && currentUser.email !== ADMIN_EMAIL) {
-                    const pubQ = query(compsRef, where("published", "==", true));
-                    getDocs(pubQ).then(pubSnap => {
-                         const pubComps = pubSnap.docs.map(doc => ({ id: doc.id, ...doc.data() })).filter(c => c.id !== 'global_settings');
-                         pubComps.forEach(pc => {
-                             if (!competitions.find(c => c.id === pc.id)) competitions.push(pc);
-                         });
-                         buildLobby();
-                    });
-                } else {
+                try {
+                    competitions = snapshot.docs
+                        .map(doc => ({ id: doc.id, ...doc.data() }))
+                        .filter(c => c.id !== 'global_settings');
+                        
+                    // Special local filter: if you're not admin/owner, ALSO merge in published competitions
+                    // so scorers can see the published competition to score it.
+                    if (currentUser && currentUser.email !== ADMIN_EMAIL) {
+                        const pubQ = query(compsRef, where("published", "==", true));
+                        getDocs(pubQ).then(pubSnap => {
+                             try {
+                                 const pubComps = pubSnap.docs.map(doc => ({ id: doc.id, ...doc.data() })).filter(c => c.id !== 'global_settings');
+                                 pubComps.forEach(pc => {
+                                     if (!competitions.find(c => c.id === pc.id)) competitions.push(pc);
+                                 });
+                                 buildLobby();
+                                 loadingOverlay.style.display = 'none';
+                             } catch (err) {
+                                 console.error("Error building lobby UI (Scorer view):", err);
+                                 loadingOverlay.innerHTML = `<div class='text-center p-6'><p class='text-red-600 font-bold mb-2'>App Error</p><p class='text-sm text-slate-700 font-mono bg-slate-100 p-2 rounded'>${err.message}</p></div>`;
+                             }
+                        }).catch(err => {
+                            console.error("Error fetching published comps:", err);
+                            loadingOverlay.innerHTML = `<div class='text-center p-6'><p class='text-red-600 font-bold mb-2'>Database Error</p><p class='text-sm text-slate-700 font-mono bg-slate-100 p-2 rounded'>${err.message}</p></div>`;
+                        });
+                    } else {
+                        buildLobby();
+                        loadingOverlay.style.display = 'none';
+                    }
+                } catch (err) {
+                    console.error("Error in onSnapshot:", err);
+                    loadingOverlay.innerHTML = `<div class='text-center p-6'><p class='text-red-600 font-bold mb-2'>App Error</p><p class='text-sm text-slate-700 font-mono bg-slate-100 p-2 rounded'>${err.message}</p></div>`;
+                }
+            }, (error) => {
                     buildLobby();
                 }
 
