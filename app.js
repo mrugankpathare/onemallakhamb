@@ -15,7 +15,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, onSnapshot, setDoc, deleteDoc, addDoc, collection, query, serverTimestamp, where, getDocs, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-// --- State Variables ---
+// --- State ---
 const ADMIN_EMAIL = "mrugankpatharepersonal@gmail.com";
 let allAthletes = [], competitionSettings = {}, competitionState = {};
 let currentGroupKey = null, currentCompetitionId = null;
@@ -139,7 +139,6 @@ const bannerSettingsModal = document.getElementById('banner-settings-modal');
 const newBannerTextInput = document.getElementById('new-banner-text');
 const bannerTextList = document.getElementById('banner-text-list');
 
-// Registration UI elements
 const regSetupModal = document.getElementById('registration-setup-modal');
 const regEnableToggle = document.getElementById('reg-enable-toggle');
 const regConfigSection = document.getElementById('reg-config-section');
@@ -734,7 +733,6 @@ function buildLobby() {
 
 // --- NEW REGISTRATION LOGIC ---
 
-// Helper function to calculate strict age
 function validatePlayerAge(birthdateStr, academicYear, groupRule) {
     if (!birthdateStr) return { valid: true }; 
     const birthDate = new Date(birthdateStr);
@@ -762,7 +760,6 @@ function validatePlayerAge(birthdateStr, academicYear, groupRule) {
     return { valid: false, error: "Invalid rule." };
 }
 
-// Render the Setup Modal for Organizers
 function renderManageRegistrationModal() {
     try {
         const config = competitionSettings.registrationConfig || {
@@ -792,7 +789,6 @@ function renderManageRegistrationModal() {
     }
 }
 
-// Add a Dynamic Category Row to Organizer Setup
 function addRegGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', custom: '', p: true, r: true, h: true }) {
     const id = Date.now() + Math.random().toString().slice(2, 6);
     const row = document.createElement('div');
@@ -850,19 +846,16 @@ function addRegGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', custom:
     regGroupsContainer.appendChild(row);
 }
 
-// Toggle visibility of the config section
 regEnableToggle.addEventListener('change', () => {
     const isEnabled = regEnableToggle.checked;
     regConfigSection.classList.toggle('hidden', !isEnabled);
     regSaveBtn.classList.toggle('hidden', !isEnabled);
 });
 
-// Add Group Row Click Handler
 document.getElementById('add-reg-group-btn').addEventListener('click', () => {
     addRegGroupRow();
 });
 
-// Organizer Save Configuration Logic
 regSaveBtn.addEventListener('click', async () => {
     try {
         const rows = document.querySelectorAll('.reg-group-row');
@@ -1016,7 +1009,6 @@ function buildPublicFormGroups(config, teamSize) {
         wrapper.innerHTML += groupHtml;
     });
 
-    // Attach live age validation checking
     document.querySelectorAll('.reg-ath-dob').forEach(input => {
         input.addEventListener('change', (e) => {
             const row = e.target.closest('.flex');
@@ -1142,14 +1134,12 @@ async function submitRegistration(compId, config) {
         btn.textContent = "Submit Registration";
     }
 }
-// --- End Registration Logic ---
 
 // --- Initialization Routing ---
 const urlParams = new URLSearchParams(window.location.search);
 const registerCompId = urlParams.get('register');
 
 if (registerCompId) {
-    // Intercept normal load, hide header, show only Registration Form
     document.getElementById('main-header').style.display = 'none';
     const app = initializeApp(__firebase_config);
     db = getFirestore(app);
