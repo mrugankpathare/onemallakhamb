@@ -1108,10 +1108,10 @@
         }
         
         function buildLobby() {
-    startBannerRotation();
-    
-    // Added safety fallback (comp.name || '') to prevent crashes on nameless documents
-    let filteredComps = competitions.filter(comp => (comp.name || '').toLowerCase().includes((searchCompInput.value || '').toLowerCase()));
+            startBannerRotation();
+            
+            // Added safety fallback (comp.name || '') to prevent crashes on nameless documents
+            let filteredComps = competitions.filter(comp => (comp.name || '').toLowerCase().includes((searchCompInput.value || '').toLowerCase()));
             const upcomingCompsSection = document.getElementById('upcoming-comps-section');
             const upcomingCompetitionList = document.getElementById('upcoming-competition-list');
 
@@ -1722,8 +1722,6 @@
                 } else {
                     q = query(compsRef, where("ownerId", "==", currentUser.uid));
                 }
-                // NOTE: We also show ALL published competitions to logged in users 
-                // so Scorers can find the competition they are assigned to.
             } else {
                 q = query(compsRef, where("published", "==", true));
             }
@@ -1735,8 +1733,6 @@
                         .map(doc => ({ id: doc.id, ...doc.data() }))
                         .filter(c => c.id !== 'global_settings');
                         
-                    // Special local filter: if you're not admin/owner, ALSO merge in published competitions
-                    // so scorers can see the published competition to score it.
                     if (currentUser && currentUser.email !== ADMIN_EMAIL) {
                         const pubQ = query(compsRef, where("published", "==", true));
                         getDocs(pubQ).then(pubSnap => {
@@ -1763,11 +1759,6 @@
                     console.error("Error in onSnapshot:", err);
                     loadingOverlay.innerHTML = `<div class='text-center p-6'><p class='text-red-600 font-bold mb-2'>App Error</p><p class='text-sm text-slate-700 font-mono bg-slate-100 p-2 rounded'>${err.message}</p></div>`;
                 }
-            }, (error) => {
-                    buildLobby();
-                }
-
-                loadingOverlay.style.display = 'none';
             }, (error) => {
                 console.error("Firestore permission error:", error);
                 loadingOverlay.innerHTML = "<p class='text-red-500 font-bold'>Error loading data. Check permissions.</p>";
