@@ -141,8 +141,8 @@
 
         <div id="login-page" class="page">
              <main class="max-w-sm mx-auto bg-white p-8 rounded-2xl shadow-xl border border-slate-100 mt-12">
-                <h2 class="text-2xl font-bold text-center text-slate-800 mb-2">Organizer Login</h2>
-                <p class="text-center text-slate-500 text-sm mb-8">Access your competition dashboard</p>
+                <h2 class="text-2xl font-bold text-center text-slate-800 mb-2">Login / Sign In</h2>
+                <p class="text-center text-slate-500 text-sm mb-8">Access your dashboard or score as a judge</p>
                 
                 <div id="login-error" class="text-red-500 text-center mb-4 text-xs font-medium bg-red-50 p-2 rounded hidden"></div>
                 
@@ -158,7 +158,6 @@
         </div>
 
         <div id="lobby-page" class="page active">
-            
             <div class="hero-pattern rounded-3xl shadow-2xl mb-8 overflow-hidden relative text-white">
                 <div class="absolute inset-0 bg-gradient-to-r from-slate-900/90 to-blue-900/80"></div>
                 <div class="relative z-10 px-8 py-12 md:py-16 text-center">
@@ -390,7 +389,6 @@
 
         <div id="group-scoring-page" class="page"></div>
         <div id="finals-scoring-page" class="page"></div>
-
     </div>
 
     <div id="manage-scorers-modal" class="modal-overlay">
@@ -1940,7 +1938,7 @@
             }
             if (target.closest('#create-comp-btn')) switchPage('setup');
             
-            if (target.id === 'admin-archive-btn') {
+            if (target.closest('#admin-archive-btn')) {
                 showArchivedAdmin = !showArchivedAdmin;
                 buildLobby();
             }
@@ -1960,35 +1958,37 @@
             }
             
             // Banner Admin Settings
-            if (target.id === 'admin-banner-btn') {
+            if (target.closest('#admin-banner-btn')) {
                 renderBannerSettingsList();
                 bannerSettingsModal.classList.add('active');
             }
-            if (target.id === 'add-banner-text-btn') {
+            if (target.closest('#add-banner-text-btn')) {
                 const text = newBannerTextInput.value.trim();
                 if (text) { bannerTexts.push(text); newBannerTextInput.value = ''; renderBannerSettingsList(); saveBannerSettings(); }
             }
-            if (target.id === 'close-banner-modal') bannerSettingsModal.classList.remove('active');
+            if (target.closest('#close-banner-modal')) bannerSettingsModal.classList.remove('active');
 
             // Manage Scorers Modal
-            if (target.id === 'manage-scorers-dash-btn') {
+            if (target.closest('#manage-scorers-dash-btn')) {
                 promptSecurityCode(() => {
                     renderManageScorersModal();
                     document.getElementById('manage-scorers-modal').classList.add('active');
                 });
+                return;
             }
 
-            if (target.id === 'close-scorers-btn') {
+            if (target.closest('#close-scorers-btn')) {
                 document.getElementById('manage-scorers-modal').classList.remove('active');
             }
 
-            if (target.id === 'add-scorer-btn') {
+            if (target.closest('#add-scorer-btn')) {
                 const email = document.getElementById('new-scorer-email').value.trim().toLowerCase();
                 if (!email) { alert("Please enter a valid email."); return; }
                 
                 const selectedGroups = Array.from(document.querySelectorAll('.scorer-group-cb:checked')).map(cb => cb.value);
                 if (selectedGroups.length === 0) { alert("Please select at least one group."); return; }
 
+                if (!competitionSettings) competitionSettings = {};
                 if (!competitionSettings.scorers) competitionSettings.scorers = {};
                 competitionSettings.scorers[email] = selectedGroups;
                 
@@ -2011,8 +2011,9 @@
             }
             
             // Setup & Comp Creation
-            if (target.id === 'start-comp-btn' && !target.disabled) {
-                target.disabled = true;
+            if (target.closest('#start-comp-btn') && !target.closest('#start-comp-btn').disabled) {
+                const btn = target.closest('#start-comp-btn');
+                btn.disabled = true;
                 setupError.textContent = '';
                 setupError.classList.add('hidden');
 
@@ -2029,7 +2030,7 @@
                     if (!querySnapshot.empty) {
                         setupError.textContent = "A competition with this name already exists.";
                         setupError.classList.remove('hidden');
-                        target.disabled = false;
+                        btn.disabled = false;
                         return;
                     }
 
@@ -2113,11 +2114,11 @@
                     console.error("Error creating competition:", error);
                     setupError.textContent = `Error: ${error.message}`;
                     setupError.classList.remove('hidden');
-                    target.disabled = false;
+                    btn.disabled = false;
                 }
             }
 
-            if (target.id === 'edit-comp-btn') {
+            if (target.closest('#edit-comp-btn')) {
                 promptSecurityCode(() => {
                     const comp = competitions.find(c => c.id === currentCompetitionId);
                     if (!comp) return;
@@ -2142,11 +2143,11 @@
                 });
             }
 
-            if (target.id === 'cancel-comp-edit-btn') {
+            if (target.closest('#cancel-comp-edit-btn')) {
                 document.getElementById('edit-comp-modal').classList.remove('active');
             }
 
-            if (target.id === 'save-comp-edit-btn') {
+            if (target.closest('#save-comp-edit-btn')) {
                 const name = document.getElementById('edit-comp-name').value.trim();
                 const startDate = document.getElementById('edit-comp-start-date').value;
                 const endDate = document.getElementById('edit-comp-end-date').value;
@@ -2208,11 +2209,11 @@
                 document.getElementById('edit-ranks-modal').classList.add('active');
             }
 
-            if (target.id === 'cancel-ranks-btn') {
+            if (target.closest('#cancel-ranks-btn')) {
                 document.getElementById('edit-ranks-modal').classList.remove('active');
             }
 
-            if (target.id === 'save-ranks-btn') {
+            if (target.closest('#save-ranks-btn')) {
                 const inputs = document.querySelectorAll('.manual-rank-input');
                 let valid = true;
                 const ranksArray = [];
@@ -2290,11 +2291,11 @@
                 document.getElementById('edit-finalists-modal').classList.add('active');
             }
 
-            if (target.id === 'cancel-finalists-btn') {
+            if (target.closest('#cancel-finalists-btn')) {
                 document.getElementById('edit-finalists-modal').classList.remove('active');
             }
 
-            if (target.id === 'save-finalists-btn') {
+            if (target.closest('#save-finalists-btn')) {
                 const checkboxes = document.querySelectorAll('.finalist-checkbox');
                 const newQualifiers = [];
                 checkboxes.forEach(cb => {
@@ -2691,10 +2692,10 @@
                 modal.classList.add('active');
             }
 
-            if (target.id === 'export-summary-btn') promptSecurityCode(() => handleExport(false));
-            if (target.id === 'export-detailed-btn') promptSecurityCode(() => handleExport(true));
+            if (target.closest('#export-summary-btn')) promptSecurityCode(() => handleExport(false));
+            if (target.closest('#export-detailed-btn')) promptSecurityCode(() => handleExport(true));
             
-            if (target.id === 'delete-comp-btn') {
+            if (target.closest('#delete-comp-btn')) {
                  promptSecurityCode(() => {
                      showConfirm('Archive This Competition?', 'This will hide it from view. Contact Admin to restore within 24hrs.', async () => {
                         await setDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, currentCompetitionId), { isArchived: true, archivedAt: serverTimestamp() }, { merge: true });
@@ -2744,7 +2745,7 @@
                     }
                 });
             }
-            if (target.id === 'publish-toggle-btn') {
+            if (target.closest('#publish-toggle-btn')) {
                 promptSecurityCode(() => {
                     const currentComp = competitions.find(c => c.id === currentCompetitionId);
                     const isCurrentlyPublished = currentComp.published;
@@ -2756,13 +2757,13 @@
                 });
             }
 
-             if (target.id === 'prev-page-btn') {
+             if (target.closest('#prev-page-btn')) {
                 if (lobbyCurrentPage > 1) {
                     lobbyCurrentPage--;
                     buildLobby();
                 }
             }
-            if (target.id === 'next-page-btn') {
+            if (target.closest('#next-page-btn')) {
                 const filteredComps = competitions.filter(comp => String(comp.name || '').toLowerCase().includes(String(searchCompInput.value || '').toLowerCase()));
                 const totalPages = Math.ceil(filteredComps.length / compsPerPage);
                 if (lobbyCurrentPage < totalPages) {
