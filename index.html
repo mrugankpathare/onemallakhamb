@@ -89,7 +89,6 @@
                         <button id="create-comp-btn" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2.5 px-6 rounded-xl shadow-md hidden whitespace-nowrap transition-colors">Create New</button>
                     </div>
                 </div>
-                
                 <div id="competition-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
                     <p class="text-center text-slate-400 py-12 col-span-full italic">No competitions found.</p>
                 </div>
@@ -112,11 +111,6 @@
                 </button>
                 <h2 class="text-3xl font-bold text-slate-900 mb-8 text-center tracking-tight">Create New Competition</h2>
                 
-                <div class="bg-blue-50 border border-blue-100 text-blue-700 text-xs p-4 rounded-xl mb-6 flex gap-2 items-start owner-controls">
-                    <span class="text-lg">ℹ️</span> 
-                    <span><strong>Important Note for Organizers:</strong> Ties are ranked automatically. If you want to award the same medals for tied players, or need to retrieve locked elements, contact <strong>mrugankpatharepersonal@gmail.com</strong> within 24 hours.</span>
-                </div>
-
                 <div id="setup-error" class="text-red-500 text-center mb-6 text-sm font-bold bg-red-50 p-3 rounded-lg hidden"></div>
                 
                 <div class="space-y-8">
@@ -136,12 +130,11 @@
                         <div>
                              <label class="block text-sm font-semibold text-slate-700 mb-1">Organizer Passcode (6-digits)</label>
                              <input type="password" id="organizer-passcode" maxlength="6" class="block w-full border border-slate-300 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 outline-none" placeholder="******">
-                             <p class="text-[10px] text-slate-400 mt-1 uppercase tracking-wide">Required for admin actions</p>
                         </div>
                      </div>
 
                      <div>
-                        <label class="block text-sm font-semibold text-slate-700 mb-2">Competition Image</label>
+                        <label class="block text-sm font-semibold text-slate-700 mb-2">Competition Banner Image</label>
                         <div class="flex items-center gap-4">
                             <label class="cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium py-2 px-4 rounded-lg transition-colors">
                                 <span>Choose File</span>
@@ -155,9 +148,9 @@
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-8 border-t border-slate-100 pt-8">
                         <div class="border-r-0 md:border-r border-slate-100 md:pr-8">
                             <h3 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
-                                <span class="bg-blue-100 text-blue-600 text-xs font-bold px-2 py-1 rounded">1</span> Upload Roster
+                                <span class="bg-blue-100 text-blue-600 text-xs font-bold px-2 py-1 rounded">1</span> Upload CSV Roster
                             </h3>
-                            <p id="csv-instruction" class="text-slate-600 mb-4 text-sm leading-relaxed">Select a CSV file with columns: <code class="bg-slate-100 px-1 py-0.5 rounded text-slate-800 font-mono text-xs">name, age group, team, gender</code>.</p>
+                            <p class="text-slate-600 mb-4 text-sm leading-relaxed">Select a CSV file to manually import athletes now. <em>(You can also use the Registration Link later).</em></p>
                             <input type="file" id="csv-file-input" accept=".csv" class="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 transition-colors"/>
                             <div id="upload-error" class="text-red-500 mt-2 text-xs font-medium"></div>
                         </div>
@@ -228,11 +221,11 @@
         <div id="dashboard-page" class="page">
              <div class="bg-blue-50 border border-blue-100 text-blue-700 text-xs p-4 rounded-xl mb-6 flex gap-2 items-start owner-controls">
                  <span class="text-lg">ℹ️</span> 
-                 <span><strong>Important Note for Organizers:</strong> Ties are ranked automatically based on superior scores. If you want to manually change ranks (e.g., give two tied players the same medal) or override the Finalists for Best Player Championship, you must contact <strong>mrugankpatharepersonal@gmail.com</strong>. Locked sections cannot be undone here.</span>
+                 <span><strong>Important Note:</strong> Ties are ranked automatically. To manually change ranks or edit Finalists, contact <strong>mrugankpatharepersonal@gmail.com</strong>.</span>
              </div>
 
              <section class="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100 mb-6">
-                <div class="flex flex-col md:flex-row justify-between items-start md:items-end gap-6">
+                <div class="flex flex-col xl:flex-row justify-between items-start gap-6">
                     <div class="flex gap-6 items-center">
                          <img id="dashboard-image" class="w-24 h-24 object-cover rounded-2xl shadow-md border border-slate-100 hidden" />
                          <div>
@@ -243,6 +236,8 @@
                     </div>
                     
                     <div class="flex flex-wrap gap-2 items-center owner-controls">
+                        <button id="setup-registration-btn" class="bg-pink-50 border border-pink-200 hover:bg-pink-100 text-pink-700 text-xs font-bold py-2 px-4 rounded-lg shadow-sm flex items-center gap-1.5"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path></svg> Registration Link</button>
+                        
                         <button id="manage-scorers-dash-btn" class="bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-700 text-xs font-bold py-2 px-4 rounded-lg shadow-sm">Manage Scorers</button>
                         <button id="edit-comp-btn" class="bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-700 text-xs font-bold py-2 px-4 rounded-lg shadow-sm">Edit Details</button>
                         <button id="publish-toggle-btn" class="text-xs font-bold py-2 px-4 rounded-lg shadow-sm border transition-all"></button>
@@ -286,7 +281,86 @@
         <div id="group-scoring-page" class="page"></div>
         <div id="finals-scoring-page" class="page"></div>
 
-    </div> <div id="banner-settings-modal" class="modal-overlay">
+    </div>
+
+    <div id="registration-setup-modal" class="modal-overlay">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-3xl m-4 p-6 flex flex-col max-h-[90vh]">
+            <h3 class="text-xl font-bold text-slate-900 mb-2">Public Registration Setup</h3>
+            <p class="text-sm text-slate-500 mb-4">Configure the rules for your automated registration form.</p>
+            
+            <div class="overflow-y-auto flex-grow pr-2 space-y-6">
+                <div class="flex items-center justify-between bg-slate-50 p-4 rounded-xl border border-slate-200">
+                    <div>
+                        <h4 class="font-bold text-slate-800">Enable Registration Form</h4>
+                        <p class="text-xs text-slate-500">Allow clubs to submit entries via a public link.</p>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="reg-enable-toggle" class="sr-only peer">
+                        <div class="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                    </label>
+                </div>
+
+                <div id="reg-config-section" class="space-y-6 hidden">
+                    <div class="bg-blue-50 border border-blue-200 p-4 rounded-xl">
+                        <p class="text-xs font-bold text-blue-800 mb-1 uppercase tracking-wide">Share This Link with Clubs:</p>
+                        <div class="flex gap-2">
+                            <input type="text" id="reg-public-link" class="w-full bg-white border border-blue-200 rounded p-2 text-sm text-blue-900 font-mono" readonly>
+                            <button id="copy-reg-link-btn" class="bg-blue-600 hover:bg-blue-700 text-white px-4 rounded font-bold text-sm transition-colors">Copy</button>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 border border-slate-200 p-4 rounded-xl">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Academic Year</label>
+                            <input type="number" id="reg-academic-year" class="w-full border border-slate-300 rounded-lg p-2 text-sm font-mono" placeholder="e.g. 2026">
+                            <p class="text-[10px] text-slate-500 mt-1">Ages calculated strictly on Dec 31st of this year.</p>
+                        </div>
+                        <div class="flex flex-col justify-center">
+                            <label class="flex items-center space-x-3 cursor-pointer mt-4">
+                                <input type="checkbox" id="reg-allow-multi-team" class="w-5 h-5 text-blue-600 border-slate-300 rounded focus:ring-blue-500">
+                                <span class="text-sm font-semibold text-slate-700">Allow A/B/C Teams</span>
+                            </label>
+                            <p class="text-[10px] text-slate-500 ml-8 mt-1">Lets clubs register multiple squads per age group.</p>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between items-end mb-3">
+                            <div>
+                                <h4 class="font-bold text-slate-800">Age Groups & Events</h4>
+                                <p class="text-xs text-slate-500">Define the exact categories available in the form.</p>
+                            </div>
+                            <button id="add-reg-group-btn" class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold py-1.5 px-3 rounded-lg transition-colors">+ Add Group</button>
+                        </div>
+                        
+                        <div class="bg-slate-50 p-4 rounded-xl border border-slate-200">
+                            <div class="hidden md:grid grid-cols-12 gap-2 mb-2 text-[10px] font-bold text-slate-500 uppercase tracking-wide px-2">
+                                <div class="col-span-2">Prefix</div>
+                                <div class="col-span-2">Limit</div>
+                                <div class="col-span-3">Gender</div>
+                                <div class="col-span-4 text-center">Apparatus Allowed</div>
+                                <div class="col-span-1"></div>
+                            </div>
+                            
+                            <div id="reg-groups-container" class="space-y-3">
+                                </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="mt-4 flex justify-between items-center pt-4 border-t border-slate-100">
+                <span id="reg-save-status" class="text-xs font-bold text-emerald-600 hidden">✓ Settings Saved</span>
+                <div class="flex gap-3 ml-auto">
+                    <button id="close-reg-setup-btn" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 px-6 rounded-lg transition-colors">Close</button>
+                    <button id="save-reg-setup-btn" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-6 rounded-lg transition-colors hidden">Save Settings</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <div id="banner-settings-modal" class="modal-overlay">
         <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg m-4 p-6">
             <h3 class="text-xl font-bold text-slate-900 mb-2">Banner Settings</h3>
             <p class="text-sm text-slate-500 mb-6">Manage the rotating text displayed on the Guest Page.</p>
