@@ -141,8 +141,8 @@
 
         <div id="login-page" class="page">
              <main class="max-w-sm mx-auto bg-white p-8 rounded-2xl shadow-xl border border-slate-100 mt-12">
-                <h2 class="text-2xl font-bold text-center text-slate-800 mb-2">Login / Sign In</h2>
-                <p class="text-center text-slate-500 text-sm mb-8">Access your dashboard or score as a judge</p>
+                <h2 class="text-2xl font-bold text-center text-slate-800 mb-2">Organizer Login</h2>
+                <p class="text-center text-slate-500 text-sm mb-8">Access your competition dashboard</p>
                 
                 <div id="login-error" class="text-red-500 text-center mb-4 text-xs font-medium bg-red-50 p-2 rounded hidden"></div>
                 
@@ -158,6 +158,7 @@
         </div>
 
         <div id="lobby-page" class="page active">
+            
             <div class="hero-pattern rounded-3xl shadow-2xl mb-8 overflow-hidden relative text-white">
                 <div class="absolute inset-0 bg-gradient-to-r from-slate-900/90 to-blue-900/80"></div>
                 <div class="relative z-10 px-8 py-12 md:py-16 text-center">
@@ -215,6 +216,7 @@
                     Back to Lobby
                 </button>
                 <h2 class="text-3xl font-bold text-slate-900 mb-8 text-center tracking-tight">Create New Competition</h2>
+                
                 <div class="bg-blue-50 border border-blue-100 text-blue-700 text-xs p-4 rounded-xl mb-6 flex gap-2 items-start owner-controls">
                     <span class="text-lg">ℹ️</span> 
                     <span><strong>Important Note for Organizers:</strong> Ties are ranked automatically. If you want to award the same medals for tied players, or need to retrieve locked elements, contact <strong>mrugankpatharepersonal@gmail.com</strong> within 24 hours.</span>
@@ -455,8 +457,46 @@
     </div>
 
     <div id="edit-ranks-modal" class="modal-overlay">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl m-4 p-6 flex flex-col max-h-[90vh]">
+            <h3 class="text-xl font-bold text-slate-900 mb-2">Override Ranks (Admin)</h3>
+            <p class="text-sm text-slate-500 mb-4">Group: <span id="edit-ranks-group-name" class="font-bold text-indigo-600"></span></p>
+            
+            <div class="overflow-y-auto flex-grow border border-slate-200 rounded-xl bg-slate-50 shadow-inner p-2">
+                <table class="w-full text-sm text-left">
+                    <thead class="text-xs font-bold uppercase text-slate-500">
+                        <tr><th class="px-4 py-2">Athlete</th><th class="px-4 py-2 text-right">Points</th><th class="px-4 py-2 text-center w-24">Rank</th></tr>
+                    </thead>
+                    <tbody id="edit-ranks-tbody" class="divide-y divide-slate-200 bg-white">
+                        </tbody>
+                </table>
+            </div>
+            
+            <p id="edit-ranks-error" class="text-xs text-red-500 font-bold mt-3 hidden"></p>
+            
+            <div class="mt-4 flex justify-end gap-3">
+                <button id="cancel-ranks-btn" class="text-slate-500 hover:text-slate-700 font-medium px-4">Cancel</button>
+                <button id="save-ranks-btn" class="bg-slate-800 hover:bg-slate-900 text-white font-bold py-2 px-6 rounded-lg transition-colors">Save Ranks</button>
+            </div>
         </div>
-    <div id="edit-finalists-modal" class="modal-overlay"></div>
+    </div>
+
+    <div id="edit-finalists-modal" class="modal-overlay">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg m-4 p-6 flex flex-col max-h-[90vh]">
+            <h3 class="text-xl font-bold text-slate-900 mb-2">Override Finalists (Admin)</h3>
+            <p class="text-sm text-slate-500 mb-4">Group: <span id="edit-finalists-group-name" class="font-bold text-purple-600"></span></p>
+            
+            <div class="overflow-y-auto flex-grow border border-slate-200 rounded-xl bg-slate-50 shadow-inner p-4">
+                <div id="edit-finalists-list" class="space-y-2">
+                    </div>
+            </div>
+            
+            <div class="mt-4 flex justify-end gap-3">
+                <button id="cancel-finalists-btn" class="text-slate-500 hover:text-slate-700 font-medium px-4">Cancel</button>
+                <button id="save-finalists-btn" class="bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-6 rounded-lg transition-colors">Save Finalists</button>
+            </div>
+        </div>
+    </div>
+
     <div id="scoring-modal" class="modal-overlay">
         <div class="bg-white rounded-2xl shadow-2xl w-full max-w-3xl m-4 overflow-hidden">
             <div class="p-6 border-b border-slate-100 bg-slate-50 flex justify-between items-center">
@@ -480,8 +520,63 @@
         </div>
     </div>
     
-    <div id="edit-athlete-modal" class="modal-overlay"></div>
-    <div id="add-team-modal" class="modal-overlay"></div>
+    <div id="edit-athlete-modal" class="modal-overlay">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-md m-4 p-6">
+            <h3 class="text-xl font-bold text-slate-800 mb-4">Edit Athlete</h3>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Name</label>
+                    <input type="text" id="edit-athlete-name" class="w-full border border-slate-300 rounded-lg p-2.5">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Team</label>
+                    <select id="edit-athlete-team-select" class="w-full border border-slate-300 rounded-lg p-2.5 bg-white mb-2"></select>
+                    <input type="text" id="edit-athlete-team-custom" class="w-full border border-slate-300 rounded-lg p-2.5 hidden" placeholder="Enter new team name">
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700 mb-1">Age Group</label>
+                        <select id="edit-athlete-age-select" class="w-full border border-slate-300 rounded-lg p-2.5 bg-white mb-2"></select>
+                        <input type="text" id="edit-athlete-age-custom" class="w-full border border-slate-300 rounded-lg p-2.5 hidden" placeholder="e.g. U-14">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700 mb-1">Gender</label>
+                        <select id="edit-athlete-gender-select" class="w-full border border-slate-300 rounded-lg p-2.5 bg-white mb-2"></select>
+                        <input type="text" id="edit-athlete-gender-custom" class="w-full border border-slate-300 rounded-lg p-2.5 hidden" placeholder="e.g. Male">
+                    </div>
+                </div>
+            </div>
+            <div class="mt-6 flex justify-end gap-3">
+                <button id="edit-athlete-cancel-btn" class="text-slate-500 hover:text-slate-700 font-medium px-4">Cancel</button>
+                <button id="edit-athlete-save-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded-lg">Save Changes</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="add-team-modal" class="modal-overlay">
+         <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg m-4 p-6">
+            <h3 class="text-xl font-bold text-slate-800 mb-1">Bulk Add Team</h3>
+            <p class="text-sm text-slate-500 mb-4">Adding to: <span id="add-team-group-label" class="font-mono text-purple-600 font-bold"></span></p>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Team Name</label>
+                    <select id="add-team-select" class="w-full border border-slate-300 rounded-lg p-2.5 bg-white mb-2"></select>
+                    <input type="text" id="add-team-custom" class="w-full border border-slate-300 rounded-lg p-2.5 hidden" placeholder="Enter new team name">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Athlete Names</label>
+                    <textarea id="add-team-names" rows="6" class="w-full border border-slate-300 rounded-lg p-2.5 resize-none font-medium text-slate-700" placeholder="Enter names here...&#10;One name per line."></textarea>
+                    <p class="text-xs text-slate-500 mt-1">Maximum allowed per team: <span id="add-team-max-limit" class="font-bold text-slate-800"></span></p>
+                </div>
+                 <p id="add-team-error" class="text-xs text-red-500 hidden font-bold"></p>
+            </div>
+            <div class="mt-6 flex justify-end gap-3">
+                <button id="add-team-cancel-btn" class="text-slate-500 hover:text-slate-700 font-medium px-4">Cancel</button>
+                <button id="add-team-save-btn" class="bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-6 rounded-lg">Add All</button>
+            </div>
+        </div>
+    </div>
+
     <div id="security-code-modal" class="modal-overlay">
         <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm m-4 p-6 text-center">
             <div class="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4 text-blue-600">
@@ -497,7 +592,30 @@
             </div>
         </div>
     </div>
-    <div id="add-athlete-modal" class="modal-overlay"></div>
+
+    <div id="add-athlete-modal" class="modal-overlay">
+         <div class="bg-white rounded-2xl shadow-xl w-full max-w-md m-4 p-6">
+            <h3 class="text-xl font-bold text-slate-800 mb-1">Add Single Athlete</h3>
+            <p class="text-sm text-slate-500 mb-4">Adding to: <span id="add-athlete-group-label" class="font-mono text-blue-600 font-bold"></span></p>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Name</label>
+                    <input type="text" id="add-athlete-name" class="w-full border border-slate-300 rounded-lg p-2.5">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Team</label>
+                    <select id="add-athlete-team-select" class="w-full border border-slate-300 rounded-lg p-2.5 bg-white mb-2"></select>
+                    <input type="text" id="add-athlete-team-custom" class="w-full border border-slate-300 rounded-lg p-2.5 hidden" placeholder="Enter new team name">
+                </div>
+                 <p id="add-athlete-error" class="text-xs text-red-500 hidden font-bold"></p>
+            </div>
+            <div class="mt-6 flex justify-end gap-3">
+                <button id="add-athlete-cancel-btn" class="text-slate-500 hover:text-slate-700 font-medium px-4">Cancel</button>
+                <button id="add-athlete-save-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded-lg">Add Athlete</button>
+            </div>
+        </div>
+    </div>
+
     <div id="confirm-modal" class="modal-overlay">
         <div class="bg-white rounded-2xl shadow-xl w-full max-w-md m-4 p-6 text-center">
             <div class="w-14 h-14 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-4 text-amber-500">
@@ -545,7 +663,7 @@
         let editRanksGroupKey = null;
         let editFinalistsGroupKey = null;
 
-        // --- Page Elements Reference ---
+        // --- Page Elements ---
         const pages = { login: document.getElementById('login-page'), lobby: document.getElementById('lobby-page'), setup: document.getElementById('setup-page'), dashboard: document.getElementById('dashboard-page'), groupScoring: document.getElementById('group-scoring-page'), finalsScoring: document.getElementById('finals-scoring-page') };
         const loadingOverlay = document.getElementById('loading-overlay');
         const userEmailSpan = document.getElementById('user-email');
@@ -554,7 +672,7 @@
         const createCompBtn = document.getElementById('create-comp-btn');
         const adminArchiveBtn = document.getElementById('admin-archive-btn');
         const loginError = document.getElementById('login-error');
-        const getFeaturedBanner = document.getElementById('get-featuredBanner');
+        const getFeaturedBanner = document.getElementById('get-featured-banner');
         
         const featuredCompsSection = document.getElementById('featured-comps-section');
         const featuredCompetitionList = document.getElementById('featured-competition-list');
@@ -569,6 +687,8 @@
         const uploadError = document.getElementById('upload-error');
         const fedFormatRadio = document.getElementById('fed-format');
         const invitationalFormatRadio = document.getElementById('invitational-format');
+        const federationOptions = document.getElementById('federation-options');
+        const invitationalOptions = document.getElementById('invitational-options');
         const bestPlayerCheckbox = document.getElementById('best-player-checkbox');
         const bestPlayerCountWrapper = document.getElementById('best-player-count-wrapper');
         const bestPlayerQualifiersInput = document.getElementById('best-player-qualifiers');
@@ -598,17 +718,34 @@
         const securityCodeInput = document.getElementById('security-code-input');
         const securityCodeError = document.getElementById('security-code-error');
         
+        const addAthleteModal = document.getElementById('add-athlete-modal');
         const addAthleteName = document.getElementById('add-athlete-name');
         const addAthleteTeamSelect = document.getElementById('add-athlete-team-select');
         const addAthleteTeamCustom = document.getElementById('add-athlete-team-custom');
         const addAthleteError = document.getElementById('add-athlete-error');
         const addAthleteGroupLabel = document.getElementById('add-athlete-group-label');
 
+        const addTeamModal = document.getElementById('add-team-modal');
+        const addTeamSelect = document.getElementById('add-team-select');
+        const addTeamCustom = document.getElementById('add-team-custom');
+        const addTeamNamesArea = document.getElementById('add-team-names');
+        const addTeamError = document.getElementById('add-team-error');
+        const addTeamGroupLabel = document.getElementById('add-team-group-label');
+        const addTeamMaxLimit = document.getElementById('add-team-max-limit');
+
         const dashboardImage = document.getElementById('dashboard-image');
         const compImageInput = document.getElementById('comp-image-input');
         const imagePreview = document.getElementById('image-preview');
+        const editAthleteModal = document.getElementById('edit-athlete-modal');
         const editAthleteNameInput = document.getElementById('edit-athlete-name');
         
+        const editAthleteTeamSelect = document.getElementById('edit-athlete-team-select');
+        const editAthleteTeamCustom = document.getElementById('edit-athlete-team-custom');
+        const editAthleteAgeSelect = document.getElementById('edit-athlete-age-select');
+        const editAthleteAgeCustom = document.getElementById('edit-athlete-age-custom');
+        const editAthleteGenderSelect = document.getElementById('edit-athlete-gender-select');
+        const editAthleteGenderCustom = document.getElementById('edit-athlete-gender-custom');
+
         const publishCompCheckbox = document.getElementById('publish-comp-checkbox');
         const publishToggleBtn = document.getElementById('publish-toggle-btn');
         const lobbyPagination = document.getElementById('lobby-pagination');
@@ -642,7 +779,6 @@
             loadingOverlay.style.display = 'none';
         };
 
-        // NEW: Check if current user is an assigned scorer for a specific group
         const isAssignedScorer = (groupKey) => {
             if (!currentUser) return false;
             if (competitionSettings.scorers && competitionSettings.scorers[currentUser.email.toLowerCase()]) {
@@ -652,12 +788,10 @@
         };
 
         const saveStateToFirestore = async (dataToSave) => {
-            if (!currentCompetitionId || !currentUser) return; 
+            if (!currentCompetitionId || !currentUser) return;
             
             const isOwner = document.body.classList.contains('is-owner');
             const isAdmin = document.body.classList.contains('is-admin');
-            
-            // Allow if the user is an owner, admin, or an authorized scorer for this competition
             let isAnyScorer = false;
             if (competitionSettings && competitionSettings.scorers && competitionSettings.scorers[currentUser.email.toLowerCase()]) {
                 isAnyScorer = true;
@@ -856,7 +990,6 @@
             displayFancyResults();
         }
 
-        // ... [RecentScores, Results Display omitted for brevity - Keep exact code] ...
         function buildRecentScoresWidget() {
             let recent = [];
             allAthletes.forEach(a => {
@@ -1110,8 +1243,7 @@
         function buildLobby() {
             startBannerRotation();
             
-            // Added safety fallback (comp.name || '') to prevent crashes on nameless documents
-            let filteredComps = competitions.filter(comp => (comp.name || '').toLowerCase().includes((searchCompInput.value || '').toLowerCase()));
+            let filteredComps = competitions.filter(comp => String(comp.name || '').toLowerCase().includes(String(searchCompInput.value || '').toLowerCase()));
             const upcomingCompsSection = document.getElementById('upcoming-comps-section');
             const upcomingCompetitionList = document.getElementById('upcoming-competition-list');
 
@@ -1144,8 +1276,8 @@
                 });
 
                 liveComps.sort((a, b) => {
-                    const dateA = a.startDate || a.date || "";
-                    const dateB = b.startDate || b.date || "";
+                    const dateA = String(a.startDate || a.date || "");
+                    const dateB = String(b.startDate || b.date || "");
                     const dateDiff = dateB.localeCompare(dateA);
                     if (dateDiff !== 0) return dateDiff;
                     const aTime = a.createdAt?.toMillis?.() || 0;
@@ -1154,8 +1286,8 @@
                 });
                 
                 upcomingComps.sort((a, b) => {
-                    const dateA = a.startDate || a.date || "";
-                    const dateB = b.startDate || b.date || "";
+                    const dateA = String(a.startDate || a.date || "");
+                    const dateB = String(b.startDate || b.date || "");
                     return dateA.localeCompare(dateB);
                 });
 
@@ -1251,7 +1383,6 @@
                 const state = competitionState[groupKey];
                 if (!state) return; 
 
-                // Is it a Best Player group?
                 if (groupKey.startsWith('Best Player - ')) {
                     hasBestPlayerGroups = true;
                     const count = state.qualifiers?.comp2_all_round?.length || 0;
@@ -1308,7 +1439,6 @@
                     return; 
                 }
 
-                // Normal Group Rendering
                 const groupData = groupedAthletes[groupKey] || { count: 0, agegroup: '', gender: '', app: '' };
                 
                 if (groupData.count === 0 && !groupKey.startsWith('Best Player')) {
@@ -1616,42 +1746,6 @@
             return `<button data-id="${athlete.id}" data-type="${eventType}" data-score-type="${scoreType}" class="score-btn font-bold py-1.5 px-4 rounded-lg text-sm border transition-all ${buttonClass}" ${disabledAttr}>${score}</button>`;
         }
 
-        // --- MANAGE SCORERS UI LOGIC ---
-        function renderManageScorersModal() {
-            const groups = Object.keys(competitionState).sort();
-            const checkboxContainer = document.getElementById('scorer-group-checkboxes');
-            checkboxContainer.innerHTML = groups.map(g => `
-                <label class="flex items-center space-x-2 text-sm text-slate-700 bg-white p-2 border border-slate-100 rounded shadow-sm cursor-pointer hover:bg-slate-50">
-                    <input type="checkbox" class="scorer-group-cb text-blue-600 rounded focus:ring-blue-500" value="${g}">
-                    <span class="truncate">${g}</span>
-                </label>
-            `).join('');
-            
-            renderScorersList();
-        }
-
-        function renderScorersList() {
-            const list = document.getElementById('current-scorers-list');
-            const scorers = competitionSettings.scorers || {};
-            
-            if (Object.keys(scorers).length === 0) {
-                list.innerHTML = '<li class="p-4 text-sm text-slate-500 italic text-center">No scorers added yet.</li>';
-                return;
-            }
-
-            list.innerHTML = Object.keys(scorers).map(email => `
-                <li class="p-3 flex justify-between items-start gap-4">
-                    <div class="flex-grow">
-                        <span class="font-bold text-slate-800 text-sm">${email}</span>
-                        <div class="flex flex-wrap gap-1 mt-1">
-                            ${scorers[email].map(g => `<span class="bg-blue-50 text-blue-600 text-[10px] font-bold px-2 py-0.5 rounded border border-blue-100">${g}</span>`).join('')}
-                        </div>
-                    </div>
-                    <button class="remove-scorer-btn text-red-500 hover:text-red-700 font-bold p-1" data-email="${email}">&times;</button>
-                </li>
-            `).join('');
-        }
-        
         function applyTeamFilter(selectedTeam, tbodyId) {
             const tbody = document.querySelector(tbodyId);
             if (!tbody) return;
@@ -1667,12 +1761,15 @@
             auth = getAuth(app);
             
             const bannerDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, 'global_settings');
-             unsubscribeBanner = onSnapshot(bannerDocRef, (doc) => {
-                 if (doc.exists() && doc.data().bannerTexts) {
-                     bannerTexts = doc.data().bannerTexts;
-                     startBannerRotation();
-                     if (bannerSettingsModal.classList.contains('active')) {
-                         renderBannerSettingsList();
+             unsubscribeBanner = onSnapshot(bannerDocRef, (docSnap) => {
+                 if (docSnap.exists()) {
+                     const data = docSnap.data();
+                     if (data && data.bannerTexts) {
+                         bannerTexts = data.bannerTexts;
+                         startBannerRotation();
+                         if (bannerSettingsModal.classList.contains('active')) {
+                             renderBannerSettingsList();
+                         }
                      }
                  }
             });
@@ -1701,7 +1798,7 @@
                 }
                 
                 if (currentCompetitionId) {
-                    refreshAllCalculationsAndDisplays(); // Force re-render to check isAssignedScorer status
+                    refreshAllCalculationsAndDisplays(); 
                 }
             } else {
                 userEmailSpan.textContent = 'Guest';
@@ -1730,14 +1827,14 @@
             unsubscribeLobby = onSnapshot(q, (snapshot) => {
                 try {
                     competitions = snapshot.docs
-                        .map(doc => ({ id: doc.id, ...doc.data() }))
+                        .map(d => ({ id: d.id, ...d.data() }))
                         .filter(c => c.id !== 'global_settings');
                         
                     if (currentUser && currentUser.email !== ADMIN_EMAIL) {
                         const pubQ = query(compsRef, where("published", "==", true));
                         getDocs(pubQ).then(pubSnap => {
                              try {
-                                 const pubComps = pubSnap.docs.map(doc => ({ id: doc.id, ...doc.data() })).filter(c => c.id !== 'global_settings');
+                                 const pubComps = pubSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => c.id !== 'global_settings');
                                  pubComps.forEach(pc => {
                                      if (!competitions.find(c => c.id === pc.id)) competitions.push(pc);
                                  });
@@ -1774,9 +1871,9 @@
                 activeTeamFilter = 'All Teams'; 
                 
                 const competitionDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, competitionId);
-                unsubscribeCompetition = onSnapshot(competitionDocRef, (doc) => {
-                    if (doc.exists()) {
-                        const data = doc.data();
+                unsubscribeCompetition = onSnapshot(competitionDocRef, (docSnap) => {
+                    if (docSnap.exists()) {
+                        const data = docSnap.data();
                         allAthletes = data.allAthletes || [];
                         competitionSettings = data.competitionSettings || {};
                         competitionState = data.competitionState || {};
@@ -1942,7 +2039,7 @@
                          teamSize: parseInt(teamMaxSizeInput.value) || 6,
                          teamCount: parseInt(teamCountScoresInput.value) || 5,
                          passcode: passcode,
-                         scorers: {} // init empty scorers object
+                         scorers: {} 
                     };
 
                     if (compType === 'invitational') {
@@ -1993,13 +2090,12 @@
                         }; 
                     });
 
-                    // Add global Best Player states
                     if (settings.type === 'invitational' && settings.runComp2) {
                         parsedGenders.forEach(g => {
                             state[`Best Player - ${g}`] = {
                                 phase: 'finals_scoring',
                                 qualifiers: { comp2_all_round: [] },
-                                comp2_declared: true, // auto-declared
+                                comp2_declared: true, 
                                 comp3_declared: true,
                                 comp2_locked: false,
                                 comp3_locked: false,
@@ -2021,7 +2117,6 @@
                 }
             }
 
-            // Edit Competition details logic
             if (target.id === 'edit-comp-btn') {
                 promptSecurityCode(() => {
                     const comp = competitions.find(c => c.id === currentCompetitionId);
@@ -2061,13 +2156,12 @@
                     name: name,
                     startDate: startDate,
                     endDate: endDate,
-                    date: startDate, // Maintain backward compatibility
+                    date: startDate,
                     imageUrl: editingCompImageBase64
                 });
                 document.getElementById('edit-comp-modal').classList.remove('active');
             }
             
-            // Admin Overrides Modals
             const editRanksBtn = target.closest('.edit-ranks-btn');
             if (editRanksBtn) {
                 editRanksGroupKey = editRanksBtn.dataset.group;
@@ -2220,7 +2314,6 @@
                 refreshAllCalculationsAndDisplays();
             }
             
-            // Competition Interactions
             const restoreCompBtn = target.closest('.restore-comp-btn');
             if (restoreCompBtn) {
                 e.stopPropagation();
@@ -2290,7 +2383,6 @@
                 }
             }
             
-            // Delete Athlete
             const deleteAthleteBtn = target.closest('.delete-athlete-btn');
             if (deleteAthleteBtn) {
                 const id = parseInt(deleteAthleteBtn.dataset.id, 10);
@@ -2301,7 +2393,6 @@
                 }
             }
 
-            // Add Single Athlete
             const addAthleteBtn = target.closest('.add-athlete-btn');
             if (addAthleteBtn) {
                 promptSecurityCode(() => {
@@ -2335,7 +2426,6 @@
                 });
             }
 
-            // Add Bulk Team
             const addTeamBtn = target.closest('.add-team-btn');
             if (addTeamBtn) {
                 promptSecurityCode(() => {
@@ -2630,7 +2720,6 @@
                              editAthleteTeamSelect.insertBefore(opt, editAthleteTeamSelect.lastChild); editAthleteTeamCustom.classList.add('hidden');
                         }
 
-                        // Populate Age Groups Globally
                         const ages = [...new Set(allAthletes.map(a => a.agegroup))].sort();
                         editAthleteAgeSelect.innerHTML = ages.map(a => `<option value="${a}">${a}</option>`).join('') + '<option value="__new__">+ Custom</option>';
                         if (ages.includes(athlete.agegroup)) {
@@ -2641,7 +2730,6 @@
                              editAthleteAgeSelect.insertBefore(opt, editAthleteAgeSelect.lastChild); editAthleteAgeCustom.classList.add('hidden');
                         }
 
-                        // Populate Genders Globally
                         const genders = [...new Set(allAthletes.map(a => a.gender))].sort();
                         editAthleteGenderSelect.innerHTML = genders.map(g => `<option value="${g}">${g}</option>`).join('') + '<option value="__new__">+ Custom</option>';
                         if (genders.includes(athlete.gender)) {
@@ -2675,7 +2763,7 @@
                 }
             }
             if (target.id === 'next-page-btn') {
-                const filteredComps = competitions.filter(comp => comp.name.toLowerCase().includes(searchCompInput.value.toLowerCase()));
+                const filteredComps = competitions.filter(comp => String(comp.name || '').toLowerCase().includes(String(searchCompInput.value || '').toLowerCase()));
                 const totalPages = Math.ceil(filteredComps.length / compsPerPage);
                 if (lobbyCurrentPage < totalPages) {
                     lobbyCurrentPage++;
