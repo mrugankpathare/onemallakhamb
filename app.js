@@ -15,7 +15,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, onSnapshot, setDoc, deleteDoc, addDoc, collection, query, serverTimestamp, where, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-// --- State Variables ---
+// --- State ---
 const ADMIN_EMAIL = "mrugankpatharepersonal@gmail.com";
 let allAthletes = [], competitionSettings = {}, competitionState = {};
 let currentGroupKey = null, currentCompetitionId = null;
@@ -130,6 +130,13 @@ const bannerSettingsModal = document.getElementById('banner-settings-modal');
 const newBannerTextInput = document.getElementById('new-banner-text');
 const bannerTextList = document.getElementById('banner-text-list');
 
+// Registration UI elements
+const regSetupModal = document.getElementById('registration-setup-modal');
+const regEnableToggle = document.getElementById('reg-enable-toggle');
+const regConfigSection = document.getElementById('reg-config-section');
+const regGroupsContainer = document.getElementById('reg-groups-container');
+const regSaveBtn = document.getElementById('save-reg-setup-btn');
+
 let currentScoring = {};
 
 // --- Globals functions exposure (For inline HTML event handlers) ---
@@ -188,7 +195,8 @@ const validateSetup = () => {
     const passcode = organizerPasscodeInput.value.trim().length === 6;
     const file = parsedRoster !== null;
     const format = fedFormatRadio.checked || invitationalFormatRadio.checked;
-    startCompBtn.disabled = !(name && startDate && endDate && passcode && file && format);
+    // Allow creation without file, because they can use Registration link later!
+    startCompBtn.disabled = !(name && startDate && endDate && passcode && format);
 };
 
 competitionNameInput.addEventListener('input', validateSetup);
@@ -716,6 +724,178 @@ function buildLobby() {
     }
     lobbyPagination.innerHTML = paginationHtml;
 }
+
+// --- NEW REGISTRATION LOGIC ---
+function renderManageRegistrationModal() {
+    try {
+        const config = competitionSettings.registrationConfig || {
+            enabled: false,
+            academicYear: new Date().getFullYear(),
+            allowMultipleTeams: true,
+            groups: []
+        };
+        
+        regEnableToggle.checked = config.enabled;
+        regConfigSection.classList.toggle('hidden', !config.enabled);
+        regSaveBtn.classList.toggle('hidden', !config.enabled);
+        
+        document.getElementById('reg-public-link').value = `https://onemallakhamb.in/?register=${currentCompetitionId}`;
+        document.getElementById('reg-academic-year').value = config.academicYear;
+        document.getElementById('reg-allow-multi-team').checked = config.allowMultipleTeams;
+        
+        regGroupsContainer.innerHTML = '';
+        
+        if(config.groups && config.groups.length > 0) {
+            config.groups.forEach(g => addRegGroupRow(g));
+        } else {
+            // Default empty row
+            addRegGroupRow();
+        }
+        
+    } catch(e) {
+        console.error("Error opening registration modal", e);
+    }
+}
+
+function addRegGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', p: true, r: true, h: true }) {
+    const id = Date.now() + Math.random().toString().slice(2, 6);
+    const row = document.createElement('div');
+    row.className = "grid grid-cols-1 md:grid-cols-12 gap-2 bg-white p-3 rounded-lg border border-slate-200 items-center shadow-sm reg-group-row";
+    row.dataset.id = id;
+    
+    // Hide number input if OPEN is selected
+    const limitStyle = data.prefix === 'OPEN' ? 'hidden' : '';
+    
+    row.innerHTML = `
+        <div class="col-span-2">
+            <label class="block text-[10px] font-bold text-slate-500 uppercase md:hidden mb-1">Prefix</label>
+            <select class="reg-prefix w-full border border-slate-300 rounded p-1.5 text-sm font-semibold text-slate-700 bg-slate-50 outline-none">
+                <option value="U" ${data.prefix === 'U' ? 'selected' : ''}>Under (U)</option>
+                <option value="A" ${data.prefix === 'A' ? 'selected' : ''}>Above (A)</option>
+                <option value="OPEN" ${data.prefix === 'OPEN' ? 'selected' : ''}>OPEN</option>
+            </select>
+        </div>
+        <div class="col-span-2">
+            <label class="block text-[10px] font-bold text-slate-500 uppercase md:hidden mb-1">Age Limit</label>
+            <input type="number" class="reg-limit w-full border border-slate-300 rounded p-1.5 text-sm font-mono text-center ${limitStyle}" value="${data.limit || ''}" placeholder="Age">
+        </div>
+        <div class="col-span-3">
+            <label class="block text-[10px] font-bold text-slate-500 uppercase md:hidden mb-1">Gender</label>
+            <select class="reg-gender w-full border border-slate-300 rounded p-1.5 text-sm font-semibold text-slate-700 bg-slate-50 outline-none">
+                <option value="Boys" ${data.gender === 'Boys' ? 'selected' : ''}>Boys</option>
+                <option value="Girls" ${data.gender === 'Girls' ? 'selected' : ''}>Girls</option>
+                <option value="Both" ${data.gender === 'Both' ? 'selected' : ''}>Both</option>
+            </select>
+        </div>
+        <div class="col-span-4 flex justify-center gap-3">
+            <label class="block text-[10px] font-bold text-slate-500 uppercase md:hidden mb-1 w-full text-center">Apparatus</label>
+            <label class="flex items-center text-xs text-slate-600 font-bold"><input type="checkbox" class="reg-p w-4 h-4 text-blue-600 rounded mr-1" ${data.p ? 'checked' : ''}> P</label>
+            <label class="flex items-center text-xs text-slate-600 font-bold"><input type="checkbox" class="reg-r w-4 h-4 text-blue-600 rounded mr-1" ${data.r ? 'checked' : ''}> R</label>
+            <label class="flex items-center text-xs text-slate-600 font-bold"><input type="checkbox" class="reg-h w-4 h-4 text-blue-600 rounded mr-1" ${data.h ? 'checked' : ''}> H</label>
+        </div>
+        <div class="col-span-1 text-right mt-2 md:mt-0">
+            <button class="remove-reg-row-btn text-slate-300 hover:text-red-500 font-bold p-1 transition-colors" title="Remove">&times;</button>
+        </div>
+    `;
+    
+    // Add logic to hide/show the limit input
+    const prefixSelect = row.querySelector('.reg-prefix');
+    const limitInput = row.querySelector('.reg-limit');
+    prefixSelect.addEventListener('change', () => {
+        if(prefixSelect.value === 'OPEN') {
+            limitInput.classList.add('hidden');
+        } else {
+            limitInput.classList.remove('hidden');
+        }
+    });
+
+    regGroupsContainer.appendChild(row);
+}
+
+// Toggle visibility of the config section
+regEnableToggle.addEventListener('change', () => {
+    const isEnabled = regEnableToggle.checked;
+    regConfigSection.classList.toggle('hidden', !isEnabled);
+    regSaveBtn.classList.toggle('hidden', !isEnabled);
+});
+
+// Setup Add Group Row
+document.getElementById('add-reg-group-btn').addEventListener('click', () => {
+    addRegGroupRow();
+});
+
+// Setup Save Action
+regSaveBtn.addEventListener('click', async () => {
+    try {
+        const rows = document.querySelectorAll('.reg-group-row');
+        const groups = [];
+        let valid = true;
+
+        rows.forEach(row => {
+            const prefix = row.querySelector('.reg-prefix').value;
+            const limit = parseInt(row.querySelector('.reg-limit').value);
+            const gender = row.querySelector('.reg-gender').value;
+            const p = row.querySelector('.reg-p').checked;
+            const r = row.querySelector('.reg-r').checked;
+            const h = row.querySelector('.reg-h').checked;
+
+            if (prefix !== 'OPEN' && (!limit || isNaN(limit))) {
+                valid = false;
+                row.querySelector('.reg-limit').classList.add('border-red-500');
+            } else {
+                row.querySelector('.reg-limit').classList.remove('border-red-500');
+                groups.push({ prefix, limit: prefix === 'OPEN' ? null : limit, gender, p, r, h });
+            }
+        });
+
+        if (!valid) {
+            alert("Please fill in missing age limits.");
+            return;
+        }
+
+        const config = {
+            enabled: regEnableToggle.checked,
+            academicYear: parseInt(document.getElementById('reg-academic-year').value) || new Date().getFullYear(),
+            allowMultipleTeams: document.getElementById('reg-allow-multi-team').checked,
+            groups: groups
+        };
+
+        if(!competitionSettings) competitionSettings = {};
+        competitionSettings.registrationConfig = config;
+
+        // Save
+        const btnText = regSaveBtn.textContent;
+        regSaveBtn.textContent = 'Saving...';
+        await saveStateToFirestore({ competitionSettings });
+        
+        regSaveBtn.textContent = btnText;
+        const status = document.getElementById('reg-save-status');
+        status.classList.remove('hidden');
+        setTimeout(() => status.classList.add('hidden'), 3000);
+        
+    } catch(e) {
+        console.error("Error saving reg settings", e);
+        alert("Error saving settings.");
+    }
+});
+
+// Setup Copy Link
+document.getElementById('copy-reg-link-btn').addEventListener('click', () => {
+    const link = document.getElementById('reg-public-link');
+    link.select();
+    document.execCommand('copy');
+    const btn = document.getElementById('copy-reg-link-btn');
+    btn.textContent = 'Copied!';
+    btn.classList.replace('bg-blue-600', 'bg-green-600');
+    btn.classList.replace('hover:bg-blue-700', 'hover:bg-green-700');
+    setTimeout(() => {
+        btn.textContent = 'Copy';
+        btn.classList.replace('bg-green-600', 'bg-blue-600');
+        btn.classList.replace('hover:bg-green-700', 'hover:bg-blue-700');
+    }, 2000);
+});
+
+// --- End Registration Logic ---
 
 function renderManageScorersModal() {
     try {
@@ -1387,6 +1567,26 @@ document.body.addEventListener('click', async (e) => {
     }
     if (target.closest('#close-banner-modal')) bannerSettingsModal.classList.remove('active');
 
+    // --- REGISTRATION SETUP MODAL ---
+    if (target.closest('#setup-registration-btn')) {
+        promptSecurityCode(() => {
+            renderManageRegistrationModal();
+            regSetupModal.classList.add('active');
+        });
+        return;
+    }
+
+    if (target.closest('#close-reg-setup-btn')) {
+        regSetupModal.classList.remove('active');
+        return;
+    }
+    
+    if (target.closest('.remove-reg-row-btn')) {
+        const row = target.closest('.reg-group-row');
+        row.remove();
+        return;
+    }
+
     // Manage Scorers Modal
     if (target.closest('#manage-scorers-dash-btn')) {
         promptSecurityCode(() => {
@@ -1490,17 +1690,19 @@ document.body.addEventListener('click', async (e) => {
             const grouped = {};
             const parsedGenders = new Set();
             
-            parsedRoster.forEach(a => { 
-                parsedGenders.add(a.gender);
-                let key;
-                if (compType === 'invitational') {
-                    const app = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
-                    key = `${a.agegroup} / ${a.gender} / ${app}`;
-                } else {
-                    key = `${a.agegroup} / ${a.gender}`;
-                }
-                grouped[key] = true; 
-            });
+            if (parsedRoster) {
+                parsedRoster.forEach(a => { 
+                    parsedGenders.add(a.gender);
+                    let key;
+                    if (compType === 'invitational') {
+                        const app = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
+                        key = `${a.agegroup} / ${a.gender} / ${app}`;
+                    } else {
+                        key = `${a.agegroup} / ${a.gender}`;
+                    }
+                    grouped[key] = true; 
+                });
+            }
             
             const state = {};
             Object.keys(grouped).forEach(key => { 
@@ -1531,7 +1733,7 @@ document.body.addEventListener('click', async (e) => {
                 });
             }
             
-            const newComp = { name: competitionName, startDate: startDate, endDate: endDate, ownerId: currentUser.uid, ownerEmail: currentUser.email, createdAt: serverTimestamp(), allAthletes: parsedRoster, competitionSettings: settings, competitionState: state, imageUrl: competitionImageBase64, published: publishCompCheckbox.checked, isArchived: false, isFeatured: false };
+            const newComp = { name: competitionName, startDate: startDate, endDate: endDate, ownerId: currentUser.uid, ownerEmail: currentUser.email, createdAt: serverTimestamp(), allAthletes: parsedRoster || [], competitionSettings: settings, competitionState: state, imageUrl: competitionImageBase64, published: publishCompCheckbox.checked, isArchived: false, isFeatured: false };
             
             const newDocRef = await addDoc(collection(db, `/artifacts/${__app_id}/public/data/competitions`), newComp);
             selectCompetition(newDocRef.id);
