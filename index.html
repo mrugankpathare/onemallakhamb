@@ -24,6 +24,7 @@
             </div>
 
             <div class="flex items-center gap-2">
+                <button id="admin-users-btn" class="admin-only text-[10px] bg-indigo-600 text-white px-3 py-1.5 rounded-full hover:bg-indigo-700 transition mr-1 uppercase tracking-wider font-bold">Users</button>
                 <button id="admin-archive-btn" class="admin-only text-[10px] bg-amber-500 text-white px-3 py-1.5 rounded-full hover:bg-amber-600 transition mr-1 uppercase tracking-wider font-bold">Archives</button>
                 <button id="admin-banner-btn" class="admin-only text-[10px] bg-slate-800 text-white px-3 py-1.5 rounded-full hover:bg-black transition mr-2 uppercase tracking-wider font-bold">Edit Banner</button>
                 
@@ -82,8 +83,8 @@
                     <div id="profile-fields-container" class="space-y-4 hidden">
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div>
-                                <label class="block text-sm font-semibold text-slate-700 mb-1">Name / Club Name <span class="text-red-500">*</span></label>
-                                <input type="text" id="prof-name" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="Full Name or Club Name">
+                                <label id="prof-name-label" class="block text-sm font-semibold text-slate-700 mb-1">Name <span class="text-red-500">*</span></label>
+                                <input type="text" id="prof-name" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="Full Name">
                             </div>
                             <div>
                                 <label class="block text-sm font-semibold text-slate-700 mb-1">Google Email</label>
@@ -102,11 +103,12 @@
                                 <input type="text" id="prof-aadhar" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="Required for Indian Citizens">
                             </div>
                             <div class="prof-coach-player-only">
-                                <label class="block text-sm font-semibold text-slate-700 mb-1">Select Team <span class="text-red-500">*</span></label>
-                                <select id="prof-team-select" class="w-full border border-slate-300 rounded-lg p-3 bg-slate-50 outline-none focus:ring-2 focus:ring-blue-500">
+                                <label class="block text-sm font-semibold text-slate-700 mb-1">Select Team</label>
+                                <select id="prof-team-select" class="w-full border border-slate-300 rounded-lg p-3 bg-slate-50 outline-none focus:ring-2 focus:ring-blue-500 mb-2">
                                     <option value="" disabled selected>Loading teams...</option>
                                 </select>
-                                <p class="text-[10px] text-slate-500 mt-1">If your team isn't listed, please ask your coach/manager to register the team first.</p>
+                                <input type="text" id="prof-team-custom" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 hidden" placeholder="Enter team name manually">
+                                <p class="text-[10px] text-slate-500 mt-1">If your team isn't listed, please select "Other" and enter manually.</p>
                             </div>
                         </div>
 
@@ -128,15 +130,37 @@
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 border-t border-slate-100 pt-4">
                             <div>
                                 <label class="block text-sm font-semibold text-slate-700 mb-1">Country <span class="text-red-500">*</span></label>
-                                <input type="text" id="prof-country" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="e.g. India">
+                                <select id="prof-country" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                                    <option value="" disabled selected>Select Country</option>
+                                    <option value="India">India</option>
+                                    <option value="USA">USA</option>
+                                    <option value="Other">Other</option>
+                                </select>
+                                <input type="text" id="prof-country-custom" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 mt-2 hidden" placeholder="Enter Country">
                             </div>
                             <div>
                                 <label class="block text-sm font-semibold text-slate-700 mb-1">State <span class="text-red-500">*</span></label>
-                                <input type="text" id="prof-state" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="e.g. Maharashtra">
+                                <select id="prof-state" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                                    <option value="" disabled selected>Select State</option>
+                                    <option value="Maharashtra">Maharashtra</option>
+                                    <option value="Gujarat">Gujarat</option>
+                                    <option value="Madhya Pradesh">Madhya Pradesh</option>
+                                    <option value="Goa">Goa</option>
+                                    <option value="Other">Other</option>
+                                </select>
+                                <input type="text" id="prof-state-custom" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 mt-2 hidden" placeholder="Enter State">
                             </div>
                             <div>
                                 <label class="block text-sm font-semibold text-slate-700 mb-1">District <span class="text-red-500">*</span></label>
-                                <input type="text" id="prof-district" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="e.g. Mumbai Upanagar">
+                                <select id="prof-district" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                                    <option value="" disabled selected>Select District</option>
+                                    <option value="Mumbai City">Mumbai City</option>
+                                    <option value="Mumbai Suburban">Mumbai Suburban (Upanagar)</option>
+                                    <option value="Pune">Pune</option>
+                                    <option value="Thane">Thane</option>
+                                    <option value="Other">Other</option>
+                                </select>
+                                <input type="text" id="prof-district-custom" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 mt-2 hidden" placeholder="Enter District">
                             </div>
                         </div>
 
@@ -431,7 +455,7 @@
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div>
                                 <label class="block text-sm font-semibold text-slate-700 mb-2">Club Name <span class="text-red-500">*</span></label>
-                                <input type="text" id="reg-club-name" class="w-full border border-slate-300 rounded-xl p-3 focus:ring-2 focus:ring-blue-500 outline-none" readonly class="bg-slate-50 text-slate-500 cursor-not-allowed">
+                                <input type="text" id="reg-club-name" class="w-full border border-slate-300 rounded-xl p-3 focus:ring-2 focus:ring-blue-500 outline-none bg-slate-50 text-slate-500 cursor-not-allowed" readonly>
                             </div>
                         </div>
                     </div>
@@ -762,6 +786,96 @@
             <div class="flex gap-3 justify-center">
                 <button id="confirm-modal-cancel-btn" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 px-6 rounded-lg transition-colors">Cancel</button>
                 <button id="confirm-modal-confirm-btn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-6 rounded-lg transition-colors">Confirm</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="admin-users-modal" class="modal-overlay">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-5xl m-4 p-6 flex flex-col max-h-[90vh]">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-2xl font-bold text-slate-900">Manage Registered Users</h3>
+                <button id="close-admin-users-btn" class="text-slate-400 hover:text-slate-600 font-bold text-xl">&times;</button>
+            </div>
+            <div class="flex gap-4 mb-4">
+                <select id="admin-user-role-filter" class="border border-slate-300 rounded-lg p-2 text-sm outline-none">
+                    <option value="all">All Roles</option>
+                    <option value="team">Teams/Clubs</option>
+                    <option value="organizer">Organizers</option>
+                    <option value="coach">Coaches</option>
+                    <option value="player">Players</option>
+                </select>
+                <input type="text" id="admin-user-search" class="flex-grow border border-slate-300 rounded-lg p-2 text-sm outline-none focus:ring-2 focus:ring-blue-500" placeholder="Search by name or email...">
+            </div>
+            <div class="overflow-y-auto flex-grow border border-slate-200 rounded-xl shadow-inner bg-slate-50 relative">
+                <table class="w-full text-sm text-left">
+                    <thead class="text-xs font-bold uppercase bg-white text-slate-500 sticky top-0 border-b border-slate-200 shadow-sm z-10">
+                        <tr>
+                            <th class="px-4 py-3">Name</th>
+                            <th class="px-4 py-3">Email</th>
+                            <th class="px-4 py-3">Role</th>
+                            <th class="px-4 py-3">Team/Details</th>
+                            <th class="px-4 py-3 text-right">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="admin-users-tbody" class="divide-y divide-slate-100 bg-white">
+                        </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div id="admin-edit-user-modal" class="modal-overlay">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl m-4 p-6 flex flex-col max-h-[90vh]">
+            <h3 class="text-xl font-bold text-slate-900 mb-4">Edit User Details</h3>
+            <div class="overflow-y-auto pr-2 space-y-4 flex-grow">
+                <input type="hidden" id="admin-edit-user-id">
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">Name</label>
+                        <input type="text" id="admin-edit-user-name" class="w-full border border-slate-300 rounded-lg p-2 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">Role</label>
+                        <select id="admin-edit-user-role" class="w-full border border-slate-300 rounded-lg p-2 outline-none">
+                            <option value="organizer">Organizer</option>
+                            <option value="team">Club / Team</option>
+                            <option value="coach">Coach</option>
+                            <option value="player">Player</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">Email</label>
+                        <input type="text" id="admin-edit-user-email" class="w-full border border-slate-200 rounded-lg p-2 bg-slate-100 text-slate-500 outline-none" readonly>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">Mobile</label>
+                        <input type="text" id="admin-edit-user-mobile" class="w-full border border-slate-300 rounded-lg p-2 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">DOB</label>
+                        <input type="date" id="admin-edit-user-dob" class="w-full border border-slate-300 rounded-lg p-2 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">Aadhar</label>
+                        <input type="text" id="admin-edit-user-aadhar" class="w-full border border-slate-300 rounded-lg p-2 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">Team (if coach/player)</label>
+                        <input type="text" id="admin-edit-user-team" class="w-full border border-slate-300 rounded-lg p-2 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">Mumbai ID</label>
+                        <input type="text" id="admin-edit-user-mumbaiId" class="w-full border border-slate-300 rounded-lg p-2 outline-none">
+                    </div>
+                    <div class="col-span-2">
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">Address (if team)</label>
+                        <textarea id="admin-edit-user-address" class="w-full border border-slate-300 rounded-lg p-2 outline-none" rows="2"></textarea>
+                    </div>
+                </div>
+            </div>
+            <div class="mt-6 flex justify-end gap-3 pt-4 border-t border-slate-100">
+                <button id="admin-edit-user-cancel" class="text-slate-500 hover:text-slate-700 font-medium px-4">Cancel</button>
+                <button id="admin-edit-user-save" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-6 rounded-lg transition-colors">Save Details</button>
             </div>
         </div>
     </div>
