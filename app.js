@@ -13,7 +13,7 @@ const __app_id = "mallakkhamb";
 // --- Imports ---
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, onSnapshot, setDoc, deleteDoc, addDoc, collection, query, serverTimestamp, where, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, onSnapshot, setDoc, deleteDoc, addDoc, collection, query, serverTimestamp, where, getDocs, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // --- State ---
 const ADMIN_EMAIL = "mrugankpatharepersonal@gmail.com";
@@ -38,7 +38,16 @@ let editRanksGroupKey = null;
 let editFinalistsGroupKey = null;
 
 // --- Page Elements ---
-const pages = { login: document.getElementById('login-page'), lobby: document.getElementById('lobby-page'), setup: document.getElementById('setup-page'), dashboard: document.getElementById('dashboard-page'), groupScoring: document.getElementById('group-scoring-page'), finalsScoring: document.getElementById('finals-scoring-page') };
+const pages = { 
+    login: document.getElementById('login-page'), 
+    lobby: document.getElementById('lobby-page'), 
+    setup: document.getElementById('setup-page'), 
+    dashboard: document.getElementById('dashboard-page'), 
+    groupScoring: document.getElementById('group-scoring-page'), 
+    finalsScoring: document.getElementById('finals-scoring-page'),
+    registration: document.getElementById('registration-page')
+};
+
 const loadingOverlay = document.getElementById('loading-overlay');
 const userEmailSpan = document.getElementById('user-email');
 const loginBtn = document.getElementById('login-btn');
@@ -193,9 +202,8 @@ const validateSetup = () => {
     const startDate = document.getElementById('competition-start-date').value;
     const endDate = document.getElementById('competition-end-date').value;
     const passcode = organizerPasscodeInput.value.trim().length === 6;
-    const file = parsedRoster !== null;
     const format = fedFormatRadio.checked || invitationalFormatRadio.checked;
-    // Allow creation without file, because they can use Registration link later!
+    
     startCompBtn.disabled = !(name && startDate && endDate && passcode && format);
 };
 
@@ -725,7 +733,36 @@ function buildLobby() {
     lobbyPagination.innerHTML = paginationHtml;
 }
 
+
 // --- NEW REGISTRATION LOGIC ---
+
+function validatePlayerAge(birthdateStr, academicYear, groupRule) {
+    if (!birthdateStr) return { valid: true }; 
+    const birthDate = new Date(birthdateStr);
+    const cutoffDate = new Date(academicYear, 11, 31); 
+    
+    let ageOnCutoff = cutoffDate.getFullYear() - birthDate.getFullYear();
+    const m = cutoffDate.getMonth() - birthDate.getMonth();
+    if (m < 0 || (m === 0 && cutoffDate.getDate() < birthDate.getDate())) {
+        ageOnCutoff--;
+    }
+
+    if (groupRule.prefix === 'OPEN') return { valid: true, age: ageOnCutoff };
+    
+    const limit = parseInt(groupRule.limit);
+    if (groupRule.prefix === 'U') {
+        if (ageOnCutoff < limit) return { valid: true, age: ageOnCutoff };
+        return { valid: false, error: `Must be under ${limit}. Age will be ${ageOnCutoff}.` };
+    }
+    
+    if (groupRule.prefix === 'A') {
+        if (ageOnCutoff >= limit) return { valid: true, age: ageOnCutoff };
+        return { valid: false, error: `Must be ${limit}+. Age will be ${ageOnCutoff}.` };
+    }
+
+    return { valid: false, error: "Invalid rule." };
+}
+
 function renderManageRegistrationModal() {
     try {
         const config = competitionSettings.registrationConfig || {
@@ -748,22 +785,19 @@ function renderManageRegistrationModal() {
         if(config.groups && config.groups.length > 0) {
             config.groups.forEach(g => addRegGroupRow(g));
         } else {
-            // Default empty row
             addRegGroupRow();
         }
-        
     } catch(e) {
         console.error("Error opening registration modal", e);
     }
 }
 
-function addRegGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', p: true, r: true, h: true }) {
+function addRegGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', custom: '', p: true, r: true, h: true }) {
     const id = Date.now() + Math.random().toString().slice(2, 6);
     const row = document.createElement('div');
     row.className = "grid grid-cols-1 md:grid-cols-12 gap-2 bg-white p-3 rounded-lg border border-slate-200 items-center shadow-sm reg-group-row";
     row.dataset.id = id;
     
-    // Hide number input if OPEN is selected
     const limitStyle = data.prefix === 'OPEN' ? 'hidden' : '';
     
     row.innerHTML = `
@@ -779,7 +813,7 @@ function addRegGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', p: true
             <label class="block text-[10px] font-bold text-slate-500 uppercase md:hidden mb-1">Age Limit</label>
             <input type="number" class="reg-limit w-full border border-slate-300 rounded p-1.5 text-sm font-mono text-center ${limitStyle}" value="${data.limit || ''}" placeholder="Age">
         </div>
-        <div class="col-span-3">
+        <div class="col-span-2">
             <label class="block text-[10px] font-bold text-slate-500 uppercase md:hidden mb-1">Gender</label>
             <select class="reg-gender w-full border border-slate-300 rounded p-1.5 text-sm font-semibold text-slate-700 bg-slate-50 outline-none">
                 <option value="Boys" ${data.gender === 'Boys' ? 'selected' : ''}>Boys</option>
@@ -787,7 +821,11 @@ function addRegGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', p: true
                 <option value="Both" ${data.gender === 'Both' ? 'selected' : ''}>Both</option>
             </select>
         </div>
-        <div class="col-span-4 flex justify-center gap-3">
+        <div class="col-span-2">
+            <label class="block text-[10px] font-bold text-slate-500 uppercase md:hidden mb-1">Custom</label>
+            <input type="text" class="reg-custom w-full border border-slate-300 rounded p-1.5 text-sm" value="${data.custom || ''}" placeholder="e.g. Para">
+        </div>
+        <div class="col-span-3 flex justify-center gap-3">
             <label class="block text-[10px] font-bold text-slate-500 uppercase md:hidden mb-1 w-full text-center">Apparatus</label>
             <label class="flex items-center text-xs text-slate-600 font-bold"><input type="checkbox" class="reg-p w-4 h-4 text-blue-600 rounded mr-1" ${data.p ? 'checked' : ''}> P</label>
             <label class="flex items-center text-xs text-slate-600 font-bold"><input type="checkbox" class="reg-r w-4 h-4 text-blue-600 rounded mr-1" ${data.r ? 'checked' : ''}> R</label>
@@ -798,7 +836,6 @@ function addRegGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', p: true
         </div>
     `;
     
-    // Add logic to hide/show the limit input
     const prefixSelect = row.querySelector('.reg-prefix');
     const limitInput = row.querySelector('.reg-limit');
     prefixSelect.addEventListener('change', () => {
@@ -812,19 +849,16 @@ function addRegGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', p: true
     regGroupsContainer.appendChild(row);
 }
 
-// Toggle visibility of the config section
 regEnableToggle.addEventListener('change', () => {
     const isEnabled = regEnableToggle.checked;
     regConfigSection.classList.toggle('hidden', !isEnabled);
     regSaveBtn.classList.toggle('hidden', !isEnabled);
 });
 
-// Setup Add Group Row
 document.getElementById('add-reg-group-btn').addEventListener('click', () => {
     addRegGroupRow();
 });
 
-// Setup Save Action
 regSaveBtn.addEventListener('click', async () => {
     try {
         const rows = document.querySelectorAll('.reg-group-row');
@@ -835,6 +869,7 @@ regSaveBtn.addEventListener('click', async () => {
             const prefix = row.querySelector('.reg-prefix').value;
             const limit = parseInt(row.querySelector('.reg-limit').value);
             const gender = row.querySelector('.reg-gender').value;
+            const custom = row.querySelector('.reg-custom').value.trim();
             const p = row.querySelector('.reg-p').checked;
             const r = row.querySelector('.reg-r').checked;
             const h = row.querySelector('.reg-h').checked;
@@ -844,7 +879,7 @@ regSaveBtn.addEventListener('click', async () => {
                 row.querySelector('.reg-limit').classList.add('border-red-500');
             } else {
                 row.querySelector('.reg-limit').classList.remove('border-red-500');
-                groups.push({ prefix, limit: prefix === 'OPEN' ? null : limit, gender, p, r, h });
+                groups.push({ prefix, limit: prefix === 'OPEN' ? null : limit, gender, custom, p, r, h });
             }
         });
 
@@ -863,7 +898,6 @@ regSaveBtn.addEventListener('click', async () => {
         if(!competitionSettings) competitionSettings = {};
         competitionSettings.registrationConfig = config;
 
-        // Save
         const btnText = regSaveBtn.textContent;
         regSaveBtn.textContent = 'Saving...';
         await saveStateToFirestore({ competitionSettings });
@@ -879,7 +913,6 @@ regSaveBtn.addEventListener('click', async () => {
     }
 });
 
-// Setup Copy Link
 document.getElementById('copy-reg-link-btn').addEventListener('click', () => {
     const link = document.getElementById('reg-public-link');
     link.select();
@@ -895,6 +928,216 @@ document.getElementById('copy-reg-link-btn').addEventListener('click', () => {
     }, 2000);
 });
 
+// Phase 2: Load the Public Form
+async function loadPublicRegistration(compId) {
+    try {
+        const docRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, compId);
+        const docSnap = await getDoc(docRef);
+        
+        if (!docSnap.exists()) {
+            showRegError("Competition not found.");
+            return;
+        }
+
+        const comp = docSnap.data();
+        const config = comp.competitionSettings?.registrationConfig;
+
+        if (!config || !config.enabled) {
+            showRegError("Registration is not currently open for this competition.");
+            return;
+        }
+
+        document.getElementById('reg-form-loading').classList.add('hidden');
+        document.getElementById('reg-form-container').classList.remove('hidden');
+        
+        document.getElementById('reg-comp-title').textContent = comp.name;
+        document.getElementById('reg-comp-meta').textContent = `Academic Year: ${config.academicYear} • Live Registration`;
+
+        if (config.allowMultipleTeams) {
+            document.getElementById('reg-team-designation-wrapper').classList.remove('hidden');
+        }
+
+        buildPublicFormGroups(config, comp.competitionSettings.teamSize || 6);
+
+        document.getElementById('reg-submit-btn').onclick = () => submitRegistration(compId, config);
+
+    } catch(e) {
+        console.error(e);
+        showRegError("Failed to load registration. Check your connection.");
+    }
+}
+
+function showRegError(msg) {
+    document.getElementById('reg-form-loading').classList.add('hidden');
+    document.getElementById('reg-form-error').classList.remove('hidden');
+    document.getElementById('reg-form-error-msg').textContent = msg;
+}
+
+function buildPublicFormGroups(config, teamSize) {
+    const wrapper = document.getElementById('reg-groups-wrapper');
+    wrapper.innerHTML = '';
+
+    config.groups.forEach((g, gIndex) => {
+        let title = '';
+        if (g.prefix === 'OPEN') title = `OPEN ${g.gender}`;
+        else title = `${g.prefix}-${g.limit} ${g.gender}`;
+        if (g.custom) title += ` - ${g.custom}`;
+
+        let groupHtml = `
+            <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm reg-public-group" data-gidx="${gIndex}">
+                <div class="bg-slate-50 px-6 py-4 border-b border-slate-200">
+                    <h4 class="font-bold text-slate-800 text-lg">${title}</h4>
+                    <p class="text-xs text-slate-500">Max ${teamSize} athletes. Apparatus: ${[g.p?'Pole':'', g.r?'Rope':'', g.h?'Hanging':''].filter(Boolean).join(', ')}</p>
+                </div>
+                <div class="p-6">
+                    <div class="space-y-4">
+        `;
+
+        for(let i=0; i<teamSize; i++) {
+            groupHtml += `
+                <div class="flex flex-col sm:flex-row gap-4 items-start sm:items-center p-3 hover:bg-slate-50 rounded-lg border border-transparent transition-colors">
+                    <div class="w-8 text-center text-slate-400 font-bold">${i+1}</div>
+                    <div class="flex-grow w-full">
+                        <input type="text" class="reg-ath-name w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none" placeholder="Athlete Name">
+                    </div>
+                    <div class="w-full sm:w-48 shrink-0">
+                        <input type="date" class="reg-ath-dob w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none text-slate-600" title="Birthdate">
+                    </div>
+                    <div class="w-full sm:w-auto mt-1 sm:mt-0 reg-ath-error text-[10px] font-bold text-red-500 h-4"></div>
+                </div>
+            `;
+        }
+
+        groupHtml += `</div></div></div>`;
+        wrapper.innerHTML += groupHtml;
+    });
+
+    // Attach live age validation checking
+    document.querySelectorAll('.reg-ath-dob').forEach(input => {
+        input.addEventListener('change', (e) => {
+            const row = e.target.closest('.flex');
+            const groupContainer = e.target.closest('.reg-public-group');
+            const gIndex = groupContainer.dataset.gidx;
+            const groupRule = config.groups[gIndex];
+            const errorDiv = row.querySelector('.reg-ath-error');
+            
+            const valRes = validatePlayerAge(e.target.value, config.academicYear, groupRule);
+            if (!valRes.valid && e.target.value) {
+                errorDiv.textContent = valRes.error;
+                e.target.classList.add('border-red-500', 'bg-red-50');
+            } else {
+                errorDiv.textContent = valRes.age !== undefined ? `Age: ${valRes.age}` : '';
+                errorDiv.classList.replace('text-red-500', 'text-green-600');
+                e.target.classList.remove('border-red-500', 'bg-red-50');
+            }
+        });
+    });
+}
+
+async function submitRegistration(compId, config) {
+    const btn = document.getElementById('reg-submit-btn');
+    const err = document.getElementById('reg-submit-error');
+    err.classList.add('hidden');
+
+    const clubName = document.getElementById('reg-club-name').value.trim();
+    if (!clubName) {
+        err.textContent = "Institution / Club Name is required.";
+        err.classList.remove('hidden');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+    }
+
+    let teamDesignation = '';
+    if (config.allowMultipleTeams) {
+        const desig = document.getElementById('reg-team-designation').value;
+        if (desig !== 'Main') teamDesignation = ` - Team ${desig}`;
+    }
+
+    const finalTeamName = `${clubName}${teamDesignation}`;
+
+    const athletesToSubmit = [];
+    let hasValidationErrors = false;
+
+    document.querySelectorAll('.reg-public-group').forEach(groupContainer => {
+        const gIndex = groupContainer.dataset.gidx;
+        const groupRule = config.groups[gIndex];
+        
+        let agegroupStr = groupRule.prefix === 'OPEN' ? 'OPEN' : `${groupRule.prefix}-${groupRule.limit}`;
+        if (groupRule.custom) agegroupStr += ` ${groupRule.custom}`;
+
+        let apparatusStr = [];
+        if(groupRule.p) apparatusStr.push('Pole');
+        if(groupRule.r) apparatusStr.push('Rope');
+        if(groupRule.h) apparatusStr.push('Hanging');
+        const mainApparatus = apparatusStr.length > 0 ? apparatusStr[0] : ''; 
+
+        const rows = groupContainer.querySelectorAll('.flex.items-center');
+        rows.forEach(row => {
+            const nameInput = row.querySelector('.reg-ath-name');
+            const dobInput = row.querySelector('.reg-ath-dob');
+            const name = nameInput.value.trim();
+            const dob = dobInput.value;
+
+            if (name || dob) { 
+                if (!name || !dob) {
+                    hasValidationErrors = true;
+                    row.querySelector('.reg-ath-error').textContent = "Name & Birthdate required.";
+                    row.querySelector('.reg-ath-error').classList.replace('text-green-600', 'text-red-500');
+                } else {
+                    const valRes = validatePlayerAge(dob, config.academicYear, groupRule);
+                    if (!valRes.valid) {
+                        hasValidationErrors = true;
+                    } else {
+                        athletesToSubmit.push({
+                            name: name,
+                            team: finalTeamName,
+                            agegroup: agegroupStr,
+                            gender: groupRule.gender,
+                            dob: dob,
+                            apparatus: mainApparatus 
+                        });
+                    }
+                }
+            }
+        });
+    });
+
+    if (hasValidationErrors) {
+        err.textContent = "Please fix the highlighted age errors before submitting.";
+        err.classList.remove('hidden');
+        return;
+    }
+
+    if (athletesToSubmit.length === 0) {
+        err.textContent = "You must enter at least one athlete to register.";
+        err.classList.remove('hidden');
+        return;
+    }
+
+    try {
+        btn.disabled = true;
+        btn.textContent = "Submitting...";
+
+        await addDoc(collection(db, `/artifacts/${__app_id}/public/data/registrations`), {
+            competitionId: compId,
+            clubName: clubName,
+            teamName: finalTeamName,
+            academicYear: config.academicYear,
+            athletes: athletesToSubmit,
+            submittedAt: serverTimestamp()
+        });
+
+        document.getElementById('reg-form-container').classList.add('hidden');
+        document.getElementById('reg-form-success').classList.remove('hidden');
+
+    } catch(error) {
+        console.error(error);
+        err.textContent = "Failed to submit registration. " + error.message;
+        err.classList.remove('hidden');
+        btn.disabled = false;
+        btn.textContent = "Submit Registration";
+    }
+}
 // --- End Registration Logic ---
 
 function renderManageScorersModal() {
@@ -1357,17 +1600,17 @@ async function initializeAppWithAuth() {
     auth = getAuth(app);
     
     const bannerDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, 'global_settings');
-     unsubscribeBanner = onSnapshot(bannerDocRef, (docSnap) => {
-         if (docSnap.exists()) {
-             const data = docSnap.data();
-             if (data && data.bannerTexts) {
-                 bannerTexts = data.bannerTexts;
-                 startBannerRotation();
-                 if (bannerSettingsModal.classList.contains('active')) {
-                     renderBannerSettingsList();
-                 }
-             }
-         }
+    unsubscribeBanner = onSnapshot(bannerDocRef, (docSnap) => {
+        if (docSnap.exists()) {
+            const data = docSnap.data();
+            if (data && data.bannerTexts) {
+                bannerTexts = data.bannerTexts;
+                startBannerRotation();
+                if (bannerSettingsModal.classList.contains('active')) {
+                    renderBannerSettingsList();
+                }
+            }
+        }
     });
 
     onAuthStateChanged(auth, user => {
@@ -1429,17 +1672,17 @@ function listenForCompetitions() {
             if (currentUser && currentUser.email !== ADMIN_EMAIL) {
                 const pubQ = query(compsRef, where("published", "==", true));
                 getDocs(pubQ).then(pubSnap => {
-                     try {
-                         const pubComps = pubSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => c.id !== 'global_settings');
-                         pubComps.forEach(pc => {
-                             if (!competitions.find(c => c.id === pc.id)) competitions.push(pc);
-                         });
-                         buildLobby();
-                         loadingOverlay.style.display = 'none';
-                     } catch (err) {
-                         console.error("Error building lobby UI (Scorer view):", err);
-                         loadingOverlay.innerHTML = `<div class='text-center p-6'><p class='text-red-600 font-bold mb-2'>App Error</p><p class='text-sm text-slate-700 font-mono bg-slate-100 p-2 rounded'>${err.message}</p></div>`;
-                     }
+                    try {
+                        const pubComps = pubSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => c.id !== 'global_settings');
+                        pubComps.forEach(pc => {
+                            if (!competitions.find(c => c.id === pc.id)) competitions.push(pc);
+                        });
+                        buildLobby();
+                        loadingOverlay.style.display = 'none';
+                    } catch (err) {
+                        console.error("Error building lobby UI (Scorer view):", err);
+                        loadingOverlay.innerHTML = `<div class='text-center p-6'><p class='text-red-600 font-bold mb-2'>App Error</p><p class='text-sm text-slate-700 font-mono bg-slate-100 p-2 rounded'>${err.message}</p></div>`;
+                    }
                 }).catch(err => {
                     console.error("Error fetching published comps:", err);
                     loadingOverlay.innerHTML = `<div class='text-center p-6'><p class='text-red-600 font-bold mb-2'>Database Error</p><p class='text-sm text-slate-700 font-mono bg-slate-100 p-2 rounded'>${err.message}</p></div>`;
@@ -1556,7 +1799,6 @@ document.body.addEventListener('click', async (e) => {
         }
     }
     
-    // Banner Admin Settings
     if (target.closest('#admin-banner-btn')) {
         renderBannerSettingsList();
         bannerSettingsModal.classList.add('active');
@@ -1567,7 +1809,7 @@ document.body.addEventListener('click', async (e) => {
     }
     if (target.closest('#close-banner-modal')) bannerSettingsModal.classList.remove('active');
 
-    // --- REGISTRATION SETUP MODAL ---
+    // Registration Setup Nav
     if (target.closest('#setup-registration-btn')) {
         promptSecurityCode(() => {
             renderManageRegistrationModal();
@@ -1575,12 +1817,10 @@ document.body.addEventListener('click', async (e) => {
         });
         return;
     }
-
     if (target.closest('#close-reg-setup-btn')) {
         regSetupModal.classList.remove('active');
         return;
     }
-    
     if (target.closest('.remove-reg-row-btn')) {
         const row = target.closest('.reg-group-row');
         row.remove();
@@ -2280,15 +2520,15 @@ document.body.addEventListener('click', async (e) => {
 
         currentScoring = { athleteId: athlete.id, eventType: scoreBtn.dataset.type, scoreType: scoreBtn.dataset.scoreType };
         
-         let groupKey;
-         if (competitionSettings.type === 'invitational' && currentScoring.scoreType === 'comp2') {
-             groupKey = `Best Player - ${athlete.gender}`;
-         } else if (competitionSettings.type === 'invitational') {
-             const app = athlete.apparatus ? athlete.apparatus.charAt(0).toUpperCase() + athlete.apparatus.slice(1).toLowerCase() : 'Unknown';
-             groupKey = `${athlete.agegroup} / ${athlete.gender} / ${app}`;
-         } else {
-             groupKey = `${athlete.agegroup} / ${athlete.gender}`;
-         }
+        let groupKey;
+        if (competitionSettings.type === 'invitational' && currentScoring.scoreType === 'comp2') {
+            groupKey = `Best Player - ${athlete.gender}`;
+        } else if (competitionSettings.type === 'invitational') {
+            const app = athlete.apparatus ? athlete.apparatus.charAt(0).toUpperCase() + athlete.apparatus.slice(1).toLowerCase() : 'Unknown';
+            groupKey = `${athlete.agegroup} / ${athlete.gender} / ${app}`;
+        } else {
+            groupKey = `${athlete.agegroup} / ${athlete.gender}`;
+        }
         const state = competitionState[groupKey];
         const format = state?.judgeFormat || 'standard';
 
@@ -2323,14 +2563,14 @@ document.body.addEventListener('click', async (e) => {
     if (target.closest('#export-detailed-btn')) promptSecurityCode(() => handleExport(true));
     
     if (target.closest('#delete-comp-btn')) {
-         promptSecurityCode(() => {
-             showConfirm('Archive This Competition?', 'This will hide it from view. Contact Admin to restore within 24hrs.', async () => {
+        promptSecurityCode(() => {
+            showConfirm('Archive This Competition?', 'This will hide it from view. Contact Admin to restore within 24hrs.', async () => {
                 await setDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, currentCompetitionId), { isArchived: true, archivedAt: serverTimestamp() }, { merge: true });
             });
-         });
+        });
     }
     
-     const editBtn = target.closest('.edit-athlete-btn');
+    const editBtn = target.closest('.edit-athlete-btn');
     if (editBtn) {
         promptSecurityCode(() => {
             editingAthleteId = parseInt(editBtn.dataset.id, 10);
@@ -2841,5 +3081,17 @@ searchCompInput.addEventListener('input', () => {
     buildLobby();
 });
 
-// Initialization
-initializeAppWithAuth();
+// --- URL Parameter Initialization (For Phase 2 Public Link) ---
+const urlParams = new URLSearchParams(window.location.search);
+const registerCompId = urlParams.get('register');
+
+if (registerCompId) {
+    // Intercept normal load, hide header, show only Registration Form
+    document.getElementById('main-header').style.display = 'none';
+    const app = initializeApp(__firebase_config);
+    db = getFirestore(app);
+    switchPage('registration'); // Matches the key in `pages` mapping to `registration-page`
+    loadPublicRegistration(registerCompId);
+} else {
+    initializeAppWithAuth();
+}
