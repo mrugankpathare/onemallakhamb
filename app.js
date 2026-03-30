@@ -19,7 +19,7 @@ import { getFirestore, doc, onSnapshot, setDoc, deleteDoc, addDoc, collection, q
 const ADMIN_EMAIL = "mrugankpatharepersonal@gmail.com";
 let allAthletes = [], competitionSettings = {}, competitionState = {};
 let currentGroupKey = null, currentCompetitionId = null;
-let confirmAction = null, db, auth, currentUser = null, currentUserData = null;
+let confirmAction = null, db, auth, currentUser = null, userProfile = null;
 let competitions = [];
 let unsubscribeCompetition, unsubscribeLobby, unsubscribeBanner;
 let parsedRoster = null;
@@ -40,21 +40,20 @@ let editFinalistsGroupKey = null;
 // --- Page Elements ---
 const pages = { 
     login: document.getElementById('login-page'), 
-    onboarding: document.getElementById('onboarding-page'),
-    teamDashboard: document.getElementById('team-dashboard-page'),
-    playerDashboard: document.getElementById('player-dashboard-page'),
     lobby: document.getElementById('lobby-page'), 
     setup: document.getElementById('setup-page'), 
     dashboard: document.getElementById('dashboard-page'), 
     groupScoring: document.getElementById('group-scoring-page'), 
     finalsScoring: document.getElementById('finals-scoring-page'),
-    registration: document.getElementById('registration-page')
+    registration: document.getElementById('registration-page'),
+    portal: document.getElementById('user-portal-page')
 };
 
 const loadingOverlay = document.getElementById('loading-overlay');
 const userEmailSpan = document.getElementById('user-email');
 const loginBtn = document.getElementById('login-btn');
 const logoutBtn = document.getElementById('logout-btn');
+const navDashboardBtn = document.getElementById('nav-dashboard-btn');
 const createCompBtn = document.getElementById('create-comp-btn');
 const adminArchiveBtn = document.getElementById('admin-archive-btn');
 const loginError = document.getElementById('login-error');
@@ -151,7 +150,7 @@ const regSaveBtn = document.getElementById('save-reg-setup-btn');
 
 let currentScoring = {};
 
-// --- Globals functions exposure ---
+// --- Globals functions exposure (For inline HTML event handlers) ---
 window.toggleAccordion = function(id) {
     const el = document.getElementById(id);
     if(el) { el.classList.toggle('hidden'); }
@@ -167,30 +166,9 @@ const formatDate = (start, end) => {
 
 // --- Core Functions ---
 const switchPage = (pageId) => {
-    Object.values(pages).forEach(page => {
-        if(page) page.classList.remove('active');
-    });
-    setTimeout(() => { if(pages[pageId]) pages[pageId].classList.add('active'); }, 50);
+    Object.values(pages).forEach(page => page.classList.remove('active'));
+    setTimeout(() => pages[pageId]?.classList.add('active'), 50);
     loadingOverlay.style.display = 'none';
-};
-
-const routeUserByRole = (role) => {
-    // If we are currently trying to view a public registration page, intercept!
-    if (new URLSearchParams(window.location.search).get('register')) {
-        loadPublicRegistration(new URLSearchParams(window.location.search).get('register'));
-        return;
-    }
-
-    if (role === 'organizer') {
-        switchPage('lobby');
-    } else if (role === 'team' || role === 'coach') {
-        loadTeamDashboard();
-        switchPage('teamDashboard');
-    } else if (role === 'player') {
-        switchPage('playerDashboard');
-    } else {
-        switchPage('lobby');
-    }
 };
 
 const isAssignedScorer = (groupKey) => {
@@ -255,7 +233,7 @@ function startBannerRotation() {
         bannerRotatingText.textContent = "powered by Mallakhamb Ek Dhyas";
         return;
     }
-    if (!pages.lobby || !pages.lobby.classList.contains('active')) return;
+    if (!pages.lobby.classList.contains('active')) return;
 
     const updateText = () => {
         bannerRotatingText.classList.remove('fade-text');
@@ -397,8 +375,8 @@ function refreshAllCalculationsAndDisplays() {
         a.comp2_totalScore = (a.scores?.comp2?.P?.averageScore || 0) + (a.scores?.comp2?.R?.averageScore || 0) + (isHangingEligible(a) ? (a.scores?.comp2?.H?.averageScore || 0) : 0);
     });
     buildGroupSelectionDashboard();
-    if (pages.groupScoring && pages.groupScoring.classList.contains('active')) buildGroupScoringPage(currentGroupKey);
-    if (pages.finalsScoring && pages.finalsScoring.classList.contains('active')) buildFinalsScoringPage(currentGroupKey);
+    if (pages.groupScoring.classList.contains('active')) buildGroupScoringPage(currentGroupKey);
+    if (pages.finalsScoring.classList.contains('active')) buildFinalsScoringPage(currentGroupKey);
     
     buildRecentScoresWidget();
     displayFancyResults();
@@ -758,7 +736,7 @@ function buildLobby() {
 }
 
 
-// --- NEW REGISTRATION LOGIC ---
+// --- REGISTRATION & ONBOARDING LOGIC ---
 
 function validatePlayerAge(birthdateStr, academicYear, groupRule) {
     if (!birthdateStr) return { valid: true }; 
@@ -816,7 +794,7 @@ function renderManageRegistrationModal() {
     }
 }
 
-function addRegGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', custom: '', p: true, r: true, h: true }) {
+function addRegGroupRow(data = { prefix: 'U', limit: 14, gender: 'Both', custom: '', p: true, r: true, h: true }) {
     const id = Date.now() + Math.random().toString().slice(2, 6);
     const row = document.createElement('div');
     row.className = "grid grid-cols-1 md:grid-cols-12 gap-2 bg-white p-3 rounded-lg border border-slate-200 items-center shadow-sm reg-group-row";
@@ -952,14 +930,20 @@ document.getElementById('copy-reg-link-btn').addEventListener('click', () => {
     }, 2000);
 });
 
-// Phase 2: Load the Public Form
+// Load the Public Form
 async function loadPublicRegistration(compId) {
     try {
+        if (!currentUser) {
+            document.getElementById('reg-form-loading').classList.add('hidden');
+            document.getElementById('reg-auth-overlay').classList.remove('hidden');
+            return;
+        }
+
         const docRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, compId);
         const docSnap = await getDoc(docRef);
         
         if (!docSnap.exists()) {
-            showRegError("Competition not found.", "This registration link is invalid or expired.");
+            showRegError("Competition not found.");
             return;
         }
 
@@ -967,144 +951,157 @@ async function loadPublicRegistration(compId) {
         const config = comp.competitionSettings?.registrationConfig;
 
         if (!config || !config.enabled) {
-            showRegError("Registration Closed", "Registration is not currently open for this competition.");
+            showRegError("Registration is not currently open for this competition.");
             return;
         }
 
-        // AUTH CHECK - MUST BE LOGGED IN & BE A TEAM/COACH
-        if (!currentUser) {
-            showRegError("Login Required", "You must be logged in as a Team or Coach to register athletes.");
-            document.getElementById('reg-login-redirect-btn').classList.remove('hidden');
-            return;
-        }
-        if (!currentUserData || (currentUserData.role !== 'team' && currentUserData.role !== 'coach')) {
-            showRegError("Unauthorized Role", "Only Team Managers and Coaches can submit registrations.");
-            return;
-        }
-
+        document.getElementById('reg-auth-overlay').classList.add('hidden');
         document.getElementById('reg-form-loading').classList.add('hidden');
         document.getElementById('reg-form-container').classList.remove('hidden');
         
         document.getElementById('reg-comp-title').textContent = comp.name;
         document.getElementById('reg-comp-meta').textContent = `Academic Year: ${config.academicYear} • Live Registration`;
         
-        // Populate Club detail from Auth context
-        let clubName = currentUserData.name || currentUserData.teamName || "Your Club";
-        document.getElementById('reg-club-display-name').textContent = clubName;
+        if (userProfile && (userProfile.role === 'team' || userProfile.role === 'coach')) {
+             document.getElementById('reg-club-name').value = userProfile.teamName || userProfile.team || '';
+        }
+
+        if (config.allowMultipleTeams) {
+            document.getElementById('reg-team-designation-wrapper').classList.remove('hidden');
+        } else {
+            document.getElementById('reg-team-designation-wrapper').classList.add('hidden');
+        }
 
         buildPublicFormGroups(config, comp.competitionSettings.teamSize || 6);
 
-        document.getElementById('reg-submit-btn').onclick = () => submitRegistration(compId, config, clubName);
+        document.getElementById('reg-submit-btn').onclick = () => submitRegistration(compId, config);
 
     } catch(e) {
         console.error(e);
-        showRegError("Error", "Failed to load registration. Check your connection.");
+        showRegError("Failed to load registration. Check your connection.");
     }
 }
 
-document.getElementById('reg-login-redirect-btn').addEventListener('click', async () => {
-    try {
-        const provider = new GoogleAuthProvider();
-        await signInWithPopup(auth, provider);
-        // Page will auto-reload the registration view via onAuthStateChanged
-    } catch (error) {
-        console.error("Login failed", error);
-    }
-});
-
-function showRegError(title, msg) {
+function showRegError(msg) {
     document.getElementById('reg-form-loading').classList.add('hidden');
     document.getElementById('reg-form-error').classList.remove('hidden');
-    document.getElementById('reg-form-error-title').textContent = title;
     document.getElementById('reg-form-error-msg').textContent = msg;
 }
 
-// Generates A, B, C... labels
-const getTeamLetter = (index) => String.fromCharCode(65 + index); // 0=A, 1=B, etc.
+function getTeamLabel(index) {
+    if (index === 0) return "Main Team";
+    return `Team ${String.fromCharCode(64 + index)}`; // 1->A, 2->B, etc
+}
+
+function buildAthleteRowsHtml(teamSize, startIndex = 1) {
+    let html = '';
+    for(let i=0; i<teamSize; i++) {
+        html += `
+            <div class="flex flex-col md:flex-row gap-4 items-start md:items-center p-3 hover:bg-slate-50 rounded-lg border border-transparent transition-colors">
+                <div class="w-6 text-center text-slate-400 font-bold">${startIndex + i}</div>
+                <div class="flex-grow w-full">
+                    <input type="text" class="reg-ath-name w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none" placeholder="Athlete Name">
+                </div>
+                <div class="w-full md:w-40 shrink-0">
+                    <input type="date" class="reg-ath-dob w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none text-slate-600" title="Birthdate">
+                </div>
+                <div class="w-full md:w-48 shrink-0">
+                    <input type="email" class="reg-ath-email w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none" placeholder="Google Email (Connects Profile)">
+                </div>
+                <div class="w-full md:w-32 shrink-0">
+                    <input type="text" class="reg-ath-custom-val w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none" placeholder="Custom Details">
+                </div>
+                <div class="w-full md:w-24 mt-1 md:mt-0 reg-ath-error text-[10px] font-bold text-red-500 h-4 md:h-auto"></div>
+            </div>
+        `;
+    }
+    return html;
+}
 
 function buildPublicFormGroups(config, teamSize) {
     const wrapper = document.getElementById('reg-groups-wrapper');
     wrapper.innerHTML = '';
 
-    window.regGroupCounts = {}; // Track how many teams per group
-
     config.groups.forEach((g, gIndex) => {
-        window.regGroupCounts[gIndex] = 1; // Start with 1 team (Team A)
-        
         let title = '';
         if (g.prefix === 'OPEN') title = `OPEN ${g.gender}`;
         else title = `${g.prefix}-${g.limit} ${g.gender}`;
         if (g.custom) title += ` - ${g.custom}`;
 
-        const groupContainer = document.createElement('div');
-        groupContainer.className = "bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm reg-public-group";
-        groupContainer.dataset.gidx = gIndex;
-        groupContainer.dataset.title = title;
-        groupContainer.dataset.p = g.p;
-        groupContainer.dataset.r = g.r;
-        groupContainer.dataset.h = g.h;
-
-        const headerHtml = `
-            <div class="bg-slate-50 px-6 py-4 border-b border-slate-200 flex justify-between items-center">
-                <div>
-                    <h4 class="font-bold text-slate-800 text-lg">${title}</h4>
-                    <p class="text-xs text-slate-500">Max ${teamSize} athletes per sub-team. Apparatus: ${[g.p?'Pole':'', g.r?'Rope':'', g.h?'Hanging':''].filter(Boolean).join(', ')}</p>
+        let groupHtml = `
+            <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm reg-public-group mb-6" data-gidx="${gIndex}">
+                <div class="bg-slate-50 px-6 py-4 border-b border-slate-200 flex justify-between items-center">
+                    <div>
+                        <h4 class="font-bold text-slate-800 text-lg">${title}</h4>
+                        <p class="text-xs text-slate-500">Max ${teamSize} athletes per squad. Apparatus: ${[g.p?'Pole':'', g.r?'Rope':'', g.h?'Hanging':''].filter(Boolean).join(', ')}</p>
+                    </div>
                 </div>
-                ${config.allowMultipleTeams ? `<button class="add-subteam-btn bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold py-1.5 px-3 rounded-lg transition-colors" data-gidx="${gIndex}">+ Add Sub-Team</button>` : ''}
-            </div>
-            <div class="p-6 space-y-6 subteams-container" id="subteams-container-${gIndex}">
-                ${generateSubTeamHtml(gIndex, 0, teamSize)}
+                <div class="p-6">
+                    <div class="teams-wrapper" id="teams-wrapper-${gIndex}">
+                        <div class="reg-squad border border-slate-200 rounded-xl mb-6 bg-white overflow-hidden shadow-sm" data-squad-index="0">
+                            <div class="bg-indigo-50 px-4 py-2 border-b border-indigo-100"><h5 class="text-sm font-bold text-indigo-900">${getTeamLabel(0)}</h5></div>
+                            <div class="p-4 space-y-4">
+                                ${buildAthleteRowsHtml(teamSize)}
+                            </div>
+                        </div>
+                    </div>
+                    ${config.allowMultipleTeams ? `
+                    <div class="text-center mt-2">
+                        <button type="button" class="add-squad-btn text-sm font-bold text-indigo-600 bg-indigo-50 border border-indigo-200 py-2 px-6 rounded-lg hover:bg-indigo-100 transition-colors" data-gidx="${gIndex}" data-teamsize="${teamSize}">+ Add Extra Squad (B, C...)</button>
+                    </div>
+                    ` : ''}
+                </div>
             </div>
         `;
-        
-        groupContainer.innerHTML = headerHtml;
-        wrapper.appendChild(groupContainer);
+        wrapper.innerHTML += groupHtml;
     });
 
-    attachRegListeners(config);
+    document.querySelectorAll('.add-squad-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            const gIndex = e.target.dataset.gidx;
+            const size = parseInt(e.target.dataset.teamsize);
+            const wrapper = document.getElementById(`teams-wrapper-${gIndex}`);
+            const currentSquads = wrapper.querySelectorAll('.reg-squad').length;
+            
+            const div = document.createElement('div');
+            div.className = "reg-squad border border-slate-200 rounded-xl mb-6 bg-white overflow-hidden shadow-sm";
+            div.dataset.squadIndex = currentSquads;
+            div.innerHTML = `
+                <div class="bg-indigo-50 px-4 py-2 border-b border-indigo-100 flex justify-between items-center">
+                    <h5 class="text-sm font-bold text-indigo-900">${getTeamLabel(currentSquads)}</h5>
+                    <button type="button" class="text-red-500 hover:text-red-700 font-bold px-2 remove-squad-btn">&times;</button>
+                </div>
+                <div class="p-4 space-y-4">
+                    ${buildAthleteRowsHtml(size)}
+                </div>
+            `;
+            wrapper.appendChild(div);
+            attachValidationListeners(div, config.academicYear, config.groups[gIndex]);
+            
+            div.querySelector('.remove-squad-btn').addEventListener('click', () => {
+                div.remove();
+                // recalculate labels
+                Array.from(wrapper.querySelectorAll('.reg-squad')).forEach((squad, idx) => {
+                    squad.dataset.squadIndex = idx;
+                    squad.querySelector('h5').textContent = getTeamLabel(idx);
+                });
+            });
+        });
+    });
+
+    attachValidationListeners(document, config.academicYear, config.groups);
 }
 
-function generateSubTeamHtml(gIndex, teamIndex, teamSize) {
-    let letter = getTeamLetter(teamIndex);
-    let html = `
-        <div class="subteam-block border border-slate-200 rounded-xl p-4 bg-white shadow-sm relative" data-tidx="${teamIndex}">
-            ${teamIndex > 0 ? `<button class="remove-subteam-btn absolute top-3 right-3 text-red-500 hover:text-red-700 font-bold text-sm bg-red-50 w-6 h-6 rounded-full flex items-center justify-center transition-colors">&times;</button>` : ''}
-            <h5 class="text-sm font-bold text-indigo-700 mb-3 bg-indigo-50 inline-block px-3 py-1 rounded-md">Team ${letter}</h5>
-            <div class="space-y-3">
-    `;
-
-    for(let i=0; i<teamSize; i++) {
-        html += `
-            <div class="flex flex-col sm:flex-row gap-3 items-start sm:items-center p-2 hover:bg-slate-50 rounded-lg border border-transparent transition-colors">
-                <div class="w-6 text-center text-slate-400 font-bold text-xs">${i+1}</div>
-                <div class="flex-grow w-full">
-                    <input type="text" class="reg-ath-name w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none" placeholder="Athlete Name">
-                </div>
-                <div class="w-full sm:w-40 shrink-0">
-                    <input type="date" class="reg-ath-dob w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none text-slate-600" title="Birthdate">
-                </div>
-                <div class="w-full sm:w-32 shrink-0">
-                    <input type="text" class="reg-ath-custom w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none text-slate-600" placeholder="Notes (e.g. Para)">
-                </div>
-                <div class="w-full sm:w-auto mt-1 sm:mt-0 reg-ath-error text-[10px] font-bold text-red-500 h-4"></div>
-            </div>
-        `;
-    }
-    html += `</div></div>`;
-    return html;
-}
-
-function attachRegListeners(config) {
-    // Live age validation checking
-    document.getElementById('reg-groups-wrapper').addEventListener('change', (e) => {
-        if (e.target.classList.contains('reg-ath-dob')) {
+function attachValidationListeners(container, academicYear, groupsConfig) {
+    container.querySelectorAll('.reg-ath-dob').forEach(input => {
+        input.addEventListener('change', (e) => {
             const row = e.target.closest('.flex');
             const groupContainer = e.target.closest('.reg-public-group');
             const gIndex = groupContainer.dataset.gidx;
-            const groupRule = config.groups[gIndex];
+            const groupRule = Array.isArray(groupsConfig) ? groupsConfig[gIndex] : groupsConfig;
             const errorDiv = row.querySelector('.reg-ath-error');
             
-            const valRes = validatePlayerAge(e.target.value, config.academicYear, groupRule);
+            const valRes = validatePlayerAge(e.target.value, academicYear, groupRule);
             if (!valRes.valid && e.target.value) {
                 errorDiv.textContent = valRes.error;
                 e.target.classList.add('border-red-500', 'bg-red-50');
@@ -1113,37 +1110,22 @@ function attachRegListeners(config) {
                 errorDiv.classList.replace('text-red-500', 'text-green-600');
                 e.target.classList.remove('border-red-500', 'bg-red-50');
             }
-        }
-    });
-
-    // Add subteam logic
-    document.getElementById('reg-groups-wrapper').addEventListener('click', (e) => {
-        if (e.target.classList.contains('add-subteam-btn')) {
-            const gIndex = e.target.dataset.gidx;
-            const container = document.getElementById(`subteams-container-${gIndex}`);
-            const teamIndex = window.regGroupCounts[gIndex];
-            
-            // Get team size from somewhere - assume we can grab it from text or a global
-            // Since we don't have comp object here easily, let's just count inputs in team 0
-            const teamSize = container.querySelector('.subteam-block').querySelectorAll('.reg-ath-name').length;
-            
-            const newHtml = generateSubTeamHtml(gIndex, teamIndex, teamSize);
-            container.insertAdjacentHTML('beforeend', newHtml);
-            window.regGroupCounts[gIndex]++;
-        }
-
-        if (e.target.classList.contains('remove-subteam-btn')) {
-            const block = e.target.closest('.subteam-block');
-            block.remove();
-            // Note: Letters might skip (Team A, Team C) if they delete middle ones, but that's fine for now.
-        }
+        });
     });
 }
 
-async function submitRegistration(compId, config, clubName) {
+async function submitRegistration(compId, config) {
     const btn = document.getElementById('reg-submit-btn');
     const err = document.getElementById('reg-submit-error');
     err.classList.add('hidden');
+
+    const clubName = document.getElementById('reg-club-name').value.trim();
+    if (!clubName) {
+        err.textContent = "Institution / Club Name is required. Complete your profile first.";
+        err.classList.remove('hidden');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+    }
 
     const athletesToSubmit = [];
     let hasValidationErrors = false;
@@ -1161,27 +1143,30 @@ async function submitRegistration(compId, config, clubName) {
         if(groupRule.h) apparatusStr.push('Hanging');
         const mainApparatus = apparatusStr.length > 0 ? apparatusStr[0] : ''; 
 
-        const subTeams = groupContainer.querySelectorAll('.subteam-block');
-        
-        subTeams.forEach(subteam => {
-            const tIndex = subteam.dataset.tidx;
-            const teamDesignation = tIndex > 0 ? ` - Team ${getTeamLetter(tIndex)}` : '';
-            const finalTeamName = `${clubName}${teamDesignation}`;
+        const squads = groupContainer.querySelectorAll('.reg-squad');
+        squads.forEach(squad => {
+            const squadIdx = parseInt(squad.dataset.squadIndex);
+            let finalTeamName = clubName;
+            if (squadIdx > 0) finalTeamName += ` - ${getTeamLabel(squadIdx)}`;
 
-            const rows = subteam.querySelectorAll('.flex.items-center');
+            const rows = squad.querySelectorAll('.flex');
             rows.forEach(row => {
                 const nameInput = row.querySelector('.reg-ath-name');
                 const dobInput = row.querySelector('.reg-ath-dob');
-                const customInput = row.querySelector('.reg-ath-custom');
+                const emailInput = row.querySelector('.reg-ath-email');
+                const customInput = row.querySelector('.reg-ath-custom-val');
+                
+                if (!nameInput) return; // Ignore headers
                 
                 const name = nameInput.value.trim();
                 const dob = dobInput.value;
-                const customNote = customInput.value.trim();
+                const email = emailInput.value.trim().toLowerCase();
+                const customVal = customInput.value.trim();
 
                 if (name || dob) { 
                     if (!name || !dob) {
                         hasValidationErrors = true;
-                        row.querySelector('.reg-ath-error').textContent = "Name & Birthdate req.";
+                        row.querySelector('.reg-ath-error').textContent = "Name & Birthdate required.";
                         row.querySelector('.reg-ath-error').classList.replace('text-green-600', 'text-red-500');
                     } else {
                         const valRes = validatePlayerAge(dob, config.academicYear, groupRule);
@@ -1194,7 +1179,8 @@ async function submitRegistration(compId, config, clubName) {
                                 agegroup: agegroupStr,
                                 gender: groupRule.gender,
                                 dob: dob,
-                                customNotes: customNote,
+                                email: email,
+                                customField: customVal,
                                 apparatus: mainApparatus 
                             });
                         }
@@ -1220,42 +1206,14 @@ async function submitRegistration(compId, config, clubName) {
         btn.disabled = true;
         btn.textContent = "Submitting...";
 
-        // 1. Submit Registration to Competition
         await addDoc(collection(db, `/artifacts/${__app_id}/public/data/registrations`), {
             competitionId: compId,
             clubName: clubName,
-            submitterUid: currentUser.uid,
-            submitterEmail: currentUser.email,
             academicYear: config.academicYear,
             athletes: athletesToSubmit,
+            submittedBy: currentUser.uid,
             submittedAt: serverTimestamp()
         });
-
-        // 2. Save Athletes to Team's persistent Roster
-        if (currentUserData.teamId) {
-            const teamRef = doc(db, 'teams', currentUserData.teamId);
-            const teamDoc = await getDoc(teamRef);
-            let roster = [];
-            if (teamDoc.exists()) {
-                roster = teamDoc.data().roster || [];
-            }
-            
-            // Merge new athletes
-            athletesToSubmit.forEach(newAth => {
-                // Check if athlete already exists in roster by name + dob
-                const exists = roster.some(r => r.name === newAth.name && r.dob === newAth.dob);
-                if (!exists) {
-                    roster.push({
-                        name: newAth.name,
-                        dob: newAth.dob,
-                        gender: newAth.gender,
-                        addedAt: new Date().toISOString()
-                    });
-                }
-            });
-            
-            await setDoc(teamRef, { roster: roster }, { merge: true });
-        }
 
         document.getElementById('reg-form-container').classList.add('hidden');
         document.getElementById('reg-form-success').classList.remove('hidden');
@@ -1269,6 +1227,238 @@ async function submitRegistration(compId, config, clubName) {
     }
 }
 // --- End Registration Logic ---
+
+
+// --- User Profile & Dashboard Logic ---
+async function handleOnboardingSubmit() {
+    const role = document.querySelector('input[name="user-role"]:checked').value;
+    const errorEl = document.getElementById('ob-error');
+    errorEl.classList.add('hidden');
+
+    let profileData = {
+        role: role,
+        email: currentUser.email,
+        uid: currentUser.uid,
+        updatedAt: serverTimestamp()
+    };
+
+    if (role === 'team') {
+        const tName = document.getElementById('ob-team-name').value.trim();
+        if(!tName) { errorEl.textContent = "Team Name is required"; errorEl.classList.remove('hidden'); return; }
+        profileData = { ...profileData, 
+            teamName: tName,
+            address: document.getElementById('ob-team-address').value.trim(),
+            country: document.getElementById('ob-team-country').value.trim(),
+            state: document.getElementById('ob-team-state').value.trim(),
+            district: document.getElementById('ob-team-district').value.trim(),
+            pin: document.getElementById('ob-team-pin').value.trim(),
+            coachName: document.getElementById('ob-team-coach-name').value.trim(),
+            coachEmail: document.getElementById('ob-team-coach-email').value.trim()
+        };
+    } else if (role === 'coach' || role === 'player') {
+        const indName = document.getElementById('ob-ind-name').value.trim();
+        const indDob = document.getElementById('ob-ind-dob').value;
+        const indMobile = document.getElementById('ob-ind-mobile').value.trim();
+        const indCountry = document.getElementById('ob-ind-country').value.trim();
+        const indState = document.getElementById('ob-ind-state').value.trim();
+        const indDistrict = document.getElementById('ob-ind-district').value.trim();
+        const aadhar = document.getElementById('ob-ind-aadhar').value.trim();
+        
+        if(!indName || !indDob || !indMobile || !indCountry || !indState || !indDistrict || !aadhar) {
+            errorEl.textContent = "Please fill out all required fields marked with *"; 
+            errorEl.classList.remove('hidden'); return;
+        }
+
+        profileData = { ...profileData,
+            name: indName, dob: indDob, mobile: indMobile, country: indCountry, state: indState, district: indDistrict,
+            team: document.getElementById('ob-ind-team').value,
+            aadhar: aadhar,
+            mumbaiId: document.getElementById('ob-ind-mumbai-id').value.trim()
+        };
+    }
+
+    try {
+        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), profileData);
+        userProfile = profileData;
+        document.getElementById('onboarding-modal').classList.remove('active');
+        updateAuthUI(currentUser);
+        
+        if (registerCompId) {
+            loadPublicRegistration(registerCompId);
+        } else {
+            switchPage('lobby');
+        }
+    } catch (e) {
+        console.error(e);
+        errorEl.textContent = "Error saving profile.";
+        errorEl.classList.remove('hidden');
+    }
+}
+
+async function fetchTeamsByDistrict(district) {
+    if (!district) return [];
+    try {
+        const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
+        const q = query(usersRef, where("role", "==", "team"), where("district", "==", district));
+        const snap = await getDocs(q);
+        return snap.docs.map(d => d.data().teamName);
+    } catch(e) {
+        console.error("Error fetching teams", e);
+        return [];
+    }
+}
+
+async function buildUserPortal() {
+    if (!userProfile || !currentUser) return;
+    document.getElementById('portal-user-role').textContent = userProfile.role;
+    const content = document.getElementById('portal-content');
+    content.innerHTML = '<div class="text-center py-12"><div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto"></div><p class="mt-4 text-slate-500">Loading data...</p></div>';
+
+    try {
+        const compsRef = collection(db, `/artifacts/${__app_id}/public/data/competitions`);
+        const pubSnap = await getDocs(query(compsRef, where("published", "==", true)));
+        const allPublishedComps = pubSnap.docs.map(d => ({id: d.id, ...d.data()})).filter(c=>c.id !== 'global_settings');
+
+        if (userProfile.role === 'player') {
+            let myHistory = [];
+            allPublishedComps.forEach(comp => {
+                if(comp.allAthletes) {
+                    const me = comp.allAthletes.find(a => a.email && a.email.toLowerCase() === currentUser.email.toLowerCase() || a.name.toLowerCase() === userProfile.name.toLowerCase());
+                    if (me) {
+                        myHistory.push({ compName: comp.name, date: comp.startDate || comp.date, team: me.team, data: me });
+                    }
+                }
+            });
+
+            if (myHistory.length === 0) {
+                content.innerHTML = `<div class="bg-blue-50 p-6 rounded-xl text-center text-blue-800"><h3 class="font-bold mb-2">No Records Found</h3><p class="text-sm">Your email (${currentUser.email}) hasn't been linked to any competition rosters yet. Make sure your team manager includes your email when registering.</p></div>`;
+            } else {
+                myHistory.sort((a,b) => new Date(b.date) - new Date(a.date));
+                content.innerHTML = `
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                        <div class="lg:col-span-1 space-y-6">
+                            <div class="bg-indigo-600 text-white p-6 rounded-2xl shadow-lg">
+                                <h3 class="text-2xl font-bold">${userProfile.name}</h3>
+                                <p class="text-indigo-200">${userProfile.team || 'Independent'}</p>
+                                <div class="mt-4 pt-4 border-t border-indigo-500 grid grid-cols-2 gap-4">
+                                    <div><p class="text-[10px] uppercase tracking-wider text-indigo-300">Competitions</p><p class="text-xl font-bold">${myHistory.length}</p></div>
+                                    <div><p class="text-[10px] uppercase tracking-wider text-indigo-300">District</p><p class="font-medium">${userProfile.district}</p></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="lg:col-span-2">
+                            <h3 class="text-xl font-bold text-slate-800 mb-4">Competition History</h3>
+                            <div class="space-y-4">
+                                ${myHistory.map(h => {
+                                    const score1 = h.data.comp1_totalScore ? h.data.comp1_totalScore.toFixed(3) : 'N/A';
+                                    const score2 = h.data.comp2_totalScore ? h.data.comp2_totalScore.toFixed(3) : 'N/A';
+                                    return `
+                                    <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4 hover:border-blue-300 transition-colors">
+                                        <div>
+                                            <h4 class="font-bold text-slate-800">${h.compName}</h4>
+                                            <p class="text-xs text-slate-500">${formatDate(h.date)} • Rep: ${h.team}</p>
+                                        </div>
+                                        <div class="flex gap-4">
+                                            <div class="bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-100 text-center"><span class="block text-[10px] text-slate-400 font-bold uppercase">Comp 1</span><span class="font-mono font-bold text-slate-700">${score1}</span></div>
+                                            <div class="bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-100 text-center"><span class="block text-[10px] text-slate-400 font-bold uppercase">Comp 2</span><span class="font-mono font-bold text-blue-600">${score2}</span></div>
+                                        </div>
+                                    </div>`;
+                                }).join('')}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+        } else if (userProfile.role === 'team' || userProfile.role === 'coach') {
+            const teamIdentifier = userProfile.teamName || userProfile.team;
+            let rosterMembers = new Set();
+            let teamComps = [];
+
+            allPublishedComps.forEach(comp => {
+                if(comp.allAthletes) {
+                    const myAthletes = comp.allAthletes.filter(a => a.team && a.team.toLowerCase().includes(teamIdentifier.toLowerCase()));
+                    if (myAthletes.length > 0) {
+                        teamComps.push({ compName: comp.name, date: comp.startDate || comp.date, players: myAthletes.length });
+                        myAthletes.forEach(a => rosterMembers.add(a.name));
+                    }
+                }
+            });
+
+            content.innerHTML = `
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div class="lg:col-span-1 space-y-6">
+                        <div class="bg-blue-600 text-white p-6 rounded-2xl shadow-lg">
+                            <h3 class="text-xl font-bold mb-1">${teamIdentifier}</h3>
+                            <p class="text-blue-200 text-sm mb-4">${userProfile.district || 'Unspecified District'}</p>
+                            <div class="grid grid-cols-2 gap-4 border-t border-blue-500 pt-4">
+                                <div><p class="text-[10px] uppercase tracking-wider text-blue-300">Total Athletes</p><p class="text-2xl font-bold">${rosterMembers.size}</p></div>
+                                <div><p class="text-[10px] uppercase tracking-wider text-blue-300">Events Participated</p><p class="text-2xl font-bold">${teamComps.length}</p></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="lg:col-span-2">
+                        <h3 class="text-xl font-bold text-slate-800 mb-4">Event Analytics</h3>
+                        ${teamComps.length === 0 ? '<p class="text-slate-500 italic">No participation history found for this team yet.</p>' : `
+                            <div class="space-y-3 max-h-96 overflow-y-auto pr-2">
+                                ${teamComps.map(tc => `
+                                    <div class="flex justify-between items-center p-4 bg-white border border-slate-200 rounded-xl shadow-sm">
+                                        <div><h4 class="font-bold text-slate-800">${tc.compName}</h4><p class="text-xs text-slate-500">${formatDate(tc.date)}</p></div>
+                                        <div class="text-right"><span class="bg-blue-50 text-blue-700 font-bold px-3 py-1 rounded-lg text-sm">${tc.players} Athletes fielded</span></div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        `}
+                    </div>
+                </div>
+            `;
+        } else {
+             content.innerHTML = `<div class="p-6 bg-slate-50 rounded-xl text-center"><p>Welcome, Organizer! Use the lobby to create and manage your events.</p></div>`;
+        }
+
+    } catch (e) {
+        console.error(e);
+        content.innerHTML = '<p class="text-red-500 text-center">Failed to load portal data.</p>';
+    }
+}
+
+// Ensure the UI opens Onboarding if no profile
+document.querySelectorAll('input[name="user-role"]').forEach(r => {
+    r.addEventListener('change', (e) => {
+        const role = e.target.value;
+        if(role === 'team') {
+            document.getElementById('onboarding-team-fields').classList.remove('hidden');
+            document.getElementById('onboarding-individual-fields').classList.add('hidden');
+        } else if (role === 'coach' || role === 'player') {
+            document.getElementById('onboarding-team-fields').classList.add('hidden');
+            document.getElementById('onboarding-individual-fields').classList.remove('hidden');
+        } else {
+            document.getElementById('onboarding-team-fields').classList.add('hidden');
+            document.getElementById('onboarding-individual-fields').classList.add('hidden');
+        }
+    });
+});
+
+document.getElementById('ob-ind-district').addEventListener('blur', async (e) => {
+    const dist = e.target.value.trim();
+    if(dist) {
+        if(dist.toLowerCase() === 'mumbai upanagar') document.getElementById('ob-ind-mumbai-wrap').classList.remove('hidden');
+        else document.getElementById('ob-ind-mumbai-wrap').classList.add('hidden');
+
+        const teams = await fetchTeamsByDistrict(dist);
+        const teamSelect = document.getElementById('ob-ind-team');
+        const warn = document.getElementById('ob-ind-team-warn');
+        if(teams.length > 0) {
+            teamSelect.innerHTML = teams.map(t=>`<option value="${t}">${t}</option>`).join('');
+            warn.classList.add('hidden');
+        } else {
+            teamSelect.innerHTML = `<option value="">No registered teams in ${dist}</option>`;
+            warn.classList.remove('hidden');
+        }
+    }
+});
+
+document.getElementById('save-onboarding-btn').addEventListener('click', handleOnboardingSubmit);
+
 
 function renderManageScorersModal() {
     try {
@@ -1340,8 +1530,8 @@ function buildGroupSelectionDashboard() {
         }
     });
 
-    if(groupSelectionDashboard) groupSelectionDashboard.innerHTML = '';
-    if(bestPlayerDashboard) bestPlayerDashboard.innerHTML = '';
+    groupSelectionDashboard.innerHTML = '';
+    bestPlayerDashboard.innerHTML = '';
     
     const sortedGroups = Object.keys(competitionState).sort();
     
@@ -1405,7 +1595,7 @@ function buildGroupSelectionDashboard() {
                 </div>
                 ${bpControlHtml}
             `;
-            if(bestPlayerDashboard) bestPlayerDashboard.appendChild(card);
+            bestPlayerDashboard.appendChild(card);
             return; 
         }
 
@@ -1495,19 +1685,17 @@ function buildGroupSelectionDashboard() {
                 </div>
             </div>
             ${controlHtml}`;
-        if(groupSelectionDashboard) groupSelectionDashboard.appendChild(card);
+        groupSelectionDashboard.appendChild(card);
     });
     
     if (dbStateChanged) {
         saveStateToFirestore({ competitionState });
     }
 
-    if (bestPlayerSection) {
-        if (hasBestPlayerGroups && competitionSettings.type === 'invitational' && competitionSettings.runComp2) {
-            bestPlayerSection.classList.remove('hidden');
-        } else {
-            bestPlayerSection.classList.add('hidden');
-        }
+    if (hasBestPlayerGroups && competitionSettings.type === 'invitational' && competitionSettings.runComp2) {
+        bestPlayerSection.classList.remove('hidden');
+    } else {
+        bestPlayerSection.classList.add('hidden');
     }
 }
 
@@ -1747,248 +1935,72 @@ async function initializeAppWithAuth() {
 
     onAuthStateChanged(auth, async user => {
         currentUser = user;
-        
         if (user) {
-            userEmailSpan.textContent = user.email;
-            loginBtn.classList.add('hidden');
-            logoutBtn.classList.remove('hidden');
-            
-            if (user.email === ADMIN_EMAIL) {
-                document.body.classList.add('is-admin');
+            try {
+                const profileDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid));
+                if (!profileDoc.exists() && user.email !== ADMIN_EMAIL) {
+                    document.getElementById('ob-ind-email').value = user.email;
+                    document.getElementById('onboarding-modal').classList.add('active');
+                } else {
+                    userProfile = profileDoc.exists() ? profileDoc.data() : { role: 'admin' };
+                    updateAuthUI(user);
+                    if (registerCompId) {
+                        loadPublicRegistration(registerCompId);
+                    } else if (currentCompetitionId) {
+                        refreshAllCalculationsAndDisplays(); 
+                    } else {
+                        listenForCompetitions(); 
+                    }
+                }
+            } catch (e) {
+                console.error("Profile check error", e);
             }
-
-            // Check if user has completed onboarding
-            const userDoc = await getDoc(doc(db, 'users', user.uid));
-            if (!userDoc.exists()) {
-                switchPage('onboarding');
-                return;
-            }
-
-            currentUserData = userDoc.data();
-            document.getElementById('nav-dashboard-btn').classList.remove('hidden');
-
-            if (currentUserData.role === 'organizer') {
-                createCompBtn.classList.remove('hidden');
-                if (getFeaturedBanner) getFeaturedBanner.classList.remove('hidden');
-            }
-
-            // If we're looking at a public reg form, don't change the page. Load it instead.
-            const urlParams = new URLSearchParams(window.location.search);
-            if (urlParams.get('register')) {
-                loadPublicRegistration(urlParams.get('register'));
-                return;
-            }
-
-            // Route based on role
-            routeUserByRole(currentUserData.role);
-            
-            if (currentCompetitionId) {
-                refreshAllCalculationsAndDisplays(); 
-            }
-            listenForCompetitions(); 
-
         } else {
-            currentUserData = null;
-            document.body.classList.remove('is-owner', 'is-admin');
-            document.getElementById('nav-dashboard-btn').classList.add('hidden');
-            userEmailSpan.textContent = 'Guest';
-            loginBtn.classList.remove('hidden');
-            logoutBtn.classList.add('hidden');
-            createCompBtn.classList.add('hidden');
-            if (getFeaturedBanner) getFeaturedBanner.classList.add('hidden');
-            
-            const urlParams = new URLSearchParams(window.location.search);
-            if (urlParams.get('register')) {
-                switchPage('registration');
-                loadPublicRegistration(urlParams.get('register'));
-            } else {
-                listenForCompetitions(); 
+            userProfile = null;
+            updateAuthUI(user);
+            if (!registerCompId) listenForCompetitions();
+            if (!user && !currentCompetitionId && !registerCompId) {
                 switchPage('lobby');
             }
         }
     });
 }
 
-// --- ONBOARDING LOGIC ---
-const updateOnboardingForm = (role) => {
-    document.getElementById('ob-role').value = role;
-    
-    // Toggle Fields
-    const teamFields = document.querySelectorAll('.ob-team-only');
-    const personFields = document.querySelectorAll('.ob-person-only');
-    const addressField = document.getElementById('ob-address-group');
-    const nameLabel = document.getElementById('ob-name-label');
-
-    if (role === 'team') {
-        nameLabel.innerHTML = 'Team / Club Name <span class="text-red-500">*</span>';
-        addressField.classList.remove('hidden');
-        teamFields.forEach(el => el.classList.remove('hidden'));
-        personFields.forEach(el => el.classList.add('hidden'));
-    } else if (role === 'coach' || role === 'player') {
-        nameLabel.innerHTML = 'Full Name <span class="text-red-500">*</span>';
-        addressField.classList.add('hidden');
-        teamFields.forEach(el => el.classList.add('hidden'));
-        personFields.forEach(el => el.classList.remove('hidden'));
-        loadTeamsForDropdown();
-    } else {
-        // Organizer
-        nameLabel.innerHTML = 'Name / Organization <span class="text-red-500">*</span>';
-        addressField.classList.add('hidden');
-        teamFields.forEach(el => el.classList.add('hidden'));
-        personFields.forEach(el => el.classList.add('hidden'));
-    }
-}
-
-document.querySelectorAll('.role-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-        const role = e.currentTarget.dataset.role;
-        updateOnboardingForm(role);
-        document.getElementById('role-selection-step').classList.add('hidden');
-        document.getElementById('profile-form-step').classList.remove('hidden');
-    });
-});
-
-document.getElementById('back-to-roles-btn').addEventListener('click', () => {
-    document.getElementById('profile-form-step').classList.add('hidden');
-    document.getElementById('role-selection-step').classList.remove('hidden');
-});
-
-document.getElementById('ob-district').addEventListener('change', loadTeamsForDropdown);
-
-async function loadTeamsForDropdown() {
-    const district = document.getElementById('ob-district').value.trim();
-    const select = document.getElementById('ob-team-select');
-    
-    // Toggle Mumbai Upanagar specific ID field
-    const mumbaiGroup = document.getElementById('ob-mumbai-group');
-    if (district.toLowerCase() === 'mumbai upanagar') {
-        mumbaiGroup.classList.remove('hidden');
-    } else {
-        mumbaiGroup.classList.add('hidden');
-    }
-
-    if (!district) {
-        select.innerHTML = '<option value="">Enter district to load teams...</option>';
-        return;
-    }
-    
-    select.innerHTML = '<option value="">Loading...</option>';
-    try {
-        const q = query(collection(db, 'teams'), where("district", "==", district));
-        const snap = await getDocs(q);
-        if (snap.empty) {
-            select.innerHTML = '<option value="">No teams found in this district.</option>';
+function updateAuthUI(user) {
+    document.body.classList.remove('is-owner', 'is-admin');
+    if (user) {
+        userEmailSpan.textContent = user.email;
+        loginBtn.classList.add('hidden');
+        logoutBtn.classList.remove('hidden');
+        
+        if (userProfile && userProfile.role !== 'player') {
+            createCompBtn.classList.remove('hidden');
         } else {
-            select.innerHTML = '<option value="">Select your team...</option>' + 
-                snap.docs.map(doc => `<option value="${doc.id}">${doc.data().name}</option>`).join('');
-        }
-    } catch(e) {
-        select.innerHTML = '<option value="">Error loading teams.</option>';
-    }
-}
-
-document.getElementById('onboarding-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btn = document.getElementById('ob-submit-btn');
-    const err = document.getElementById('ob-error');
-    err.classList.add('hidden');
-    btn.disabled = true;
-    btn.textContent = 'Saving...';
-
-    const role = document.getElementById('ob-role').value;
-    
-    const profileData = {
-        uid: currentUser.uid,
-        email: currentUser.email,
-        role: role,
-        name: document.getElementById('ob-name').value.trim(),
-        country: document.getElementById('ob-country').value.trim(),
-        state: document.getElementById('ob-state').value.trim(),
-        district: document.getElementById('ob-district').value.trim(),
-        createdAt: serverTimestamp()
-    };
-
-    try {
-        if (role === 'team') {
-            profileData.address = document.getElementById('ob-address').value.trim();
-            profileData.pinCode = document.getElementById('ob-pincode').value.trim();
-            profileData.coachName = document.getElementById('ob-coach-name').value.trim();
-            profileData.coachEmail = document.getElementById('ob-coach-email').value.trim();
-
-            // Create team document
-            const teamRef = await addDoc(collection(db, 'teams'), {
-                name: profileData.name,
-                address: profileData.address,
-                country: profileData.country,
-                state: profileData.state,
-                district: profileData.district,
-                pinCode: profileData.pinCode,
-                coachName: profileData.coachName,
-                coachEmail: profileData.coachEmail,
-                roster: [],
-                ownerUid: currentUser.uid
-            });
-            profileData.teamId = teamRef.id;
+            createCompBtn.classList.add('hidden');
         }
 
-        if (role === 'coach' || role === 'player') {
-            profileData.dob = document.getElementById('ob-dob').value;
-            profileData.mobile = document.getElementById('ob-mobile').value.trim();
-            profileData.aadhar = document.getElementById('ob-aadhar').value.trim();
-            profileData.teamId = document.getElementById('ob-team-select').value;
-            
-            if (profileData.district.toLowerCase() === 'mumbai upanagar') {
-                profileData.mumbaiUpanagarId = document.getElementById('ob-mumbai-id').value.trim();
-            }
+        if (userProfile && userProfile.role !== 'admin') {
+            navDashboardBtn.classList.remove('hidden');
+        } else {
+            navDashboardBtn.classList.add('hidden');
         }
 
-        // Save User Doc
-        await setDoc(doc(db, 'users', currentUser.uid), profileData);
-        currentUserData = profileData;
+        if (getFeaturedBanner) getFeaturedBanner.classList.remove('hidden');
         
-        // Setup Dash buttons
-        if (role === 'organizer') createCompBtn.classList.remove('hidden');
-        document.getElementById('nav-dashboard-btn').classList.remove('hidden');
-
-        routeUserByRole(role);
-        
-    } catch(error) {
-        console.error(error);
-        err.textContent = "Failed to save profile: " + error.message;
-        err.classList.remove('hidden');
-        btn.disabled = false;
-        btn.textContent = 'Create Profile';
-    }
-});
-// --- END ONBOARDING ---
-
-// --- DASHBOARDS (Team / Player) ---
-document.getElementById('nav-dashboard-btn').addEventListener('click', () => {
-    if(currentUserData) routeUserByRole(currentUserData.role);
-});
-
-async function loadTeamDashboard() {
-    if(!currentUserData || !currentUserData.teamId) return;
-    try {
-        const teamDoc = await getDoc(doc(db, 'teams', currentUserData.teamId));
-        if (teamDoc.exists()) {
-            const data = teamDoc.data();
-            document.getElementById('team-dash-name').textContent = data.name;
-            
-            const tbody = document.getElementById('team-roster-tbody');
-            if (data.roster && data.roster.length > 0) {
-                tbody.innerHTML = data.roster.map(a => `
-                    <tr class="hover:bg-slate-50 border-b border-slate-50 last:border-0">
-                        <td class="px-4 py-3 font-bold text-slate-800">${a.name}</td>
-                        <td class="px-4 py-3 text-slate-600">${a.dob || '-'}</td>
-                        <td class="px-4 py-3 text-slate-600">${a.gender || '-'}</td>
-                        <td class="px-4 py-3"><span class="bg-slate-100 text-slate-500 text-[10px] px-2 py-1 rounded font-mono">${a.email || 'Unlinked'}</span></td>
-                    </tr>
-                `).join('');
-            }
+        if (user.email === ADMIN_EMAIL) {
+            document.body.classList.add('is-admin');
         }
-    } catch(e) {
-        console.error("Error loading team dashboard", e);
+        
+        if (currentCompetitionId) {
+            refreshAllCalculationsAndDisplays(); 
+        }
+    } else {
+        userEmailSpan.textContent = 'Guest';
+        loginBtn.classList.remove('hidden');
+        logoutBtn.classList.add('hidden');
+        createCompBtn.classList.add('hidden');
+        navDashboardBtn.classList.add('hidden');
+        if (getFeaturedBanner) getFeaturedBanner.classList.add('hidden');
     }
 }
 
@@ -2097,7 +2109,1345 @@ function selectCompetition(competitionId) {
     } else {
         currentCompetitionId = null;
         document.body.classList.remove('is-owner');
-        if(currentUserData) routeUserByRole(currentUserData.role);
-        else switchPage('lobby');
+        switchPage('lobby');
     }
+}
+
+// --- Listeners ---
+document.body.addEventListener('change', (e) => {
+     if (e.target.id === 'group-filter-team') {
+         activeTeamFilter = e.target.value;
+         applyTeamFilter(activeTeamFilter, '#group-scoring-tbody');
+     }
+});
+
+document.body.addEventListener('click', async (e) => {
+    const target = e.target;
+    
+    if (target.closest('#login-btn') || target.closest('#reg-google-login-btn')) {
+        loginError.textContent = '';
+        loginError.classList.add('hidden');
+        try {
+            const provider = new GoogleAuthProvider();
+            await signInWithPopup(auth, provider);
+        } catch (error) {
+            console.error("Google Sign-in Error:", error);
+            if(loginError) {
+                loginError.textContent = error.message;
+                loginError.classList.remove('hidden');
+            }
+        }
+    }
+    if (target.closest('#logout-btn')) signOut(auth);
+    
+    if (target.closest('#nav-dashboard-btn')) {
+        switchPage('portal');
+        buildUserPortal();
+    }
+
+    if (target.closest('#back-to-lobby-btn') || target.closest('#back-to-lobby-btn-setup') || target.closest('#back-to-lobby-btn-dash') || target.closest('.back-to-dashboard-btn')) {
+        if (target.closest('#back-to-lobby-btn') || target.closest('#back-to-lobby-btn-setup') || target.closest('#back-to-lobby-btn-dash')) {
+            selectCompetition(null);
+        } else {
+            switchPage('dashboard');
+        }
+    }
+    if (target.closest('#create-comp-btn')) switchPage('setup');
+    
+    if (target.closest('#admin-archive-btn')) {
+        showArchivedAdmin = !showArchivedAdmin;
+        buildLobby();
+    }
+    
+    if (target.closest('#admin-banner-btn')) {
+        renderBannerSettingsList();
+        bannerSettingsModal.classList.add('active');
+    }
+    if (target.closest('#add-banner-text-btn')) {
+        const text = newBannerTextInput.value.trim();
+        if (text) { bannerTexts.push(text); newBannerTextInput.value = ''; renderBannerSettingsList(); saveBannerSettings(); }
+    }
+    if (target.closest('#close-banner-modal')) bannerSettingsModal.classList.remove('active');
+
+    // Registration Setup Nav
+    if (target.closest('#setup-registration-btn')) {
+        promptSecurityCode(() => {
+            renderManageRegistrationModal();
+            regSetupModal.classList.add('active');
+        });
+        return;
+    }
+    if (target.closest('#close-reg-setup-btn')) {
+        regSetupModal.classList.remove('active');
+        return;
+    }
+    if (target.closest('.remove-reg-row-btn')) {
+        const row = target.closest('.reg-group-row');
+        row.remove();
+        return;
+    }
+
+    // Manage Scorers Modal
+    if (target.closest('#manage-scorers-dash-btn')) {
+        promptSecurityCode(() => {
+            renderManageScorersModal();
+            document.getElementById('manage-scorers-modal').classList.add('active');
+        });
+        return;
+    }
+
+    if (target.closest('#close-scorers-btn')) {
+        document.getElementById('manage-scorers-modal').classList.remove('active');
+        return;
+    }
+
+    if (target.closest('#add-scorer-btn')) {
+        const emailInput = document.getElementById('new-scorer-email');
+        const email = emailInput.value.trim().toLowerCase();
+        if (!email) { alert("Please enter a valid email."); return; }
+        
+        const selectedGroups = Array.from(document.querySelectorAll('.scorer-group-cb:checked')).map(cb => cb.value);
+        if (selectedGroups.length === 0) { alert("Please select at least one group."); return; }
+
+        if (!competitionSettings) competitionSettings = {};
+        if (!competitionSettings.scorers) competitionSettings.scorers = {};
+        competitionSettings.scorers[email] = selectedGroups;
+        
+        saveStateToFirestore({ competitionSettings }).then(() => {
+            emailInput.value = '';
+            document.querySelectorAll('.scorer-group-cb').forEach(cb => cb.checked = false);
+            renderScorersList();
+        });
+        return;
+    }
+
+    const removeScorerBtn = target.closest('.remove-scorer-btn');
+    if (removeScorerBtn) {
+        const email = removeScorerBtn.dataset.email;
+        if (confirm(`Remove scorer ${email}?`)) {
+            if(competitionSettings && competitionSettings.scorers) {
+                delete competitionSettings.scorers[email];
+                saveStateToFirestore({ competitionSettings }).then(() => {
+                    renderScorersList();
+                });
+            }
+        }
+        return;
+    }
+    
+    // Setup & Comp Creation
+    if (target.closest('#start-comp-btn') && !target.closest('#start-comp-btn').disabled) {
+        const btn = target.closest('#start-comp-btn');
+        btn.disabled = true;
+        setupError.textContent = '';
+        setupError.classList.add('hidden');
+
+        try {
+            const competitionName = competitionNameInput.value.trim();
+            const startDate = document.getElementById('competition-start-date').value;
+            const endDate = document.getElementById('competition-end-date').value;
+            const passcode = organizerPasscodeInput.value.trim();
+            
+            const compsRef = collection(db, `/artifacts/${__app_id}/public/data/competitions`);
+            const q = query(compsRef, where("name", "==", competitionName));
+            const querySnapshot = await getDocs(q);
+
+            if (!querySnapshot.empty) {
+                setupError.textContent = "A competition with this name already exists.";
+                setupError.classList.remove('hidden');
+                btn.disabled = false;
+                return;
+            }
+
+            const compType = document.querySelector('input[name="comp-type"]:checked').value;
+            let settings = {};
+            const commonSettings = {
+                 teamSize: parseInt(teamMaxSizeInput.value) || 6,
+                 teamCount: parseInt(teamCountScoresInput.value) || 5,
+                 passcode: passcode,
+                 scorers: {} 
+            };
+
+            if (compType === 'invitational') {
+                settings = {
+                    ...commonSettings,
+                    type: compType,
+                    runComp1: true,
+                    runComp2: bestPlayerCheckbox.checked, 
+                    runComp3: false,
+                    bestPlayerCount: parseInt(bestPlayerQualifiersInput.value) || 1
+                };
+            } else {
+                settings = { 
+                    ...commonSettings,
+                    type: compType,
+                    runComp1: document.getElementById('comp1').checked, 
+                    runComp2: document.getElementById('comp2').checked, 
+                    runComp3: document.getElementById('comp3').checked
+                };
+            }
+            
+            const grouped = {};
+            const parsedGenders = new Set();
+            
+            if (parsedRoster) {
+                parsedRoster.forEach(a => { 
+                    parsedGenders.add(a.gender);
+                    let key;
+                    if (compType === 'invitational') {
+                        const app = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
+                        key = `${a.agegroup} / ${a.gender} / ${app}`;
+                    } else {
+                        key = `${a.agegroup} / ${a.gender}`;
+                    }
+                    grouped[key] = true; 
+                });
+            }
+            
+            const state = {};
+            Object.keys(grouped).forEach(key => { 
+                state[key] = { 
+                    phase: 'comp1_scoring', 
+                    qualifiers: {}, 
+                    comp2_declared: false, 
+                    comp3_declared: false, 
+                    comp2_locked: false, 
+                    comp3_locked: false,
+                    judgeFormat: 'standard',
+                    formatSubmitted: false
+                }; 
+            });
+
+            if (settings.type === 'invitational' && settings.runComp2) {
+                parsedGenders.forEach(g => {
+                    state[`Best Player - ${g}`] = {
+                        phase: 'finals_scoring',
+                        qualifiers: { comp2_all_round: [] },
+                        comp2_declared: true, 
+                        comp3_declared: true,
+                        comp2_locked: false,
+                        comp3_locked: false,
+                        judgeFormat: 'standard',
+                        formatSubmitted: false
+                    };
+                });
+            }
+            
+            const newComp = { name: competitionName, startDate: startDate, endDate: endDate, ownerId: currentUser.uid, ownerEmail: currentUser.email, createdAt: serverTimestamp(), allAthletes: parsedRoster || [], competitionSettings: settings, competitionState: state, imageUrl: competitionImageBase64, published: publishCompCheckbox.checked, isArchived: false, isFeatured: false };
+            
+            const newDocRef = await addDoc(collection(db, `/artifacts/${__app_id}/public/data/competitions`), newComp);
+            selectCompetition(newDocRef.id);
+        } catch (error) {
+            console.error("Error creating competition:", error);
+            setupError.textContent = `Error: ${error.message}`;
+            setupError.classList.remove('hidden');
+            btn.disabled = false;
+        }
+    }
+
+    if (target.closest('#edit-comp-btn')) {
+        promptSecurityCode(() => {
+            const comp = competitions.find(c => c.id === currentCompetitionId);
+            if (!comp) return;
+            document.getElementById('edit-comp-name').value = comp.name || '';
+            document.getElementById('edit-comp-start-date').value = comp.startDate || comp.date || '';
+            document.getElementById('edit-comp-end-date').value = comp.endDate || comp.date || '';
+            
+            const preview = document.getElementById('edit-comp-image-preview');
+            if (comp.imageUrl) {
+                preview.src = comp.imageUrl;
+                preview.classList.remove('hidden');
+                editingCompImageBase64 = comp.imageUrl;
+            } else {
+                preview.src = '';
+                preview.classList.add('hidden');
+                editingCompImageBase64 = null;
+            }
+            
+            document.getElementById('edit-comp-upload-error').textContent = '';
+            document.getElementById('edit-comp-image-input').value = '';
+            document.getElementById('edit-comp-modal').classList.add('active');
+        });
+    }
+
+    if (target.closest('#cancel-comp-edit-btn')) {
+        document.getElementById('edit-comp-modal').classList.remove('active');
+    }
+
+    if (target.closest('#save-comp-edit-btn')) {
+        const name = document.getElementById('edit-comp-name').value.trim();
+        const startDate = document.getElementById('edit-comp-start-date').value;
+        const endDate = document.getElementById('edit-comp-end-date').value;
+        if (!name || !startDate || !endDate) return;
+
+        await saveStateToFirestore({
+            name: name,
+            startDate: startDate,
+            endDate: endDate,
+            date: startDate,
+            imageUrl: editingCompImageBase64
+        });
+        document.getElementById('edit-comp-modal').classList.remove('active');
+    }
+    
+    const editRanksBtn = target.closest('.edit-ranks-btn');
+    if (editRanksBtn) {
+        editRanksGroupKey = editRanksBtn.dataset.group;
+        const state = competitionState[editRanksGroupKey];
+        document.getElementById('edit-ranks-group-name').textContent = editRanksGroupKey;
+        
+        const tbody = document.getElementById('edit-ranks-tbody');
+        const athletes = allAthletes.filter(a => {
+            if (competitionSettings.type === 'invitational' && editRanksGroupKey.startsWith('Best Player')) {
+                return state.qualifiers?.comp2_all_round?.includes(a.id);
+            } else if (competitionSettings.type === 'invitational') {
+                const app = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
+                return `${a.agegroup} / ${a.gender} / ${app}` === editRanksGroupKey;
+            } else {
+                return `${a.agegroup} / ${a.gender}` === editRanksGroupKey;
+            }
+        });
+
+        let scoreField = 'comp1_totalScore';
+        if (competitionSettings.type === 'invitational' && editRanksGroupKey.startsWith('Best Player')) {
+            scoreField = 'comp2_totalScore';
+        } else if (competitionSettings.type !== 'invitational' && competitionSettings.runComp2 && state.phase === 'finals_scoring' && state.comp2_declared) {
+            scoreField = 'comp2_totalScore';
+        }
+        
+        const scoredAthletes = athletes.filter(a => a[scoreField] > 0);
+        scoredAthletes.sort((a,b) => b[scoreField] - a[scoreField]);
+
+        tbody.innerHTML = scoredAthletes.map((a, i) => {
+            const defaultRank = i + 1;
+            const manualRank = (state.manualRanks && state.manualRanks[a.id]) ? state.manualRanks[a.id] : defaultRank;
+            return `
+                <tr>
+                    <td class="px-4 py-2 font-medium">${a.name}</td>
+                    <td class="px-4 py-2 text-right font-mono" data-score="${a[scoreField]}">${a[scoreField].toFixed(3)}</td>
+                    <td class="px-4 py-2">
+                        <input type="number" min="1" class="manual-rank-input w-full text-center border rounded p-1" data-id="${a.id}" value="${manualRank}">
+                    </td>
+                </tr>
+            `;
+        }).join('');
+        
+        document.getElementById('edit-ranks-error').classList.add('hidden');
+        document.getElementById('edit-ranks-modal').classList.add('active');
+    }
+
+    if (target.closest('#cancel-ranks-btn')) {
+        document.getElementById('edit-ranks-modal').classList.remove('active');
+    }
+
+    if (target.closest('#save-ranks-btn')) {
+        const inputs = document.querySelectorAll('.manual-rank-input');
+        let valid = true;
+        const ranksArray = [];
+
+        inputs.forEach(input => {
+            const row = input.closest('tr');
+            const score = parseFloat(row.querySelector('td[data-score]').dataset.score);
+            ranksArray.push({
+                id: parseInt(input.dataset.id),
+                score: score,
+                rank: parseInt(input.value) || 1
+            });
+        });
+
+        for (let i = 1; i < ranksArray.length; i++) {
+            const prev = ranksArray[i-1];
+            const curr = ranksArray[i];
+            
+            if (curr.score < prev.score && curr.rank <= prev.rank) {
+                valid = false;
+                document.getElementById('edit-ranks-error').textContent = `Validation failed: Score ${curr.score.toFixed(3)} cannot have rank ${curr.rank} if score ${prev.score.toFixed(3)} has rank ${prev.rank}.`;
+                document.getElementById('edit-ranks-error').classList.remove('hidden');
+                break;
+            }
+            if (curr.score === prev.score && curr.rank < prev.rank) {
+                 valid = false;
+                 document.getElementById('edit-ranks-error').textContent = `Validation failed: Equal scores must have equal ranks, or logically incremented.`;
+                 document.getElementById('edit-ranks-error').classList.remove('hidden');
+                 break;
+            }
+        }
+
+        if (valid) {
+            const newManualRanks = {};
+            ranksArray.forEach(item => {
+                newManualRanks[item.id] = item.rank;
+            });
+            
+            competitionState[editRanksGroupKey].manualRanks = newManualRanks;
+            await saveStateToFirestore({ competitionState });
+            document.getElementById('edit-ranks-modal').classList.remove('active');
+            refreshAllCalculationsAndDisplays();
+        }
+    }
+
+    const resetFormatBtn = target.closest('.admin-reset-format-btn');
+    if (resetFormatBtn) {
+        const groupKey = resetFormatBtn.dataset.groupKey;
+        if (confirm(`Admin Action: This will let you edit the format for ${groupKey}. Proceed?`)) {
+            competitionState[groupKey].formatSubmitted = false;
+            saveStateToFirestore({ competitionState });
+            refreshAllCalculationsAndDisplays();
+        }
+    }
+
+    const editFinalistsBtn = target.closest('.edit-finalists-btn');
+    if (editFinalistsBtn) {
+        editFinalistsGroupKey = editFinalistsBtn.dataset.groupKey;
+        const gender = editFinalistsGroupKey.split(' - ')[1];
+        const state = competitionState[editFinalistsGroupKey];
+        document.getElementById('edit-finalists-group-name').textContent = editFinalistsGroupKey;
+        
+        const athletesOfGender = allAthletes.filter(a => a.gender === gender);
+        athletesOfGender.sort((a, b) => a.name.localeCompare(b.name));
+
+        const currentQualifiers = state.qualifiers?.comp2_all_round || [];
+
+        document.getElementById('edit-finalists-list').innerHTML = athletesOfGender.map(a => `
+            <label class="flex items-center p-2 hover:bg-slate-100 rounded cursor-pointer border border-transparent hover:border-slate-200">
+                <input type="checkbox" class="finalist-checkbox w-4 h-4 text-purple-600 rounded mr-3" value="${a.id}" ${currentQualifiers.includes(a.id) ? 'checked' : ''}>
+                <span class="text-sm font-medium text-slate-700">${a.name} <span class="text-xs text-slate-400">(${a.team})</span></span>
+            </label>
+        `).join('');
+
+        document.getElementById('edit-finalists-modal').classList.add('active');
+    }
+
+    if (target.closest('#cancel-finalists-btn')) {
+        document.getElementById('edit-finalists-modal').classList.remove('active');
+    }
+
+    if (target.closest('#save-finalists-btn')) {
+        const checkboxes = document.querySelectorAll('.finalist-checkbox');
+        const newQualifiers = [];
+        checkboxes.forEach(cb => {
+            if (cb.checked) {
+                const id = parseInt(cb.value);
+                newQualifiers.push(id);
+                const ath = allAthletes.find(a => a.id === id);
+                if (ath && !ath.scores.comp2) {
+                    ath.scores.comp2 = {};
+                }
+            }
+        });
+
+        competitionState[editFinalistsGroupKey].qualifiers.comp2_all_round = newQualifiers;
+        await saveStateToFirestore({ competitionState, allAthletes });
+        document.getElementById('edit-finalists-modal').classList.remove('active');
+        refreshAllCalculationsAndDisplays();
+    }
+    
+    const restoreCompBtn = target.closest('.restore-comp-btn');
+    if (restoreCompBtn) {
+        e.stopPropagation();
+        if(confirm("Restore this competition?")) {
+            const id = restoreCompBtn.dataset.id;
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, id), { isArchived: false }, { merge: true });
+        }
+    }
+
+    const permDeleteBtn = target.closest('.perm-delete-btn');
+    if (permDeleteBtn) {
+        e.stopPropagation();
+        if (confirm("Permanently delete this competition? This CANNOT be undone.")) {
+            await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, permDeleteBtn.dataset.id));
+        }
+    }
+
+    const featureBtn = target.closest('.toggle-feature-btn');
+    if (featureBtn) {
+        e.stopPropagation();
+        const id = featureBtn.dataset.id;
+        const isFeat = featureBtn.dataset.featured === 'true';
+        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, id), { isFeatured: !isFeat }, { merge: true });
+    }
+
+    const deleteLobbyBtn = target.closest('.delete-comp-lobby-btn');
+    if (deleteLobbyBtn) {
+         e.stopPropagation(); 
+         alert("Please enter the dashboard and select 'Delete' from the top right to safely remove this competition.");
+    }
+    
+    if(e.type === 'comp-card-click') {
+         selectCompetition(e.detail);
+    }
+
+    const viewBtn = target.closest('.view-comp-btn');
+    if (viewBtn) {
+        e.stopPropagation();
+        selectCompetition(viewBtn.dataset.id);
+    }
+
+    const viewComp1Btn = target.closest('.view-comp1-btn');
+    if (viewComp1Btn) {
+        const groupKey = viewComp1Btn.dataset.groupKey;
+        buildGroupScoringPage(groupKey); switchPage('groupScoring');
+    }
+
+    const groupBtn = target.closest('.group-btn');
+    if (groupBtn) {
+        const groupKey = groupBtn.dataset.groupKey;
+        const state = competitionState[groupKey];
+        if (state.phase === 'comp1_scoring') {
+            buildGroupScoringPage(groupKey); switchPage('groupScoring');
+        } else {
+            buildFinalsScoringPage(groupKey); switchPage('finalsScoring');
+        }
+    }
+
+    const unlockBtn = target.closest('.unlock-btn');
+    if (unlockBtn) {
+        const groupKey = unlockBtn.dataset.groupKey;
+        if (confirm(`Admin Action: Unlock scoring for ${groupKey}?`)) {
+            competitionState[groupKey].phase = 'comp1_scoring';
+            competitionState[groupKey].comp2_locked = false;
+            competitionState[groupKey].comp3_locked = false;
+            saveStateToFirestore({ competitionState });
+        }
+    }
+    
+    const deleteAthleteBtn = target.closest('.delete-athlete-btn');
+    if (deleteAthleteBtn) {
+        const id = parseInt(deleteAthleteBtn.dataset.id, 10);
+        const name = deleteAthleteBtn.dataset.name;
+        if (confirm(`Delete athlete ${name}? This will erase their scores entirely.`)) {
+            allAthletes = allAthletes.filter(a => a.id !== id);
+            saveStateToFirestore({ allAthletes });
+        }
+    }
+
+    const addAthleteBtn = target.closest('.add-athlete-btn');
+    if (addAthleteBtn) {
+        promptSecurityCode(() => {
+            addingAthleteGroupKey = addAthleteBtn.dataset.groupKey;
+            const age = addAthleteBtn.dataset.age;
+            const gender = addAthleteBtn.dataset.gender;
+            const app = addAthleteBtn.dataset.app;
+            
+            const modalEl = document.getElementById('add-athlete-modal');
+            modalEl.dataset.age = age;
+            modalEl.dataset.gender = gender;
+            modalEl.dataset.app = app;
+            
+            const teams = [...new Set(allAthletes.map(a => a.team))].sort();
+            
+            addAthleteGroupLabel.textContent = addingAthleteGroupKey;
+            addAthleteName.value = '';
+            addAthleteTeamSelect.innerHTML = teams.map(t => `<option value="${t}">${t}</option>`).join('') + '<option value="__new__">+ Add New Team</option>';
+            addAthleteTeamCustom.value = '';
+            
+            if (addAthleteTeamSelect.value === '__new__') {
+                addAthleteTeamCustom.classList.remove('hidden');
+            } else {
+                addAthleteTeamCustom.classList.add('hidden');
+            }
+            
+            addAthleteError.textContent = '';
+            addAthleteError.classList.add('hidden');
+            
+            modalEl.classList.add('active');
+        });
+    }
+
+    const addTeamBtn = target.closest('.add-team-btn');
+    if (addTeamBtn) {
+        promptSecurityCode(() => {
+            addingAthleteGroupKey = addTeamBtn.dataset.groupKey;
+            const age = addTeamBtn.dataset.age;
+            const gender = addTeamBtn.dataset.gender;
+            const app = addTeamBtn.dataset.app;
+            
+            const modalEl = document.getElementById('add-team-modal');
+            modalEl.dataset.age = age;
+            modalEl.dataset.gender = gender;
+            modalEl.dataset.app = app;
+
+            const teams = [...new Set(allAthletes.map(a => a.team))].sort();
+            
+            addTeamGroupLabel.textContent = addingAthleteGroupKey;
+            addTeamSelect.innerHTML = teams.map(t => `<option value="${t}">${t}</option>`).join('') + '<option value="__new__">+ Add New Team</option>';
+            addTeamCustom.value = '';
+            
+            if (addTeamSelect.value === '__new__') {
+                addTeamCustom.classList.remove('hidden');
+            } else {
+                addTeamCustom.classList.add('hidden');
+            }
+            
+            addTeamNamesArea.value = '';
+            addTeamError.textContent = '';
+            addTeamError.classList.add('hidden');
+            addTeamMaxLimit.textContent = competitionSettings.teamSize || 6;
+            
+            modalEl.classList.add('active');
+        });
+    }
+
+    const lockBtn = target.closest('.lock-btn');
+    if (lockBtn) {
+        promptSecurityCode(() => {
+            const groupKey = lockBtn.dataset.groupKey;
+            const text = competitionSettings.type === 'invitational' 
+                ? 'Finalize scores? Top players will move to Best Player Championship.' 
+                : 'Finalize scores and qualifiers? This cannot be undone.';
+            
+            showConfirm(`Lock ${groupKey}?`, text, () => {
+                const state = competitionState[groupKey];
+                state.phase = 'finals_scoring';
+                
+                let athletesInGroup;
+                if (competitionSettings.type === 'invitational') {
+                    athletesInGroup = allAthletes.filter(a => {
+                    const app = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
+                    return `${a.agegroup} / ${a.gender} / ${app}` === groupKey;
+                    });
+                } else {
+                    athletesInGroup = allAthletes.filter(a => `${a.agegroup} / ${a.gender}` === groupKey);
+                }
+                
+                const tieBreakerFn = a => (a.scores.comp1.P?.tieBreakerScore||0)+(a.scores.comp1.R?.tieBreakerScore||0)+(a.scores.comp1.H?.tieBreakerScore||0);
+                const eventTieBreakerFn = (a, event) => a.scores.comp1[event]?.tieBreakerScore || 0;
+
+                if (competitionSettings.type === 'invitational') {
+                    if (competitionSettings.runComp2) {
+                        const sampleAthlete = athletesInGroup[0];
+                        const allowsBestChamp = !sampleAthlete.hasOwnProperty('best-championship') || (sampleAthlete['best-championship'] && sampleAthlete['best-championship'].toLowerCase() === 'yes');
+                        
+                        if (allowsBestChamp) {
+                            const app = sampleAthlete.apparatus ? sampleAthlete.apparatus.charAt(0).toUpperCase() : 'P';
+                            const count = competitionSettings.bestPlayerCount || 1;
+                            const qualifiers = getQualifiers(athletesInGroup, a => a.scores.comp1[app]?.averageScore || 0, a => eventTieBreakerFn(a, app), count);
+                            
+                            const bpKey = `Best Player - ${sampleAthlete.gender}`;
+                            
+                            if (!competitionState[bpKey]) {
+                                competitionState[bpKey] = {
+                                    phase: 'finals_scoring', qualifiers: { comp2_all_round: [] },
+                                    comp2_declared: true, comp3_declared: true, comp2_locked: false, comp3_locked: false, judgeFormat: 'standard', formatSubmitted: false
+                                };
+                            }
+
+                            if(competitionState[bpKey]) {
+                                qualifiers.forEach(id => {
+                                    if(!competitionState[bpKey].qualifiers.comp2_all_round.includes(id)){
+                                        competitionState[bpKey].qualifiers.comp2_all_round.push(id);
+                                    }
+                                    const ath = allAthletes.find(a => a.id === id);
+                                    if (ath && !ath.scores.comp2) ath.scores.comp2 = {};
+                                });
+                            }
+                        }
+                    }
+                } else {
+                    state.qualifiers.comp2_all_round = getQualifiers(athletesInGroup, a => a.comp1_totalScore, tieBreakerFn, 18);
+                    state.qualifiers.comp3_pole = getQualifiers(athletesInGroup.filter(a => a.scores?.comp1?.P), a => a.scores.comp1.P.averageScore, a => eventTieBreakerFn(a, 'P'), 8);
+                    state.qualifiers.comp3_rope = getQualifiers(athletesInGroup.filter(a => a.scores?.comp1?.R), a => a.scores.comp1.R.averageScore, a => eventTieBreakerFn(a, 'R'), 8);
+                    state.qualifiers.comp3_hanging = getQualifiers(athletesInGroup.filter(a => a.scores?.comp1?.H && isHangingEligible(a)), a => a.scores.comp1.H.averageScore, a => eventTieBreakerFn(a, 'H'), 8);
+                }
+
+                if (!competitionSettings.runComp2) declareComp2FromComp1(groupKey);
+                if (competitionSettings.type !== 'invitational' && !competitionSettings.runComp3) declareComp3FromComp1(groupKey);
+                else saveStateToFirestore({ competitionState, allAthletes });
+            });
+        });
+    }
+    
+    const submitFormatBtn = target.closest('.submit-format-btn');
+    if (submitFormatBtn) {
+        promptSecurityCode(() => {
+            const groupKey = submitFormatBtn.dataset.groupKey;
+            const radios = document.querySelectorAll(`input[name="fmt-${groupKey.replace(/\s/g,'')}"]`);
+            let selected = 'standard';
+            radios.forEach(r => { if(r.checked) selected = r.value; });
+            
+            if(competitionState[groupKey]) {
+                competitionState[groupKey].judgeFormat = selected;
+                competitionState[groupKey].formatSubmitted = true;
+                
+                let athletesInGroup = [];
+                if (competitionSettings.type === 'invitational' && groupKey.startsWith('Best Player')) {
+                    const qualIds = competitionState[groupKey].qualifiers?.comp2_all_round || [];
+                    athletesInGroup = allAthletes.filter(a => qualIds.includes(a.id));
+                } else if (competitionSettings.type === 'invitational') {
+                    athletesInGroup = allAthletes.filter(a => {
+                        const app = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
+                        return `${a.agegroup} / ${a.gender} / ${app}` === groupKey;
+                    });
+                } else {
+                    athletesInGroup = allAthletes.filter(a => `${a.agegroup} / ${a.gender}` === groupKey);
+                }
+
+                let scoreTypesToRecalc = [];
+                if (competitionSettings.type === 'invitational') {
+                    if (groupKey.startsWith('Best Player')) {
+                        scoreTypesToRecalc = ['comp2'];
+                    } else {
+                        scoreTypesToRecalc = ['comp1'];
+                    }
+                } else {
+                    if (competitionState[groupKey].phase === 'comp1_scoring') scoreTypesToRecalc.push('comp1');
+                    if (!competitionState[groupKey].comp2_locked) scoreTypesToRecalc.push('comp2');
+                    if (!competitionState[groupKey].comp3_locked) scoreTypesToRecalc.push('comp3');
+                }
+
+                athletesInGroup.forEach(a => {
+                    if (a.scores) {
+                        scoreTypesToRecalc.forEach(scoreType => {
+                            if (a.scores[scoreType]) {
+                                ['P', 'R', 'H'].forEach(evt => {
+                                    if (a.scores[scoreType][evt]) {
+                                        const oldScore = a.scores[scoreType][evt];
+                                        if (typeof oldScore.averageScore !== 'undefined') {
+                                            const newScores = calculateScores({
+                                                j1: typeof oldScore.jScores?.[0] === 'number' ? oldScore.jScores[0] : NaN,
+                                                j2: typeof oldScore.jScores?.[1] === 'number' ? oldScore.jScores[1] : NaN,
+                                                j3: typeof oldScore.jScores?.[2] === 'number' ? oldScore.jScores[2] : NaN,
+                                                j4: typeof oldScore.jScores?.[3] === 'number' ? oldScore.jScores[3] : NaN,
+                                                superior: typeof oldScore.superior === 'number' ? oldScore.superior : NaN,
+                                                time: typeof oldScore.time === 'number' ? oldScore.time : 0,
+                                                deductions: typeof oldScore.deductions === 'number' ? oldScore.deductions : 0
+                                            }, selected);
+                                            newScores.timestamp = oldScore.timestamp || Date.now();
+                                            a.scores[scoreType][evt] = newScores;
+                                        }
+                                    }
+                                });
+                            }
+                        });
+                    }
+                });
+
+                saveStateToFirestore({ competitionState, allAthletes });
+                refreshAllCalculationsAndDisplays();
+            }
+        });
+    }
+    
+    const declareComp2Btn = target.closest('.declare-comp2-btn');
+    if (declareComp2Btn) {
+        promptSecurityCode(() => {
+            const groupKey = declareComp2Btn.dataset.groupKey;
+            const text = competitionSettings.type === 'invitational' ? 'Initialize Best Player Finalists?' : 'Declare Comp 2 Results?';
+            showConfirm(text, 'This cannot be undone.', () => declareComp2FromComp1(groupKey));
+        });
+    }
+
+    const declareComp3Btn = target.closest('.declare-comp3-btn');
+    if (declareComp3Btn) {
+        promptSecurityCode(() => {
+            const groupKey = declareComp3Btn.dataset.groupKey;
+            showConfirm('Declare Comp 3 Results?', 'Uses Comp 1 scores as final. Cannot be undone.', () => declareComp3FromComp1(groupKey));
+        });
+    }
+
+    const lockComp2Btn = target.closest('.lock-comp2-btn');
+    if(lockComp2Btn) {
+        promptSecurityCode(() => {
+            const groupKey = lockComp2Btn.dataset.groupKey;
+            const text = competitionSettings.type === 'invitational' || groupKey.startsWith('Best Player') ? 'Lock Championship Scores?' : 'Lock Comp 2?';
+            showConfirm(text, 'Scores will be final.', () => { 
+                competitionState[groupKey].comp2_locked = true; 
+                
+                if (groupKey.startsWith('Best Player')) {
+                    competitionState[groupKey].phase = 'finals_scoring';
+                }
+                saveStateToFirestore({competitionState}); 
+            });
+        });
+    }
+
+    const lockComp3Btn = target.closest('.lock-comp3-btn');
+    if(lockComp3Btn) {
+        promptSecurityCode(() => {
+            const groupKey = lockComp3Btn.dataset.groupKey;
+            showConfirm('Lock Comp 3?', 'Scores will be final.', () => { 
+                competitionState[groupKey].comp3_locked = true; 
+                saveStateToFirestore({competitionState}); 
+            });
+        });
+    }
+
+    const scoreBtn = target.closest('.score-btn');
+    if (scoreBtn) {
+        const athleteId = parseInt(scoreBtn.dataset.id, 10);
+        const athlete = allAthletes.find(a => a.id === athleteId);
+        if (!athlete) return;
+
+        currentScoring = { athleteId: athlete.id, eventType: scoreBtn.dataset.type, scoreType: scoreBtn.dataset.scoreType };
+        
+         let groupKey;
+         if (competitionSettings.type === 'invitational' && currentScoring.scoreType === 'comp2') {
+             groupKey = `Best Player - ${athlete.gender}`;
+         } else if (competitionSettings.type === 'invitational') {
+             const app = athlete.apparatus ? athlete.apparatus.charAt(0).toUpperCase() + athlete.apparatus.slice(1).toLowerCase() : 'Unknown';
+             groupKey = `${athlete.agegroup} / ${athlete.gender} / ${app}`;
+         } else {
+             groupKey = `${athlete.agegroup} / ${athlete.gender}`;
+         }
+        const state = competitionState[groupKey];
+        const format = state?.judgeFormat || 'standard';
+
+        if (format === '3_judge') {
+            modalJ1Label.textContent = 'J1 / Superior';
+            modalJ4Wrapper.style.display = 'none';
+            modalSuperiorWrapper.style.display = 'none';
+        } else {
+            modalJ1Label.textContent = 'Judge 1';
+            modalJ4Wrapper.style.display = 'block';
+            modalSuperiorWrapper.style.display = 'block';
+        }
+
+        const eventName = {P:'Pole',R:'Rope',H:'Hanging'}[currentScoring.eventType];
+        modalTitle.textContent = `Scoring ${eventName} (${currentScoring.scoreType.replace('comp','Comp ')}) - ${athlete.name}`;
+        const scoreData = athlete.scores?.[currentScoring.scoreType]?.[currentScoring.eventType];
+        Object.keys(modalInputs).forEach(k => modalInputs[k].value = '');
+        if(scoreData) { 
+            modalInputs.j1.value = scoreData.jScores?.[0] || ''; modalInputs.j2.value = scoreData.jScores?.[1] || ''; 
+            modalInputs.j3.value = scoreData.jScores?.[2] || '';
+            if (format !== '3_judge') {
+                modalInputs.j4.value = scoreData.jScores?.[3] || ''; 
+                modalInputs.superior.value = scoreData.superior || ''; 
+            }
+            modalInputs.time.value = scoreData.time || ''; 
+            modalInputs.deductions.value = scoreData.deductions || '0'; 
+        }
+        modal.classList.add('active');
+    }
+
+    if (target.closest('#export-summary-btn')) promptSecurityCode(() => handleExport(false));
+    if (target.closest('#export-detailed-btn')) promptSecurityCode(() => handleExport(true));
+    
+    if (target.closest('#delete-comp-btn')) {
+        promptSecurityCode(() => {
+            showConfirm('Archive This Competition?', 'This will hide it from view. Contact Admin to restore within 24hrs.', async () => {
+                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, currentCompetitionId), { isArchived: true, archivedAt: serverTimestamp() }, { merge: true });
+            });
+        });
+    }
+    
+    const editBtn = target.closest('.edit-athlete-btn');
+    if (editBtn) {
+        promptSecurityCode(() => {
+            editingAthleteId = parseInt(editBtn.dataset.id, 10);
+            const athlete = allAthletes.find(a => a.id === editingAthleteId);
+            if (athlete) {
+                editAthleteNameInput.value = athlete.name;
+                
+                const teams = [...new Set(allAthletes.map(a => a.team))].sort();
+                editAthleteTeamSelect.innerHTML = teams.map(t => `<option value="${t}">${t}</option>`).join('') + '<option value="__new__">+ Add New Team</option>';
+                if (teams.includes(athlete.team)) {
+                    editAthleteTeamSelect.value = athlete.team;
+                    editAthleteTeamCustom.classList.add('hidden');
+                } else {
+                     const opt = document.createElement('option'); opt.value = athlete.team; opt.text = athlete.team; opt.selected = true;
+                     editAthleteTeamSelect.insertBefore(opt, editAthleteTeamSelect.lastChild); editAthleteTeamCustom.classList.add('hidden');
+                }
+
+                const ages = [...new Set(allAthletes.map(a => a.agegroup))].sort();
+                editAthleteAgeSelect.innerHTML = ages.map(a => `<option value="${a}">${a}</option>`).join('') + '<option value="__new__">+ Custom</option>';
+                if (ages.includes(athlete.agegroup)) {
+                    editAthleteAgeSelect.value = athlete.agegroup;
+                    editAthleteAgeCustom.classList.add('hidden');
+                } else {
+                     const opt = document.createElement('option'); opt.value = athlete.agegroup; opt.text = athlete.agegroup; opt.selected = true;
+                     editAthleteAgeSelect.insertBefore(opt, editAthleteAgeSelect.lastChild); editAthleteAgeCustom.classList.add('hidden');
+                }
+
+                const genders = [...new Set(allAthletes.map(a => a.gender))].sort();
+                editAthleteGenderSelect.innerHTML = genders.map(g => `<option value="${g}">${g}</option>`).join('') + '<option value="__new__">+ Custom</option>';
+                if (genders.includes(athlete.gender)) {
+                    editAthleteGenderSelect.value = athlete.gender;
+                    editAthleteGenderCustom.classList.add('hidden');
+                } else {
+                     const opt = document.createElement('option'); opt.value = athlete.gender; opt.text = athlete.gender; opt.selected = true;
+                     editAthleteGenderSelect.insertBefore(opt, editAthleteGenderSelect.lastChild); editAthleteGenderCustom.classList.add('hidden');
+                }
+
+                editAthleteModal.classList.add('active');
+            }
+        });
+    }
+    if (target.closest('#publish-toggle-btn')) {
+        promptSecurityCode(() => {
+            const currentComp = competitions.find(c => c.id === currentCompetitionId);
+            const isCurrentlyPublished = currentComp.published;
+            showConfirm(
+                `${isCurrentlyPublished ? 'Unpublish' : 'Publish'} Competition?`, 
+                `${isCurrentlyPublished ? 'Hidden from lobby.' : 'Visible in lobby.'}`,
+                () => saveStateToFirestore({ published: !isCurrentlyPublished })
+            );
+        });
+    }
+
+     if (target.closest('#prev-page-btn')) {
+        if (lobbyCurrentPage > 1) {
+            lobbyCurrentPage--;
+            buildLobby();
+        }
+    }
+    if (target.closest('#next-page-btn')) {
+        const filteredComps = competitions.filter(comp => String(comp.name || '').toLowerCase().includes(String(searchCompInput.value || '').toLowerCase()));
+        const totalPages = Math.ceil(filteredComps.length / compsPerPage);
+        if (lobbyCurrentPage < totalPages) {
+            lobbyCurrentPage++;
+            buildLobby();
+        }
+    }
+});
+
+// Modal Select Change Events
+addAthleteTeamSelect.addEventListener('change', () => {
+    if (addAthleteTeamSelect.value === '__new__') {
+        addAthleteTeamCustom.classList.remove('hidden'); addAthleteTeamCustom.focus();
+    } else { addAthleteTeamCustom.classList.add('hidden'); }
+});
+
+addTeamSelect.addEventListener('change', () => {
+    if (addTeamSelect.value === '__new__') {
+        addTeamCustom.classList.remove('hidden'); addTeamCustom.focus();
+    } else { addTeamCustom.classList.add('hidden'); }
+});
+
+editAthleteTeamSelect.addEventListener('change', () => {
+     if (editAthleteTeamSelect.value === '__new__') {
+        editAthleteTeamCustom.classList.remove('hidden'); editAthleteTeamCustom.focus();
+    } else { editAthleteTeamCustom.classList.add('hidden'); }
+});
+editAthleteAgeSelect.addEventListener('change', () => {
+     if (editAthleteAgeSelect.value === '__new__') {
+        editAthleteAgeCustom.classList.remove('hidden'); editAthleteAgeCustom.focus();
+    } else { editAthleteAgeCustom.classList.add('hidden'); }
+});
+editAthleteGenderSelect.addEventListener('change', () => {
+     if (editAthleteGenderSelect.value === '__new__') {
+        editAthleteGenderCustom.classList.remove('hidden'); editAthleteGenderCustom.focus();
+    } else { editAthleteGenderCustom.classList.add('hidden'); }
+});
+
+// Add Bulk Team Save Logic
+document.getElementById('add-team-save-btn').addEventListener('click', () => {
+    let team = addTeamSelect.value;
+    if (team === '__new__') team = addTeamCustom.value.trim();
+    
+    const rawNames = addTeamNamesArea.value.split('\n').map(n => n.trim()).filter(n => n);
+    
+    if (!team || rawNames.length === 0) {
+        addTeamError.textContent = "Team name and at least one athlete name are required.";
+        addTeamError.classList.remove('hidden');
+        return;
+    }
+    
+    const modalEl = document.getElementById('add-team-modal');
+    const age = modalEl.dataset.age;
+    const gender = modalEl.dataset.gender;
+    const app = modalEl.dataset.app; 
+
+    const athletesInTeam = allAthletes.filter(a => a.team === team && a.agegroup === age && a.gender === gender);
+    const limit = competitionSettings.teamSize || 6;
+    
+    if (athletesInTeam.length + rawNames.length > limit) {
+         addTeamError.textContent = `Adding ${rawNames.length} players exceeds max limit (${limit}) for Team ${team}. Currently has ${athletesInTeam.length}.`;
+         addTeamError.classList.remove('hidden');
+         return;
+    }
+
+    let currentMaxId = allAthletes.length > 0 ? Math.max(...allAthletes.map(a => a.id)) : -1;
+    
+    rawNames.forEach(name => {
+        currentMaxId++;
+        const newAthlete = {
+            id: currentMaxId,
+            name: name,
+            team: team,
+            agegroup: age,
+            gender: gender,
+            scores: { comp1:{}, comp2:{}, comp3:{} }
+        };
+        if (competitionSettings.type === 'invitational' && app) {
+            newAthlete.apparatus = app;
+            newAthlete['best-championship'] = 'No'; 
+        }
+        allAthletes.push(newAthlete);
+    });
+
+    saveStateToFirestore({ allAthletes });
+    addTeamModal.classList.remove('active');
+});
+document.getElementById('add-team-cancel-btn').addEventListener('click', () => addTeamModal.classList.remove('active'));
+
+document.getElementById('add-athlete-save-btn').addEventListener('click', () => {
+     const name = addAthleteName.value.trim();
+     let team = addAthleteTeamSelect.value;
+     if (team === '__new__') team = addAthleteTeamCustom.value.trim();
+     
+     if (!name || !team) {
+         addAthleteError.textContent = "Name and Team required.";
+         addAthleteError.classList.remove('hidden');
+         return;
+     }
+     
+     const modalEl = document.getElementById('add-athlete-modal');
+     const age = modalEl.dataset.age;
+     const gender = modalEl.dataset.gender;
+     const app = modalEl.dataset.app; 
+
+     const athletesInTeam = allAthletes.filter(a => a.team === team && a.agegroup === age && a.gender === gender);
+     const limit = competitionSettings.teamSize || 6;
+     if (athletesInTeam.length >= limit) {
+         addAthleteError.textContent = `Team ${team} is full (Max ${limit}).`;
+         addAthleteError.classList.remove('hidden');
+         return;
+     }
+
+     const newId = allAthletes.length > 0 ? Math.max(...allAthletes.map(a => a.id)) + 1 : 0;
+     const newAthlete = {
+         id: newId,
+         name: name,
+         team: team,
+         agegroup: age,
+         gender: gender,
+         scores: { comp1:{}, comp2:{}, comp3:{} }
+     };
+     
+     if (competitionSettings.type === 'invitational') {
+         if (app) {
+             newAthlete.apparatus = app;
+             newAthlete['best-championship'] = 'No'; 
+         }
+     }
+
+     allAthletes.push(newAthlete);
+     saveStateToFirestore({ allAthletes });
+     addAthleteModal.classList.remove('active');
+});
+document.getElementById('add-athlete-cancel-btn').addEventListener('click', () => addAthleteModal.classList.remove('active'));
+
+document.getElementById('security-code-confirm-btn').addEventListener('click', () => {
+     const inputCode = securityCodeInput.value;
+     if (inputCode === competitionSettings.passcode) {
+         securityModal.classList.remove('active');
+         if (securityCallback) securityCallback();
+     } else {
+         securityCodeError.classList.remove('hidden');
+     }
+});
+document.getElementById('security-code-cancel-btn').addEventListener('click', () => {
+    securityModal.classList.remove('active');
+    securityCallback = null;
+});
+
+document.getElementById('modal-save-btn').addEventListener('click', () => {
+    const { athleteId, eventType, scoreType } = currentScoring;
+    const athlete = allAthletes.find(a => a.id === athleteId);
+    
+     let groupKey;
+     if (competitionSettings.type === 'invitational' && scoreType === 'comp2') {
+         groupKey = `Best Player - ${athlete.gender}`;
+     } else if (competitionSettings.type === 'invitational') {
+         const app = athlete.apparatus ? athlete.apparatus.charAt(0).toUpperCase() + athlete.apparatus.slice(1).toLowerCase() : 'Unknown';
+         groupKey = `${athlete.agegroup} / ${athlete.gender} / ${app}`;
+     } else {
+         groupKey = `${athlete.agegroup} / ${athlete.gender}`;
+     }
+    const state = competitionState[groupKey];
+    const format = state?.judgeFormat || 'standard';
+
+    const scores = calculateScores({
+        j1: parseFloat(modalInputs.j1.value), j2: parseFloat(modalInputs.j2.value),
+        j3: parseFloat(modalInputs.j3.value), j4: parseFloat(modalInputs.j4.value),
+        superior: parseFloat(modalInputs.superior.value), time: parseFloat(modalInputs.time.value),
+        deductions: parseFloat(modalInputs.deductions.value) || 0,
+    }, format);
+    
+    scores.timestamp = Date.now();
+
+    if (!athlete.scores) athlete.scores = {};
+    if (!athlete.scores[scoreType]) athlete.scores[scoreType] = {};
+    athlete.scores[scoreType][eventType] = scores;
+    modal.classList.remove('active');
+    saveStateToFirestore({ allAthletes });
+});
+
+document.getElementById('confirm-modal-cancel-btn').addEventListener('click', () => { confirmModal.classList.remove('active'); confirmAction = null; });
+document.getElementById('confirm-modal-confirm-btn').addEventListener('click', () => { if (typeof confirmAction === 'function') { confirmAction(); } confirmModal.classList.remove('active'); confirmAction = null; });
+
+const handleFormatChange = () => {
+    const isFederation = fedFormatRadio.checked;
+    const isInvitational = invitationalFormatRadio.checked;
+    federationOptions.classList.toggle('hidden', !isFederation);
+    invitationalOptions.classList.toggle('hidden', !isInvitational);
+    
+    if (isInvitational) {
+        csvInstruction.innerHTML = "Select CSV with columns: <code class='bg-slate-100 px-1 py-0.5 rounded text-slate-800 font-mono text-xs'>name, age group, team, gender, apparatus, best-championship</code>.";
+    } else {
+        csvInstruction.innerHTML = "Select CSV with columns: <code class='bg-slate-100 px-1 py-0.5 rounded text-slate-800 font-mono text-xs'>name, age group, team, gender</code>.";
+    }
+    validateSetup();
+};
+fedFormatRadio.addEventListener('change', handleFormatChange);
+invitationalFormatRadio.addEventListener('change', handleFormatChange);
+bestPlayerCheckbox.addEventListener('change', () => {
+     bestPlayerCountWrapper.classList.toggle('hidden', !bestPlayerCheckbox.checked);
+});
+
+document.getElementById('modal-cancel-btn').addEventListener('click', () => modal.classList.remove('active'));
+
+const parseCSV = (text) => {
+    const lines = text.trim().split('\n');
+    const headers = lines.shift().toLowerCase().trim().split(',').map(h => h.trim().replace(/\s+/g, ''));
+    const requiredBase = ['name', 'agegroup', 'team', 'gender'];
+    if (!requiredBase.every(h => headers.includes(h))) { 
+        uploadError.textContent = `CSV must have headers: name, age group, team, gender.`; return null; 
+    }
+    return lines.map((line, index) => {
+        const values = line.split(',');
+        const athlete = { id: index, scores: { comp1:{}, comp2:{}, comp3:{} } };
+        headers.forEach((h, i) => {
+            let val = values[i] ? values[i].trim() : '';
+            if (h === 'best-championship') h = 'best-championship'; 
+            athlete[h] = val;
+        });
+        return athlete;
+    });
+};
+csvFileInput.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (re) => { 
+        parsedRoster = parseCSV(re.target.result);
+        if(parsedRoster) {
+            uploadError.textContent = '';
+            validateSetup();
+        } else {
+            parsedRoster = null;
+        }
+    };
+    reader.readAsText(file);
+});
+
+function handleExport(isDetailed) {
+    const getGroupedAthletes = () => {
+        const grouped = {};
+        allAthletes.forEach(a => {
+            let keys = [];
+            if (competitionSettings.type === 'invitational') {
+                const app = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
+                keys.push(`${a.agegroup} / ${a.gender} / ${app}`);
+                const isBestChamp = a['best-championship'] && a['best-championship'].toLowerCase() === 'yes';
+                if(isBestChamp && competitionState[`Best Player - ${a.gender}`]) {
+                     keys.push(`Best Player - ${a.gender}`);
+                }
+            } else {
+                keys.push(`${a.agegroup} / ${a.gender}`);
+            }
+            keys.forEach(key => {
+                if (!grouped[key]) grouped[key] = [];
+                if (!grouped[key].some(existing => existing.id === a.id)) {
+                     grouped[key].push(a);
+                }
+            });
+        });
+        return grouped;
+    };
+
+    const groupedAthletes = getGroupedAthletes();
+
+    for (const groupKey in groupedAthletes) {
+        const athletesInGroup = groupedAthletes[groupKey];
+        const cleanGroupKey = groupKey.replace(/[\s/]/g, '_');
+
+        ['comp1', 'comp2'].forEach(compType => {
+            const totalScoreField = `${compType}_totalScore`;
+            const scoredAthletes = athletesInGroup.filter(a => a[totalScoreField] > 0);
+            if (scoredAthletes.length === 0) return;
+            
+            scoredAthletes.sort((a,b) => b[totalScoreField] - a[totalScoreField]);
+
+            let headers, rows;
+            if (isDetailed) {
+                headers = ['Rank', 'Name', 'Team', 'Pole_J1', 'Pole_J2', 'Pole_J3', 'Pole_J4', 'Pole_Sup', 'Pole_Time', 'Pole_TimeDed', 'Pole_OthDed', 'Pole_Avg', 'Pole_Base', 'Rope_J1', 'Rope_J2', 'Rope_J3', 'Rope_J4', 'Rope_Sup', 'Rope_Time', 'Rope_TimeDed', 'Rope_OthDed', 'Rope_Avg', 'Rope_Base', 'Hanging_J1', 'Hanging_J2', 'Hanging_J3', 'Hanging_J4', 'Hanging_Sup', 'Hanging_Time', 'Hanging_TimeDed', 'Hanging_OthDed', 'Hanging_Avg', 'Hanging_Base', 'Total_Score'];
+                rows = scoredAthletes.map((a, i) => {
+                    const p = a.scores?.[compType]?.P || {}; const r = a.scores?.[compType]?.R || {}; const h = a.scores?.[compType]?.H || {};
+                    return [i + 1, a.name, a.team, p.jScores?.[0]||'', p.jScores?.[1]||'', p.jScores?.[2]||'', p.jScores?.[3]||'', p.superior||'', p.time||'', p.timeDeduction||'', p.deductions||'', p.averageScore?.toFixed(3)||'', p.baseScore?.toFixed(3)||'', r.jScores?.[0]||'', r.jScores?.[1]||'', r.jScores?.[2]||'', r.jScores?.[3]||'', r.superior||'', r.time||'', r.timeDeduction||'', r.deductions||'', r.averageScore?.toFixed(3)||'', r.baseScore?.toFixed(3)||'', h.jScores?.[0]||'', h.jScores?.[1]||'', h.jScores?.[2]||'', h.jScores?.[3]||'', h.superior||'', h.time||'', h.timeDeduction||'', h.deductions||'', h.averageScore?.toFixed(3)||'', h.baseScore?.toFixed(3)||'', a[totalScoreField].toFixed(3)];
+                });
+            } else {
+                headers = ['Rank', 'Name', 'Team', 'Pole_Score', 'Rope_Score', 'Hanging_Score', 'Total_Score'];
+                rows = scoredAthletes.map((a, i) => [i + 1, a.name, a.team, a.scores?.[compType]?.P?.averageScore?.toFixed(3) || '0.000', a.scores?.[compType]?.R?.averageScore?.toFixed(3) || '0.000', a.scores?.[compType]?.H?.averageScore?.toFixed(3) || '0.000', a[totalScoreField].toFixed(3)]);
+            }
+            const csv = [headers.join(','), ...rows.map(row => row.map(val => `"${val}"`).join(','))].join('\n');
+            downloadCSV(csv, `${dashboardTitle.textContent}_${compType.replace('comp','Comp')}_AllRound_${cleanGroupKey}_${isDetailed ? 'Detailed' : 'Summary'}.csv`);
+        });
+
+        if (competitionSettings.type !== 'invitational') {
+            const comp3Scored = athletesInGroup.filter(a => a.scores?.comp3 && Object.keys(a.scores.comp3).length > 0);
+             if (comp3Scored.length > 0) {
+                ['P', 'R', 'H'].forEach(evt => {
+                    const eventName = {P:'Pole', R:'Rope', H:'Hanging'}[evt];
+                    const finalists = comp3Scored.filter(a => a.scores.comp3[evt]);
+                    if (finalists.length === 0) return;
+
+                    finalists.sort((a,b) => (b.scores.comp3[evt].averageScore - a.scores.comp3[evt].averageScore) || (b.scores.comp3[evt].tieBreakerScore - a.scores.comp3[evt].tieBreakerScore));
+                    
+                    let headers, rows;
+                    if (isDetailed) {
+                        headers = ['Rank', 'Name', 'Team', 'J1', 'J2', 'J3', 'J4', 'Superiority', 'Time', 'Time_Deduction', 'Other_Deductions', 'Average_Score', 'Base_Score'];
+                        rows = finalists.map((a, i) => { const s = a.scores.comp3[evt]; return [i + 1, a.name, a.team, s.jScores?.[0]||'', s.jScores?.[1]||'', s.jScores?.[2]||'', s.jScores?.[3]||'', s.superior||'', s.time||'', s.timeDeduction||'', s.deductions||'', s.averageScore?.toFixed(3)||'', s.baseScore?.toFixed(3)||'']; });
+                    } else {
+                        headers = ['Rank', 'Name', 'Team', 'Final_Score'];
+                        rows = finalists.map((a, i) => [i + 1, a.name, a.team, a.scores.comp3[evt].averageScore.toFixed(3)]);
+                    }
+                    const csv = [headers.join(','), ...rows.map(row => row.map(val => `"${val}"`).join(','))].join('\n');
+                    downloadCSV(csv, `${dashboardTitle.textContent}_Comp3_${eventName}_${cleanGroupKey}_${isDetailed ? 'Detailed' : 'Summary'}.csv`);
+                });
+             }
+        }
+    }
+}
+
+document.getElementById('edit-athlete-save-btn').addEventListener('click', () => {
+    const athlete = allAthletes.find(a => a.id === editingAthleteId);
+    if (athlete) {
+        athlete.name = editAthleteNameInput.value.trim();
+        
+        let newTeam = editAthleteTeamSelect.value;
+        if (newTeam === '__new__') newTeam = editAthleteTeamCustom.value.trim();
+        if (newTeam) athlete.team = newTeam;
+
+        let newAge = editAthleteAgeSelect.value;
+        if (newAge === '__new__') newAge = editAthleteAgeCustom.value.trim();
+        if (newAge) athlete.agegroup = newAge;
+
+        let newGender = editAthleteGenderSelect.value;
+        if (newGender === '__new__') newGender = editAthleteGenderCustom.value.trim();
+        if (newGender) athlete.gender = newGender;
+
+        let newGroupKey;
+        if (competitionSettings.type === 'invitational') {
+            const app = athlete.apparatus ? athlete.apparatus.charAt(0).toUpperCase() + athlete.apparatus.slice(1).toLowerCase() : 'Unknown';
+            newGroupKey = `${athlete.agegroup} / ${athlete.gender} / ${app}`;
+        } else {
+            newGroupKey = `${athlete.agegroup} / ${athlete.gender}`;
+        }
+        
+        if (!competitionState[newGroupKey]) {
+            competitionState[newGroupKey] = { 
+                phase: 'comp1_scoring', qualifiers: {}, comp2_declared: false, 
+                comp3_declared: false, comp2_locked: false, comp3_locked: false, 
+                judgeFormat: 'standard', formatSubmitted: false 
+            };
+        }
+
+        saveStateToFirestore({ allAthletes, competitionState });
+    }
+    editAthleteModal.classList.remove('active');
+    editingAthleteId = null;
+});
+
+document.getElementById('edit-athlete-cancel-btn').addEventListener('click', () => {
+    editAthleteModal.classList.remove('active');
+    editingAthleteId = null;
+});
+
+function calculateSize(img, maxWidth, maxHeight) {
+    let width = img.width;
+    let height = img.height;
+
+    if (width > height) {
+        if (width > maxWidth) {
+            height = Math.round((height * maxWidth) / width);
+            width = maxWidth;
+        }
+    } else {
+        if (height > maxHeight) {
+            width = Math.round((width * maxHeight) / height);
+            height = maxHeight;
+        }
+    }
+    return [width, height];
+}
+
+const handleImageUpload = (file, previewEl, errorEl, onSuccess) => {
+    if (!file) return;
+
+    const MAX_WIDTH = 800;
+    const MAX_HEIGHT = 800;
+    const MIME_TYPE = "image/jpeg";
+    const QUALITY = 0.7;
+
+    const blobURL = URL.createObjectURL(file);
+    const img = new Image();
+    img.src = blobURL;
+
+    img.onerror = function () {
+        URL.revokeObjectURL(this.src);
+        errorEl.textContent = "Cannot load image.";
+    };
+
+    img.onload = function () {
+        URL.revokeObjectURL(this.src);
+        const [newWidth, newHeight] = calculateSize(img, MAX_WIDTH, MAX_HEIGHT);
+        const canvas = document.createElement("canvas");
+        canvas.width = newWidth;
+        canvas.height = newHeight;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, newWidth, newHeight);
+        canvas.toBlob(
+            (blob) => {
+                const reader = new FileReader();
+                reader.onload = (re) => {
+                    const resultBase64 = re.target.result;
+                    
+                    if (resultBase64.length > 1000000) { 
+                        errorEl.textContent = "Image is too large even after compression. Please choose a smaller file.";
+                        previewEl.src = '';
+                        previewEl.classList.add('hidden');
+                        onSuccess(null);
+                    } else {
+                        errorEl.textContent = "";
+                        previewEl.src = resultBase64;
+                        previewEl.classList.remove('hidden');
+                        onSuccess(resultBase64);
+                    }
+                };
+                reader.readAsDataURL(blob);
+            },
+            MIME_TYPE,
+            QUALITY
+        );
+    };
+};
+
+compImageInput.addEventListener('change', (e) => {
+     handleImageUpload(e.target.files[0], imagePreview, uploadError, (base64) => {
+         competitionImageBase64 = base64;
+         validateSetup();
+     });
+});
+
+document.getElementById('edit-comp-image-input').addEventListener('change', (e) => {
+     handleImageUpload(e.target.files[0], document.getElementById('edit-comp-image-preview'), document.getElementById('edit-comp-upload-error'), (base64) => {
+         editingCompImageBase64 = base64;
+     });
+});
+
+searchCompInput.addEventListener('input', () => {
+    lobbyCurrentPage = 1;
+    buildLobby();
+});
+
+// --- URL Parameter Initialization (For Phase 2 Public Link) ---
+const urlParams = new URLSearchParams(window.location.search);
+const registerCompId = urlParams.get('register');
+
+if (registerCompId) {
+    document.getElementById('main-header').style.display = 'none';
+    initializeAppWithAuth();
+} else {
+    initializeAppWithAuth();
 }
