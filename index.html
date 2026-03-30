@@ -9,7 +9,7 @@
 </head>
 <body class="flex flex-col min-h-screen bg-slate-50">
 
-    <div id="loading-overlay" class="fixed inset-0 bg-white/80 backdrop-blur-sm z-50 flex items-center justify-center">
+    <div id="loading-overlay" class="fixed inset-0 bg-white/90 z-50 flex items-center justify-center backdrop-blur-sm">
         <div class="text-center">
             <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-slate-900 mx-auto"></div>
             <p class="mt-4 text-slate-600 font-medium text-sm tracking-wide">ONE<span class="font-bold text-slate-900">MALLAKHAMB</span></p>
@@ -27,10 +27,9 @@
                 <button id="admin-archive-btn" class="admin-only text-[10px] bg-amber-500 text-white px-3 py-1.5 rounded-full hover:bg-amber-600 transition mr-1 uppercase tracking-wider font-bold">Archives</button>
                 <button id="admin-banner-btn" class="admin-only text-[10px] bg-slate-800 text-white px-3 py-1.5 rounded-full hover:bg-black transition mr-2 uppercase tracking-wider font-bold">Edit Banner</button>
                 
-                <button id="nav-dashboard-btn" class="hidden text-xs bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-full hover:bg-indigo-100 transition mr-1 font-bold">My Portal</button>
-
                 <div id="auth-status" class="flex items-center gap-3 bg-slate-50 border border-slate-200 rounded-full px-4 py-1.5 shadow-sm">
                     <span id="user-email" class="text-xs font-semibold text-slate-600 hidden sm:block">Guest</span>
+                    <button id="profile-btn" class="text-xs font-bold text-indigo-600 hover:text-indigo-800 uppercase tracking-wide hidden">My Profile</button>
                     <button id="login-btn" class="text-xs font-bold text-blue-600 hover:text-blue-800 uppercase tracking-wide">Login</button>
                     <button id="logout-btn" class="text-xs font-bold text-red-600 hover:text-red-800 uppercase tracking-wide hidden">Logout</button>
                 </div>
@@ -51,6 +50,111 @@
                 </button>
                 <div class="mt-8 text-center">
                     <button id="back-to-lobby-btn" class="text-xs text-slate-400 hover:text-slate-600 font-medium hover:underline">← Back to Competitions</button>
+                </div>
+            </main>
+        </div>
+
+        <div id="profile-page" class="page">
+            <main class="max-w-3xl mx-auto bg-white p-8 rounded-3xl shadow-xl border border-slate-100 mt-6">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-3xl font-bold text-slate-900 tracking-tight" id="profile-header-title">Complete Your Profile</h2>
+                    <button id="profile-to-lobby-btn" class="text-sm font-bold text-slate-400 hover:text-slate-600 hidden">Cancel & Go to Lobby</button>
+                </div>
+                
+                <div id="profile-admin-notice" class="hidden bg-amber-50 border border-amber-200 text-amber-800 text-xs p-3 rounded-lg mb-6">
+                    <strong>Note:</strong> Your account type is locked. To change your role (e.g. from Player to Team), please contact the Admin at <strong>mrugankpatharepersonal@gmail.com</strong>.
+                </div>
+                <div id="profile-error" class="text-red-500 text-center mb-4 text-xs font-medium bg-red-50 p-2 rounded hidden"></div>
+                <div id="profile-success" class="text-green-600 text-center mb-4 text-xs font-medium bg-green-50 p-2 rounded hidden">Profile Saved Successfully!</div>
+
+                <form id="profile-form" class="space-y-6">
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">Account Type <span class="text-red-500">*</span></label>
+                        <select id="profile-role" class="w-full border border-slate-300 rounded-lg p-3 bg-slate-50 outline-none focus:ring-2 focus:ring-blue-500 transition-all">
+                            <option value="" disabled selected>Select Role...</option>
+                            <option value="organizer">Organizer</option>
+                            <option value="team">Club / Team</option>
+                            <option value="coach">Coach</option>
+                            <option value="player">Player</option>
+                        </select>
+                    </div>
+
+                    <div id="profile-fields-container" class="space-y-4 hidden">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-700 mb-1">Name / Club Name <span class="text-red-500">*</span></label>
+                                <input type="text" id="prof-name" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="Full Name or Club Name">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-700 mb-1">Google Email</label>
+                                <input type="email" id="prof-email" class="w-full border border-slate-200 rounded-lg p-3 bg-slate-100 text-slate-500 outline-none" readonly>
+                            </div>
+                            <div class="prof-coach-player-only">
+                                <label class="block text-sm font-semibold text-slate-700 mb-1">Date of Birth <span class="text-red-500">*</span></label>
+                                <input type="date" id="prof-dob" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 text-slate-700">
+                            </div>
+                            <div class="prof-coach-player-only">
+                                <label class="block text-sm font-semibold text-slate-700 mb-1">Mobile Number <span class="text-red-500">*</span></label>
+                                <input type="tel" id="prof-mobile" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="+91...">
+                            </div>
+                            <div class="prof-coach-player-only">
+                                <label class="block text-sm font-semibold text-slate-700 mb-1">Aadhar Card Number <span class="text-red-500">*</span></label>
+                                <input type="text" id="prof-aadhar" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="Required for Indian Citizens">
+                            </div>
+                            <div class="prof-coach-player-only">
+                                <label class="block text-sm font-semibold text-slate-700 mb-1">Select Team <span class="text-red-500">*</span></label>
+                                <select id="prof-team-select" class="w-full border border-slate-300 rounded-lg p-3 bg-slate-50 outline-none focus:ring-2 focus:ring-blue-500">
+                                    <option value="" disabled selected>Loading teams...</option>
+                                </select>
+                                <p class="text-[10px] text-slate-500 mt-1">If your team isn't listed, please ask your coach/manager to register the team first.</p>
+                            </div>
+                        </div>
+
+                        <div class="prof-team-only space-y-4">
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-700 mb-1">Head Coach Name</label>
+                                <input type="text" id="prof-headcoach" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="Head Coach">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-700 mb-1">Team/Club Address</label>
+                                <textarea id="prof-address" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500" rows="2" placeholder="Full Address"></textarea>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-700 mb-1">Pin Code</label>
+                                <input type="text" id="prof-pincode" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="Pin Code">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 border-t border-slate-100 pt-4">
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-700 mb-1">Country <span class="text-red-500">*</span></label>
+                                <input type="text" id="prof-country" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="e.g. India">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-700 mb-1">State <span class="text-red-500">*</span></label>
+                                <input type="text" id="prof-state" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="e.g. Maharashtra">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-700 mb-1">District <span class="text-red-500">*</span></label>
+                                <input type="text" id="prof-district" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="e.g. Mumbai Upanagar">
+                            </div>
+                        </div>
+
+                        <div id="prof-mumbai-wrapper" class="hidden bg-blue-50 p-4 rounded-xl border border-blue-100 mt-4">
+                            <label class="block text-sm font-semibold text-blue-800 mb-1">Mumbai Upanagar Mallakhamb Player ID</label>
+                            <input type="text" id="prof-mumbai-id" class="w-full border border-blue-200 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="Enter Player ID">
+                        </div>
+
+                    </div>
+
+                    <div class="mt-8 text-center">
+                        <button type="button" id="save-profile-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 px-10 rounded-xl shadow-lg shadow-blue-200 transition-all hidden w-full md:w-auto">Save Profile</button>
+                    </div>
+                </form>
+                
+                <div id="user-dashboard-area" class="mt-10 pt-8 border-t border-slate-200 hidden">
+                    <h3 class="text-2xl font-bold text-slate-800 mb-6" id="user-dash-title">My Dashboard</h3>
+                    <div id="user-dash-content" class="bg-slate-50 p-6 rounded-2xl border border-slate-200"></div>
                 </div>
             </main>
         </div>
@@ -285,20 +389,17 @@
         </div>
 
         <div id="registration-page" class="page">
-            <main class="max-w-5xl mx-auto mt-8">
-                <div id="reg-auth-overlay" class="hidden text-center py-20 bg-white rounded-3xl shadow-sm border border-slate-100">
-                    <div class="w-16 h-16 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-4">
-                        <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
+            <main class="max-w-4xl mx-auto mt-8">
+                <div id="reg-auth-required" class="hidden text-center py-20 bg-white rounded-3xl shadow-sm border border-slate-100">
+                    <div class="w-16 h-16 bg-blue-100 text-blue-500 rounded-full flex items-center justify-center mx-auto mb-4">
+                        <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"></path></svg>
                     </div>
-                    <h2 class="text-2xl font-bold text-slate-800 mb-2">Login Required to Register</h2>
-                    <p class="text-slate-500 mb-6">Please log in with your team or coach email to continue with registration.</p>
-                    <button id="reg-google-login-btn" class="inline-flex justify-center items-center gap-3 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold py-3 px-6 rounded-xl transition-colors shadow-sm">
-                        <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8c-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4C12.955 4 4 12.955 4 24s8.955 20 20 20s20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"></path><path fill="#FF3D00" d="M6.306 14.691c-1.229 3.039-1.95 6.472-1.95 10.121s.721 7.082 1.95 10.121l-5.657 5.657C.26 35.842 0 30.09 0 24.813c0-5.277.26-10.028.706-15.78z"></path><path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-5.657-5.657C30.03 31.61 27.21 31.065 24 31.065c-4.111 0-7.75-1.977-9.986-5.06l-5.657 5.657C10.703 38.337 16.897 44 24 44z"></path><path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571l5.657 5.657C38.216 35.9 44 29.6 44 24c0-1.341-.138-2.65-.389-3.917z"></path></svg>
-                        Log In with Google
-                    </button>
+                    <h2 class="text-2xl font-bold text-slate-800 mb-2">Team/Coach Login Required</h2>
+                    <p class="text-slate-500 mb-6">You must be logged in as a Club/Team or Coach to register athletes.</p>
+                    <button id="reg-force-login-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-8 rounded-xl shadow-md transition-colors">Login with Google</button>
                 </div>
 
-                <div id="reg-form-loading" class="text-center py-20">
+                <div id="reg-form-loading" class="text-center py-20 hidden">
                     <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
                     <p class="text-slate-500 font-medium">Loading competition details...</p>
                 </div>
@@ -316,7 +417,7 @@
                         <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
                     </div>
                     <h2 class="text-2xl font-bold text-slate-800 mb-2">Registration Submitted!</h2>
-                    <p class="text-slate-500 mb-6">Your athletes have been successfully registered to the competition.</p>
+                    <p class="text-slate-500 mb-6">Your athletes have been successfully registered to the competition and synced to your team roster.</p>
                 </div>
 
                 <div id="reg-form-container" class="hidden">
@@ -330,12 +431,7 @@
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div>
                                 <label class="block text-sm font-semibold text-slate-700 mb-2">Club Name <span class="text-red-500">*</span></label>
-                                <input type="text" id="reg-club-name" class="w-full border border-slate-300 rounded-xl p-3 focus:ring-2 focus:ring-blue-500 outline-none bg-slate-50 text-slate-500" readonly>
-                                <p class="text-xs text-slate-400 mt-1">Pre-filled from your profile.</p>
-                            </div>
-                            <div id="reg-team-designation-wrapper" class="hidden">
-                                <label class="block text-sm font-semibold text-slate-700 mb-2">Team Designation</label>
-                                <p class="text-sm text-slate-500 mb-2">You can add multiple squads (Team B, Team C) automatically within the age groups below.</p>
+                                <input type="text" id="reg-club-name" class="w-full border border-slate-300 rounded-xl p-3 focus:ring-2 focus:ring-blue-500 outline-none" readonly class="bg-slate-50 text-slate-500 cursor-not-allowed">
                             </div>
                         </div>
                     </div>
@@ -353,95 +449,10 @@
 
         <div id="group-scoring-page" class="page"></div>
         <div id="finals-scoring-page" class="page"></div>
-        
-        <div id="user-portal-page" class="page">
-            <main class="max-w-6xl mx-auto bg-white p-8 rounded-3xl shadow-xl border border-slate-100 mt-8">
-                <div class="flex justify-between items-center border-b border-slate-100 pb-6 mb-6">
-                    <div>
-                        <h2 class="text-3xl font-bold text-slate-900 tracking-tight">My Portal</h2>
-                        <p id="portal-user-role" class="text-sm text-blue-600 font-medium mt-1 uppercase tracking-wide"></p>
-                    </div>
-                    <button class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 px-4 rounded-lg text-sm transition-colors" onclick="switchPage('lobby')">Back to Lobby</button>
-                </div>
-                
-                <div id="portal-content" class="space-y-8">
-                    </div>
-            </main>
-        </div>
 
     </div>
 
-    <div id="onboarding-modal" class="modal-overlay z-50">
-        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-2xl m-4 p-8 max-h-[90vh] overflow-y-auto">
-            <h2 class="text-2xl font-bold text-slate-900 mb-2">Complete Your Profile</h2>
-            <p class="text-sm text-slate-500 mb-6">Please tell us a bit about yourself before continuing.</p>
-            
-            <div class="mb-6">
-                <label class="block text-sm font-semibold text-slate-700 mb-2">I am a...</label>
-                <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-                    <label class="cursor-pointer">
-                        <input type="radio" name="user-role" value="organizer" class="peer sr-only" checked>
-                        <div class="p-3 text-center border border-slate-200 rounded-xl peer-checked:border-blue-500 peer-checked:bg-blue-50 hover:bg-slate-50 transition-all font-semibold text-sm text-slate-700">Organizer</div>
-                    </label>
-                    <label class="cursor-pointer">
-                        <input type="radio" name="user-role" value="team" class="peer sr-only">
-                        <div class="p-3 text-center border border-slate-200 rounded-xl peer-checked:border-blue-500 peer-checked:bg-blue-50 hover:bg-slate-50 transition-all font-semibold text-sm text-slate-700">Team/Club</div>
-                    </label>
-                    <label class="cursor-pointer">
-                        <input type="radio" name="user-role" value="coach" class="peer sr-only">
-                        <div class="p-3 text-center border border-slate-200 rounded-xl peer-checked:border-blue-500 peer-checked:bg-blue-50 hover:bg-slate-50 transition-all font-semibold text-sm text-slate-700">Coach</div>
-                    </label>
-                    <label class="cursor-pointer">
-                        <input type="radio" name="user-role" value="player" class="peer sr-only">
-                        <div class="p-3 text-center border border-slate-200 rounded-xl peer-checked:border-blue-500 peer-checked:bg-blue-50 hover:bg-slate-50 transition-all font-semibold text-sm text-slate-700">Player</div>
-                    </label>
-                </div>
-            </div>
-
-            <div id="onboarding-team-fields" class="hidden space-y-4 border-t border-slate-100 pt-6">
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div class="md:col-span-2"><label class="block text-xs font-bold text-slate-600 mb-1">Team/Club Name *</label><input type="text" id="ob-team-name" class="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-blue-500"></div>
-                    <div class="md:col-span-2"><label class="block text-xs font-bold text-slate-600 mb-1">Address</label><input type="text" id="ob-team-address" class="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-blue-500"></div>
-                    <div><label class="block text-xs font-bold text-slate-600 mb-1">Country</label><input type="text" id="ob-team-country" value="India" class="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-blue-500"></div>
-                    <div><label class="block text-xs font-bold text-slate-600 mb-1">State</label><input type="text" id="ob-team-state" class="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-blue-500"></div>
-                    <div><label class="block text-xs font-bold text-slate-600 mb-1">District</label><input type="text" id="ob-team-district" class="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-blue-500"></div>
-                    <div><label class="block text-xs font-bold text-slate-600 mb-1">Pin Code</label><input type="text" id="ob-team-pin" class="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-blue-500"></div>
-                    <div><label class="block text-xs font-bold text-slate-600 mb-1">Head Coach Name</label><input type="text" id="ob-team-coach-name" class="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-blue-500"></div>
-                    <div><label class="block text-xs font-bold text-slate-600 mb-1">Head Coach Google Email</label><input type="email" id="ob-team-coach-email" class="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-blue-500" placeholder="Connects coach to team"></div>
-                </div>
-            </div>
-
-            <div id="onboarding-individual-fields" class="hidden space-y-4 border-t border-slate-100 pt-6">
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div><label class="block text-xs font-bold text-slate-600 mb-1">Full Name *</label><input type="text" id="ob-ind-name" class="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-blue-500"></div>
-                    <div><label class="block text-xs font-bold text-slate-600 mb-1">Date of Birth *</label><input type="date" id="ob-ind-dob" class="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-blue-500 text-slate-600"></div>
-                    <div><label class="block text-xs font-bold text-slate-600 mb-1">Mobile Number *</label><input type="tel" id="ob-ind-mobile" class="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-blue-500"></div>
-                    <div><label class="block text-xs font-bold text-slate-600 mb-1">Email Address (Auto)</label><input type="email" id="ob-ind-email" class="w-full border border-slate-300 bg-slate-100 rounded-lg p-2.5 text-slate-500 outline-none" readonly></div>
-                    <div><label class="block text-xs font-bold text-slate-600 mb-1">Country *</label><input type="text" id="ob-ind-country" value="India" class="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-blue-500"></div>
-                    <div><label class="block text-xs font-bold text-slate-600 mb-1">State *</label><input type="text" id="ob-ind-state" class="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-blue-500"></div>
-                    <div><label class="block text-xs font-bold text-slate-600 mb-1">District *</label><input type="text" id="ob-ind-district" class="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-blue-500" placeholder="Type to filter teams..."></div>
-                    <div>
-                        <label class="block text-xs font-bold text-slate-600 mb-1">Team</label>
-                        <select id="ob-ind-team" class="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-blue-500 bg-white">
-                            <option value="">Select a District First</option>
-                        </select>
-                        <p id="ob-ind-team-warn" class="text-[10px] text-amber-600 mt-1 hidden">Team not listed? Ask manager to register.</p>
-                    </div>
-                    <div id="ob-ind-aadhar-wrap" class="md:col-span-2"><label class="block text-xs font-bold text-slate-600 mb-1">Aadhar Card Number (Indian Citizens) *</label><input type="text" id="ob-ind-aadhar" class="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-blue-500"></div>
-                    <div id="ob-ind-mumbai-wrap" class="md:col-span-2 hidden"><label class="block text-xs font-bold text-slate-600 mb-1">Mumbai Upanagar Mallakhamb Player ID</label><input type="text" id="ob-ind-mumbai-id" class="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-blue-500"></div>
-                </div>
-            </div>
-
-            <div id="ob-error" class="hidden mt-4 text-xs font-bold text-red-500 text-center bg-red-50 py-2 rounded"></div>
-
-            <div class="mt-8 flex justify-end gap-3 border-t border-slate-100 pt-6">
-                <button id="save-onboarding-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-8 rounded-xl transition-colors shadow-md">Complete Profile</button>
-            </div>
-        </div>
-    </div>
-
-
-    <div id="registration-setup-modal" class="modal-overlay z-40">
+    <div id="registration-setup-modal" class="modal-overlay">
         <div class="bg-white rounded-2xl shadow-xl w-full max-w-4xl m-4 p-6 flex flex-col max-h-[90vh]">
             <h3 class="text-xl font-bold text-slate-900 mb-2">Public Registration Setup</h3>
             <p class="text-sm text-slate-500 mb-4">Configure the rules for your automated registration form.</p>
@@ -478,7 +489,7 @@
                                 <input type="checkbox" id="reg-allow-multi-team" class="w-5 h-5 text-blue-600 border-slate-300 rounded focus:ring-blue-500">
                                 <span class="text-sm font-semibold text-slate-700">Allow A/B/C Teams</span>
                             </label>
-                            <p class="text-[10px] text-slate-500 ml-8 mt-1">Lets clubs register multiple squads per age group.</p>
+                            <p class="text-[10px] text-slate-500 ml-8 mt-1">Lets clubs add excess players dynamically per age group.</p>
                         </div>
                     </div>
 
@@ -496,7 +507,7 @@
                                 <div class="col-span-2">Prefix</div>
                                 <div class="col-span-2">Limit</div>
                                 <div class="col-span-2">Gender</div>
-                                <div class="col-span-2">Custom Column</div>
+                                <div class="col-span-2">Custom</div>
                                 <div class="col-span-3 text-center">Apparatus Allowed</div>
                                 <div class="col-span-1"></div>
                             </div>
@@ -517,8 +528,7 @@
         </div>
     </div>
 
-
-    <div id="banner-settings-modal" class="modal-overlay z-40">
+    <div id="banner-settings-modal" class="modal-overlay">
         <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg m-4 p-6">
             <h3 class="text-xl font-bold text-slate-900 mb-2">Banner Settings</h3>
             <p class="text-sm text-slate-500 mb-6">Manage the rotating text displayed on the Guest Page.</p>
@@ -535,7 +545,7 @@
         </div>
     </div>
 
-    <div id="manage-scorers-modal" class="modal-overlay z-40">
+    <div id="manage-scorers-modal" class="modal-overlay">
         <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl m-4 p-6 flex flex-col max-h-[90vh]">
             <h3 class="text-xl font-bold text-slate-900 mb-2">Manage Scorers</h3>
             <p class="text-sm text-slate-500 mb-4">Assign specific groups to scorer emails so they can log in and enter scores.</p>
@@ -557,7 +567,7 @@
         </div>
     </div>
 
-    <div id="edit-comp-modal" class="modal-overlay z-40">
+    <div id="edit-comp-modal" class="modal-overlay">
         <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg m-4 p-6">
             <h3 class="text-xl font-bold text-slate-900 mb-6">Edit Competition Details</h3>
             <div class="space-y-4">
@@ -589,7 +599,7 @@
         </div>
     </div>
 
-    <div id="edit-ranks-modal" class="modal-overlay z-40">
+    <div id="edit-ranks-modal" class="modal-overlay">
         <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl m-4 p-6 flex flex-col max-h-[90vh]">
             <h3 class="text-xl font-bold text-slate-900 mb-2">Override Ranks (Admin)</h3>
             <p class="text-sm text-slate-500 mb-4">Group: <span id="edit-ranks-group-name" class="font-bold text-indigo-600"></span></p>
@@ -609,7 +619,7 @@
         </div>
     </div>
 
-    <div id="edit-finalists-modal" class="modal-overlay z-40">
+    <div id="edit-finalists-modal" class="modal-overlay">
         <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg m-4 p-6 flex flex-col max-h-[90vh]">
             <h3 class="text-xl font-bold text-slate-900 mb-2">Override Finalists (Admin)</h3>
             <p class="text-sm text-slate-500 mb-4">Group: <span id="edit-finalists-group-name" class="font-bold text-purple-600"></span></p>
@@ -623,7 +633,7 @@
         </div>
     </div>
 
-    <div id="scoring-modal" class="modal-overlay z-40">
+    <div id="scoring-modal" class="modal-overlay">
         <div class="bg-white rounded-2xl shadow-2xl w-full max-w-3xl m-4 overflow-hidden">
             <div class="p-6 border-b border-slate-100 bg-slate-50 flex justify-between items-center">
                 <h3 id="modal-title" class="text-lg font-bold text-slate-800">Score Event</h3>
@@ -646,7 +656,7 @@
         </div>
     </div>
     
-    <div id="edit-athlete-modal" class="modal-overlay z-40">
+    <div id="edit-athlete-modal" class="modal-overlay">
         <div class="bg-white rounded-2xl shadow-xl w-full max-w-md m-4 p-6">
             <h3 class="text-xl font-bold text-slate-800 mb-4">Edit Athlete</h3>
             <div class="space-y-4">
@@ -679,7 +689,7 @@
         </div>
     </div>
 
-    <div id="add-team-modal" class="modal-overlay z-40">
+    <div id="add-team-modal" class="modal-overlay">
          <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg m-4 p-6">
             <h3 class="text-xl font-bold text-slate-800 mb-1">Bulk Add Team</h3>
             <p class="text-sm text-slate-500 mb-4">Adding to: <span id="add-team-group-label" class="font-mono text-purple-600 font-bold"></span></p>
@@ -703,7 +713,7 @@
         </div>
     </div>
 
-    <div id="security-code-modal" class="modal-overlay z-50">
+    <div id="security-code-modal" class="modal-overlay">
         <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm m-4 p-6 text-center">
             <div class="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4 text-blue-600">
                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
@@ -719,7 +729,7 @@
         </div>
     </div>
 
-    <div id="add-athlete-modal" class="modal-overlay z-40">
+    <div id="add-athlete-modal" class="modal-overlay">
          <div class="bg-white rounded-2xl shadow-xl w-full max-w-md m-4 p-6">
             <h3 class="text-xl font-bold text-slate-800 mb-1">Add Single Athlete</h3>
             <p class="text-sm text-slate-500 mb-4">Adding to: <span id="add-athlete-group-label" class="font-mono text-blue-600 font-bold"></span></p>
@@ -742,7 +752,7 @@
         </div>
     </div>
 
-    <div id="confirm-modal" class="modal-overlay z-50">
+    <div id="confirm-modal" class="modal-overlay">
         <div class="bg-white rounded-2xl shadow-xl w-full max-w-md m-4 p-6 text-center">
             <div class="w-14 h-14 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-4 text-amber-500">
                 <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
