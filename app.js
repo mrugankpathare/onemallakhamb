@@ -36,6 +36,7 @@ let activeTeamFilter = 'All Teams';
 let showArchivedAdmin = false;
 let editRanksGroupKey = null;
 let editFinalistsGroupKey = null;
+let allUsersList = []; // Admin panel state
 
 // --- Page Elements ---
 const pages = { 
@@ -147,6 +148,14 @@ const regEnableToggle = document.getElementById('reg-enable-toggle');
 const regConfigSection = document.getElementById('reg-config-section');
 const regGroupsContainer = document.getElementById('reg-groups-container');
 const regSaveBtn = document.getElementById('save-reg-setup-btn');
+
+// Admin Users elements
+const adminUsersBtn = document.getElementById('admin-users-btn');
+const adminUsersModal = document.getElementById('admin-users-modal');
+const adminUserRoleFilter = document.getElementById('admin-user-role-filter');
+const adminUserSearch = document.getElementById('admin-user-search');
+const adminUsersTbody = document.getElementById('admin-users-tbody');
+const adminEditUserModal = document.getElementById('admin-edit-user-modal');
 
 let currentScoring = {};
 
@@ -739,6 +748,8 @@ function buildLobby() {
 const updateProfileFormVisibility = () => {
     const role = document.getElementById('profile-role').value;
     const container = document.getElementById('profile-fields-container');
+    const nameLabel = document.getElementById('prof-name-label');
+
     if (!role) {
         container.classList.add('hidden');
         document.getElementById('save-profile-btn').classList.add('hidden');
@@ -746,6 +757,13 @@ const updateProfileFormVisibility = () => {
     }
     container.classList.remove('hidden');
     document.getElementById('save-profile-btn').classList.remove('hidden');
+
+    // Dynamic Title Update
+    if (nameLabel) {
+        if (role === 'team') nameLabel.innerHTML = 'Club / Team Name <span class="text-red-500">*</span>';
+        else if (role === 'organizer') nameLabel.innerHTML = 'Organizer Name <span class="text-red-500">*</span>';
+        else nameLabel.innerHTML = 'Full Name <span class="text-red-500">*</span>';
+    }
 
     const isCoachOrPlayer = role === 'coach' || role === 'player';
     const isTeam = role === 'team';
@@ -757,11 +775,13 @@ const updateProfileFormVisibility = () => {
 };
 
 const checkMumbaiDistrict = () => {
-    const dist = document.getElementById('prof-district').value.trim().toLowerCase();
+    const districtSelect = document.getElementById('prof-district');
+    const distValue = districtSelect.value === 'Other' ? document.getElementById('prof-district-custom').value.trim().toLowerCase() : districtSelect.value.trim().toLowerCase();
+    
     const role = document.getElementById('profile-role').value;
     const isCoachOrPlayer = role === 'coach' || role === 'player';
     
-    if (isCoachOrPlayer && (dist === 'mumbai upanagar' || dist === 'mumbai suburban')) {
+    if (isCoachOrPlayer && (distValue === 'mumbai upanagar' || distValue === 'mumbai suburban')) {
         document.getElementById('prof-mumbai-wrapper').classList.remove('hidden');
     } else {
         document.getElementById('prof-mumbai-wrapper').classList.add('hidden');
@@ -769,14 +789,61 @@ const checkMumbaiDistrict = () => {
     }
 };
 
+// Listeners for custom inputs toggle
+['country', 'state', 'district'].forEach(field => {
+    const select = document.getElementById(`prof-${field}`);
+    const custom = document.getElementById(`prof-${field}-custom`);
+    if(select && custom) {
+        select.addEventListener('change', () => {
+            if (select.value === 'Other') {
+                custom.classList.remove('hidden');
+                custom.focus();
+            } else {
+                custom.classList.add('hidden');
+            }
+            if (field === 'district') checkMumbaiDistrict();
+        });
+        custom.addEventListener('input', () => {
+            if (field === 'district') checkMumbaiDistrict();
+        });
+    }
+});
+
+const profTeamSelect = document.getElementById('prof-team-select');
+const profTeamCustom = document.getElementById('prof-team-custom');
+if (profTeamSelect && profTeamCustom) {
+    profTeamSelect.addEventListener('change', () => {
+        if (profTeamSelect.value === 'Other' || profTeamSelect.value === '__new__') {
+            profTeamCustom.classList.remove('hidden');
+            profTeamCustom.focus();
+        } else {
+            profTeamCustom.classList.add('hidden');
+        }
+    });
+}
+
 document.getElementById('profile-role').addEventListener('change', updateProfileFormVisibility);
-document.getElementById('prof-district').addEventListener('input', checkMumbaiDistrict);
 
 async function loadProfileForEditing() {
     if (!currentUser) return;
     document.getElementById('profile-error').classList.add('hidden');
     document.getElementById('profile-success').classList.add('hidden');
     document.getElementById('prof-email').value = currentUser.email;
+
+    const setSelectOrCustom = (selectId, customId, val) => {
+        const select = document.getElementById(selectId);
+        const custom = document.getElementById(customId);
+        if (!val || !select || !custom) return;
+        const optionExists = Array.from(select.options).some(opt => opt.value === val);
+        if (optionExists) {
+            select.value = val;
+            custom.classList.add('hidden');
+        } else {
+            select.value = 'Other';
+            custom.value = val;
+            custom.classList.remove('hidden');
+        }
+    };
 
     try {
         // Load teams for dropdown
@@ -785,9 +852,11 @@ async function loadProfileForEditing() {
         const teamSnap = await getDocs(qTeams);
         const teams = teamSnap.docs.map(doc => doc.data().name).sort();
         
-        const teamSelect = document.getElementById('prof-team-select');
-        teamSelect.innerHTML = '<option value="" disabled selected>Select Team...</option>' + 
-            teams.map(t => `<option value="${t}">${t}</option>`).join('');
+        if(profTeamSelect) {
+            profTeamSelect.innerHTML = '<option value="" disabled selected>Select Team...</option>' + 
+                teams.map(t => `<option value="${t}">${t}</option>`).join('') +
+                '<option value="Other">Other (Enter Manually)</option>';
+        }
 
         if (userProfile) {
             document.getElementById('profile-header-title').textContent = "Edit Your Profile";
@@ -800,11 +869,22 @@ async function loadProfileForEditing() {
             document.getElementById('prof-dob').value = userProfile.dob || '';
             document.getElementById('prof-mobile').value = userProfile.mobile || '';
             document.getElementById('prof-aadhar').value = userProfile.aadhar || '';
-            document.getElementById('prof-country').value = userProfile.country || '';
-            document.getElementById('prof-state').value = userProfile.state || '';
-            document.getElementById('prof-district').value = userProfile.district || '';
             
-            if(userProfile.team) document.getElementById('prof-team-select').value = userProfile.team;
+            setSelectOrCustom('prof-country', 'prof-country-custom', userProfile.country);
+            setSelectOrCustom('prof-state', 'prof-state-custom', userProfile.state);
+            setSelectOrCustom('prof-district', 'prof-district-custom', userProfile.district);
+            
+            if(userProfile.team) {
+                const teamOptExists = Array.from(profTeamSelect.options).some(opt => opt.value === userProfile.team);
+                if (teamOptExists) {
+                    profTeamSelect.value = userProfile.team;
+                    profTeamCustom.classList.add('hidden');
+                } else {
+                    profTeamSelect.value = 'Other';
+                    profTeamCustom.value = userProfile.team;
+                    profTeamCustom.classList.remove('hidden');
+                }
+            }
             
             document.getElementById('prof-headcoach').value = userProfile.headCoachName || '';
             document.getElementById('prof-address').value = userProfile.address || '';
@@ -834,13 +914,20 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
     const role = document.getElementById('profile-role').value;
     if(!role) { errEl.textContent = "Please select a role."; errEl.classList.remove('hidden'); return; }
 
+    let country = document.getElementById('prof-country').value;
+    if (country === 'Other') country = document.getElementById('prof-country-custom').value.trim();
+    let state = document.getElementById('prof-state').value;
+    if (state === 'Other') state = document.getElementById('prof-state-custom').value.trim();
+    let district = document.getElementById('prof-district').value;
+    if (district === 'Other') district = document.getElementById('prof-district-custom').value.trim();
+
     const profileData = {
         role: role,
         email: currentUser.email,
         name: document.getElementById('prof-name').value.trim(),
-        country: document.getElementById('prof-country').value.trim(),
-        state: document.getElementById('prof-state').value.trim(),
-        district: document.getElementById('prof-district').value.trim()
+        country: country,
+        state: state,
+        district: district
     };
 
     if (!profileData.name || !profileData.country || !profileData.state || !profileData.district) {
@@ -848,10 +935,13 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
     }
 
     if (role === 'coach' || role === 'player') {
+        let team = document.getElementById('prof-team-select').value;
+        if (team === 'Other' || team === '__new__') team = document.getElementById('prof-team-custom').value.trim();
+
         profileData.dob = document.getElementById('prof-dob').value;
         profileData.mobile = document.getElementById('prof-mobile').value.trim();
         profileData.aadhar = document.getElementById('prof-aadhar').value.trim();
-        profileData.team = document.getElementById('prof-team-select').value;
+        profileData.team = team;
         profileData.mumbaiId = document.getElementById('prof-mumbai-id').value.trim();
 
         if (!profileData.dob || !profileData.mobile || !profileData.aadhar || !profileData.team) {
@@ -1473,6 +1563,48 @@ async function submitRegistration(compId, config) {
     }
 }
 // --- End Registration Logic ---
+
+// --- NEW ADMIN USERS LOGIC ---
+async function loadAdminUsers() {
+    try {
+        const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
+        const snap = await getDocs(usersRef);
+        allUsersList = snap.docs.map(doc => ({ uid: doc.id, ...doc.data() }));
+        renderAdminUsers();
+    } catch(e) {
+        console.error("Error loading users:", e);
+    }
+}
+
+function renderAdminUsers() {
+    const filterRole = adminUserRoleFilter.value;
+    const searchQ = adminUserSearch.value.toLowerCase();
+    
+    const filtered = allUsersList.filter(u => {
+        if (filterRole !== 'all' && u.role !== filterRole) return false;
+        const name = (u.name || '').toLowerCase();
+        const email = (u.email || '').toLowerCase();
+        if (searchQ && !name.includes(searchQ) && !email.includes(searchQ)) return false;
+        return true;
+    });
+    
+    adminUsersTbody.innerHTML = filtered.map(u => `
+        <tr class="hover:bg-slate-50 transition-colors">
+            <td class="px-4 py-3 font-bold text-slate-800">${u.name || '-'}</td>
+            <td class="px-4 py-3 text-slate-500">${u.email || '-'}</td>
+            <td class="px-4 py-3 uppercase text-xs font-bold text-slate-500">${u.role || '-'}</td>
+            <td class="px-4 py-3 text-slate-600 truncate max-w-[200px]">${u.team || u.address || '-'}</td>
+            <td class="px-4 py-3 text-right">
+                <button class="admin-edit-user-btn text-indigo-600 hover:text-indigo-800 font-bold text-xs bg-indigo-50 px-3 py-1 rounded" data-uid="${u.uid}">Edit</button>
+            </td>
+        </tr>
+    `).join('');
+}
+
+adminUserRoleFilter.addEventListener('change', renderAdminUsers);
+adminUserSearch.addEventListener('input', renderAdminUsers);
+
+// --- End Admin Users Logic ---
 
 function renderManageScorersModal() {
     try {
@@ -2151,6 +2283,14 @@ document.body.addEventListener('click', async (e) => {
         buildLobby();
     }
 
+    if (target.closest('#admin-users-btn')) {
+        loadAdminUsers();
+        adminUsersModal.classList.add('active');
+    }
+    if (target.closest('#close-admin-users-btn')) {
+        adminUsersModal.classList.remove('active');
+    }
+
     if (target.closest('#google-login-btn')) {
         loginError.textContent = '';
         loginError.classList.add('hidden');
@@ -2547,6 +2687,65 @@ document.body.addEventListener('click', async (e) => {
         refreshAllCalculationsAndDisplays();
     }
     
+    // --- Admin Edit User Modal Listeners ---
+    const adminEditUserBtn = target.closest('.admin-edit-user-btn');
+    if (adminEditUserBtn) {
+        const uid = adminEditUserBtn.dataset.uid;
+        const u = allUsersList.find(x => x.uid === uid);
+        if (u) {
+            document.getElementById('admin-edit-user-id').value = u.uid;
+            document.getElementById('admin-edit-user-name').value = u.name || '';
+            document.getElementById('admin-edit-user-role').value = u.role || 'player';
+            document.getElementById('admin-edit-user-email').value = u.email || '';
+            document.getElementById('admin-edit-user-mobile').value = u.mobile || '';
+            document.getElementById('admin-edit-user-dob').value = u.dob || '';
+            document.getElementById('admin-edit-user-aadhar').value = u.aadhar || '';
+            document.getElementById('admin-edit-user-team').value = u.team || '';
+            document.getElementById('admin-edit-user-mumbaiId').value = u.mumbaiId || '';
+            document.getElementById('admin-edit-user-address').value = u.address || '';
+            
+            adminEditUserModal.classList.add('active');
+        }
+    }
+
+    if (target.closest('#admin-edit-user-cancel')) {
+        adminEditUserModal.classList.remove('active');
+    }
+
+    if (target.closest('#admin-edit-user-save')) {
+        const uid = document.getElementById('admin-edit-user-id').value;
+        const btn = document.getElementById('admin-edit-user-save');
+        btn.textContent = 'Saving...';
+        btn.disabled = true;
+
+        const updatedData = {
+            name: document.getElementById('admin-edit-user-name').value.trim(),
+            role: document.getElementById('admin-edit-user-role').value,
+            mobile: document.getElementById('admin-edit-user-mobile').value.trim(),
+            dob: document.getElementById('admin-edit-user-dob').value,
+            aadhar: document.getElementById('admin-edit-user-aadhar').value.trim(),
+            team: document.getElementById('admin-edit-user-team').value.trim(),
+            mumbaiId: document.getElementById('admin-edit-user-mumbaiId').value.trim(),
+            address: document.getElementById('admin-edit-user-address').value.trim()
+        };
+
+        try {
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), updatedData, { merge: true });
+            const uIndex = allUsersList.findIndex(x => x.uid === uid);
+            if (uIndex > -1) {
+                allUsersList[uIndex] = { ...allUsersList[uIndex], ...updatedData };
+            }
+            renderAdminUsers();
+            adminEditUserModal.classList.remove('active');
+        } catch(e) {
+            console.error(e);
+            alert("Error updating user.");
+        } finally {
+            btn.textContent = 'Save Details';
+            btn.disabled = false;
+        }
+    }
+
     const restoreCompBtn = target.closest('.restore-comp-btn');
     if (restoreCompBtn) {
         e.stopPropagation();
