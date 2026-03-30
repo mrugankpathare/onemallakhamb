@@ -38,70 +38,6 @@
 
     <div class="container mx-auto p-4 md:p-8 flex-grow max-w-7xl">
 
-        <div id="registration-page" class="page bg-slate-50/50 -m-4 md:-m-8 p-4 md:p-8 min-h-screen">
-            <div class="max-w-4xl mx-auto">
-                <div class="text-center mb-8 pt-4">
-                    <h1 class="text-3xl font-black text-slate-900 tracking-tight">OneMallakhamb <span class="text-blue-600">Registration</span></h1>
-                </div>
-
-                <div id="reg-form-loading" class="text-center py-20 bg-white rounded-3xl shadow-xl border border-slate-100">
-                    <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
-                    <p class="mt-4 text-slate-600 font-medium">Loading registration form...</p>
-                </div>
-
-                <div id="reg-form-error" class="hidden bg-white p-8 rounded-3xl shadow-xl border border-red-100 text-center">
-                    <div class="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4 text-red-500">
-                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                    </div>
-                    <h2 class="text-2xl font-bold text-slate-900 mb-2">Registration Unavailable</h2>
-                    <p id="reg-form-error-msg" class="text-slate-600"></p>
-                </div>
-
-                <div id="reg-form-success" class="hidden bg-white p-12 rounded-3xl shadow-xl border border-slate-100 text-center">
-                    <div class="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6 text-green-500">
-                        <svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
-                    </div>
-                    <h2 class="text-3xl font-extrabold text-slate-900 mb-4">Registration Submitted!</h2>
-                    <p class="text-slate-600 text-lg mb-8">Your athletes have been successfully registered for this competition.</p>
-                    <button onclick="window.location.href='index.html'" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-8 rounded-xl shadow-md transition-colors">Return to Home</button>
-                </div>
-
-                <div id="reg-form-container" class="hidden">
-                    <div class="bg-white p-6 md:p-8 rounded-3xl shadow-xl border border-slate-100 mb-8">
-                        <h2 id="reg-comp-title" class="text-2xl md:text-3xl font-extrabold text-slate-900 mb-2"></h2>
-                        <p id="reg-comp-meta" class="text-blue-600 font-bold text-sm uppercase tracking-wide mb-8"></p>
-
-                        <div id="reg-submit-error" class="hidden bg-red-50 border border-red-200 text-red-700 p-4 rounded-xl mb-6 font-medium text-sm"></div>
-
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-4">
-                            <div>
-                                <label class="block text-sm font-bold text-slate-700 mb-2">Institution / Club Name *</label>
-                                <input type="text" id="reg-club-name" class="w-full border border-slate-300 rounded-xl p-3 focus:ring-2 focus:ring-blue-500 outline-none transition-all" placeholder="e.g. Mumbai Mallakhamb Center">
-                            </div>
-                            <div id="reg-team-designation-wrapper" class="hidden">
-                                <label class="block text-sm font-bold text-slate-700 mb-2">Team Designation</label>
-                                <select id="reg-team-designation" class="w-full border border-slate-300 rounded-xl p-3 focus:ring-2 focus:ring-blue-500 outline-none transition-all bg-white">
-                                    <option value="Main">Main Team</option>
-                                    <option value="A">Team A</option>
-                                    <option value="B">Team B</option>
-                                    <option value="C">Team C</option>
-                                    <option value="D">Team D</option>
-                                </select>
-                                <p class="text-[11px] text-slate-500 mt-1">Select a designation if you are registering multiple teams.</p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div id="reg-groups-wrapper" class="space-y-8"></div>
-
-                    <div class="mt-8 bg-white p-8 rounded-3xl shadow-xl border border-slate-100 text-center">
-                        <p class="text-sm text-slate-500 mb-6">By submitting, you confirm that all birthdates are accurate. Ages are calculated strictly as of Dec 31st of the academic year.</p>
-                        <button id="reg-submit-btn" class="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold py-4 px-12 rounded-2xl shadow-lg shadow-emerald-200 text-lg transition-all transform hover:-translate-y-1">Submit Registration</button>
-                    </div>
-                </div>
-            </div>
-        </div>
-
         <div id="login-page" class="page">
              <main class="max-w-sm mx-auto bg-white p-8 rounded-2xl shadow-xl border border-slate-100 mt-12">
                 <h2 class="text-2xl font-bold text-center text-slate-800 mb-2">Organizer Login</h2>
@@ -177,9 +113,9 @@
                 
                 <div class="bg-blue-50 border border-blue-100 text-blue-700 text-xs p-4 rounded-xl mb-6 flex gap-2 items-start owner-controls">
                     <span class="text-lg">ℹ️</span> 
-                    <span><strong>Important Note for Organizers:</strong> Ties are ranked automatically. If you want to award the same medals for tied players, or need to retrieve locked elements, contact <strong>mrugankpatharepersonal@gmail.com</strong> within 24 hours.</span>
+                    <span><strong>Important Note for Organizers:</strong> Ties are ranked automatically. To manually change ranks or edit Finalists, contact <strong>mrugankpatharepersonal@gmail.com</strong>.</span>
                 </div>
-                
+
                 <div id="setup-error" class="text-red-500 text-center mb-6 text-sm font-bold bg-red-50 p-3 rounded-lg hidden"></div>
                 
                 <div class="space-y-8">
@@ -219,9 +155,8 @@
                             <h3 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
                                 <span class="bg-blue-100 text-blue-600 text-xs font-bold px-2 py-1 rounded">1</span> Upload CSV Roster
                             </h3>
-                            <p class="text-slate-600 mb-4 text-sm leading-relaxed">Select a CSV file to manually import athletes now. <br><em class="text-blue-600 font-bold">(You can also set up the Registration Link after creating the competition!).</em></p>
+                            <p class="text-slate-600 mb-4 text-sm leading-relaxed">Select a CSV file to manually import athletes now. <em id="csv-instruction">(You can also use the Registration Link later).</em></p>
                             <input type="file" id="csv-file-input" accept=".csv" class="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 transition-colors"/>
-                            <p id="csv-instruction" class="text-xs text-slate-500 mt-2">Select CSV with columns: <code class='bg-slate-100 px-1 py-0.5 rounded text-slate-800 font-mono text-xs'>name, age group, team, gender</code>.</p>
                             <div id="upload-error" class="text-red-500 mt-2 text-xs font-medium"></div>
                         </div>
                         <div>
@@ -307,7 +242,6 @@
                     
                     <div class="flex flex-wrap gap-2 items-center owner-controls">
                         <button id="setup-registration-btn" class="bg-pink-50 border border-pink-200 hover:bg-pink-100 text-pink-700 text-xs font-bold py-2 px-4 rounded-lg shadow-sm flex items-center gap-1.5"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path></svg> Registration Link</button>
-                        
                         <button id="manage-scorers-dash-btn" class="bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-700 text-xs font-bold py-2 px-4 rounded-lg shadow-sm">Manage Scorers</button>
                         <button id="edit-comp-btn" class="bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-700 text-xs font-bold py-2 px-4 rounded-lg shadow-sm">Edit Details</button>
                         <button id="publish-toggle-btn" class="text-xs font-bold py-2 px-4 rounded-lg shadow-sm border transition-all"></button>
@@ -346,6 +280,66 @@
                 </h3>
                 <div id="fancy-results-content" class="space-y-4"></div>
             </section>
+        </div>
+
+        <div id="registration-page" class="page">
+            <main class="max-w-4xl mx-auto mt-8">
+                <div id="reg-form-loading" class="text-center py-20">
+                    <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
+                    <p class="text-slate-500 font-medium">Loading competition details...</p>
+                </div>
+
+                <div id="reg-form-error" class="hidden text-center py-20 bg-white rounded-3xl shadow-sm border border-slate-100">
+                    <div class="w-16 h-16 bg-red-100 text-red-500 rounded-full flex items-center justify-center mx-auto mb-4">
+                        <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                    </div>
+                    <h2 class="text-2xl font-bold text-slate-800 mb-2">Registration Unavailable</h2>
+                    <p id="reg-form-error-msg" class="text-slate-500"></p>
+                </div>
+
+                <div id="reg-form-success" class="hidden text-center py-20 bg-white rounded-3xl shadow-sm border border-slate-100">
+                    <div class="w-16 h-16 bg-green-100 text-green-500 rounded-full flex items-center justify-center mx-auto mb-4">
+                        <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                    </div>
+                    <h2 class="text-2xl font-bold text-slate-800 mb-2">Registration Submitted!</h2>
+                    <p class="text-slate-500 mb-6">Your athletes have been successfully registered to the competition.</p>
+                </div>
+
+                <div id="reg-form-container" class="hidden">
+                    <div class="bg-white p-8 rounded-3xl shadow-sm border border-slate-100 mb-8 text-center">
+                        <h2 id="reg-comp-title" class="text-3xl font-extrabold text-slate-900 tracking-tight mb-2"></h2>
+                        <p id="reg-comp-meta" class="text-sm font-medium text-blue-600"></p>
+                    </div>
+
+                    <div class="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100 mb-8">
+                        <h3 class="text-xl font-bold text-slate-800 mb-6 border-b border-slate-100 pb-4">Club / Institution Details</h3>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-700 mb-2">Club Name <span class="text-red-500">*</span></label>
+                                <input type="text" id="reg-club-name" class="w-full border border-slate-300 rounded-xl p-3 focus:ring-2 focus:ring-blue-500 outline-none" placeholder="e.g. Shivaji Park Gymkhana">
+                            </div>
+                            <div id="reg-team-designation-wrapper" class="hidden">
+                                <label class="block text-sm font-semibold text-slate-700 mb-2">Team Designation</label>
+                                <select id="reg-team-designation" class="w-full border border-slate-300 rounded-xl p-3 focus:ring-2 focus:ring-blue-500 outline-none bg-slate-50">
+                                    <option value="Main">Main Team</option>
+                                    <option value="A">Team A</option>
+                                    <option value="B">Team B</option>
+                                    <option value="C">Team C</option>
+                                    <option value="D">Team D</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="reg-groups-wrapper" class="space-y-8 mb-8"></div>
+
+                    <div id="reg-submit-error" class="hidden bg-red-50 text-red-600 font-bold p-4 rounded-xl text-center mb-6 border border-red-200"></div>
+
+                    <div class="text-center pb-12">
+                        <button id="reg-submit-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 px-12 rounded-xl shadow-lg shadow-blue-200 transition-all text-lg">Submit Registration</button>
+                    </div>
+                </div>
+            </main>
         </div>
 
         <div id="group-scoring-page" class="page"></div>
@@ -409,7 +403,7 @@
                                 <div class="col-span-2">Limit</div>
                                 <div class="col-span-2">Gender</div>
                                 <div class="col-span-2">Custom</div>
-                                <div class="col-span-3 text-center">Apparatus</div>
+                                <div class="col-span-3 text-center">Apparatus Allowed</div>
                                 <div class="col-span-1"></div>
                             </div>
                             
