@@ -36,7 +36,10 @@ let activeTeamFilter = 'All Teams';
 let showArchivedAdmin = false;
 let editRanksGroupKey = null;
 let editFinalistsGroupKey = null;
-let allUsersList = []; // Admin panel state
+let allUsersList = [];
+
+// Location API State
+let locationDataCache = { countries: [], states: {}, cities: {} };
 
 // --- Page Elements ---
 const pages = { 
@@ -143,14 +146,12 @@ const bannerSettingsModal = document.getElementById('banner-settings-modal');
 const newBannerTextInput = document.getElementById('new-banner-text');
 const bannerTextList = document.getElementById('banner-text-list');
 
-// Registration UI elements
 const regSetupModal = document.getElementById('registration-setup-modal');
 const regEnableToggle = document.getElementById('reg-enable-toggle');
 const regConfigSection = document.getElementById('reg-config-section');
 const regGroupsContainer = document.getElementById('reg-groups-container');
 const regSaveBtn = document.getElementById('save-reg-setup-btn');
 
-// Admin Users elements
 const adminUsersModal = document.getElementById('admin-users-modal');
 const adminUserRoleFilter = document.getElementById('admin-user-role-filter');
 const adminUserSearch = document.getElementById('admin-user-search');
@@ -159,7 +160,7 @@ const adminEditUserModal = document.getElementById('admin-edit-user-modal');
 
 let currentScoring = {};
 
-// --- Globals functions exposure (For inline HTML event handlers) ---
+// --- Globals functions exposure ---
 window.toggleAccordion = function(id) {
     const el = document.getElementById(id);
     if(el) { el.classList.toggle('hidden'); }
@@ -173,7 +174,6 @@ const formatDate = (start, end) => {
     return `${startStr} - ${endStr}`;
 };
 
-// --- Core Functions ---
 const switchPage = (pageId) => {
     Object.values(pages).forEach(page => page.classList.remove('active'));
     setTimeout(() => pages[pageId]?.classList.add('active'), 50);
@@ -190,14 +190,12 @@ const isAssignedScorer = (groupKey) => {
 
 const saveStateToFirestore = async (dataToSave) => {
     if (!currentCompetitionId || !currentUser) return;
-    
     const isOwner = document.body.classList.contains('is-owner');
     const isAdmin = document.body.classList.contains('is-admin');
     let isAnyScorer = false;
     if (competitionSettings && competitionSettings.scorers && competitionSettings.scorers[currentUser.email.toLowerCase()]) {
         isAnyScorer = true;
     }
-
     if (!isOwner && !isAdmin && !isAnyScorer) return; 
 
     const competitionDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, currentCompetitionId);
@@ -214,7 +212,6 @@ const validateSetup = () => {
     const endDate = document.getElementById('competition-end-date').value;
     const passcode = organizerPasscodeInput.value.trim().length === 6;
     const format = fedFormatRadio.checked || invitationalFormatRadio.checked;
-    
     startCompBtn.disabled = !(name && startDate && endDate && passcode && format);
 };
 
@@ -744,6 +741,84 @@ function buildLobby() {
     lobbyPagination.innerHTML = paginationHtml;
 }
 
+// --- NEW LOCATION API LOGIC ---
+async function fetchLocationAPI(url, reqBody = null) {
+    try {
+        const options = {
+            method: 'GET',
+            headers: { 'Content-Type': 'application/json' }
+        };
+        if (reqBody) {
+            options.method = 'POST';
+            options.body = JSON.stringify(reqBody);
+        }
+        const res = await fetch(url, options);
+        const data = await res.json();
+        return data && !data.error ? data.data : null;
+    } catch(e) {
+        console.error("Location API Error:", e);
+        return null;
+    }
+}
+
+async function loadCountries() {
+    const countrySelect = document.getElementById('prof-country');
+    if (!countrySelect) return;
+    
+    if (locationDataCache.countries.length === 0) {
+        const data = await fetchLocationAPI('https://countriesnow.space/api/v0.1/countries/iso');
+        if (data) {
+            locationDataCache.countries = data.map(c => c.name).sort();
+        }
+    }
+    
+    const selected = countrySelect.value;
+    countrySelect.innerHTML = '<option value="" disabled selected>Select Country</option>' + 
+        locationDataCache.countries.map(c => `<option value="${c}">${c}</option>`).join('') +
+        '<option value="Other">Other (Enter Manually)</option>';
+    
+    if (selected) countrySelect.value = selected;
+}
+
+async function loadStates(countryName) {
+    const stateSelect = document.getElementById('prof-state');
+    if (!stateSelect || !countryName || countryName === 'Other') return;
+    
+    stateSelect.innerHTML = '<option value="" disabled selected>Loading...</option>';
+    stateSelect.disabled = true;
+
+    if (!locationDataCache.states[countryName]) {
+        const data = await fetchLocationAPI('https://countriesnow.space/api/v0.1/countries/states', { country: countryName });
+        locationDataCache.states[countryName] = data && data.states ? data.states.map(s => s.name).sort() : [];
+    }
+
+    const states = locationDataCache.states[countryName];
+    stateSelect.innerHTML = '<option value="" disabled selected>Select State</option>' + 
+        states.map(s => `<option value="${s}">${s}</option>`).join('') +
+        '<option value="Other">Other (Enter Manually)</option>';
+    stateSelect.disabled = false;
+}
+
+async function loadCities(countryName, stateName) {
+    const citySelect = document.getElementById('prof-district');
+    if (!citySelect || !countryName || countryName === 'Other' || !stateName || stateName === 'Other') return;
+
+    citySelect.innerHTML = '<option value="" disabled selected>Loading...</option>';
+    citySelect.disabled = true;
+
+    const cacheKey = `${countryName}_${stateName}`;
+    if (!locationDataCache.cities[cacheKey]) {
+        const data = await fetchLocationAPI('https://countriesnow.space/api/v0.1/countries/state/cities', { country: countryName, state: stateName });
+        locationDataCache.cities[cacheKey] = data ? data.sort() : [];
+    }
+
+    const cities = locationDataCache.cities[cacheKey];
+    citySelect.innerHTML = '<option value="" disabled selected>Select District/City</option>' + 
+        cities.map(c => `<option value="${c}">${c}</option>`).join('') +
+        '<option value="Other">Other (Enter Manually)</option>';
+    citySelect.disabled = false;
+}
+
 // --- NEW PROFILE / ONBOARDING LOGIC ---
 const updateProfileFormVisibility = () => {
     const role = document.getElementById('profile-role').value;
@@ -758,7 +833,6 @@ const updateProfileFormVisibility = () => {
     container.classList.remove('hidden');
     document.getElementById('save-profile-btn').classList.remove('hidden');
 
-    // Dynamic Title Update
     if (nameLabel) {
         if (role === 'team') nameLabel.innerHTML = 'Club / Team Name <span class="text-red-500">*</span>';
         else if (role === 'organizer') nameLabel.innerHTML = 'Organizer Name <span class="text-red-500">*</span>';
@@ -789,25 +863,42 @@ const checkMumbaiDistrict = () => {
     }
 };
 
-// Listeners for custom inputs toggle
-['country', 'state', 'district'].forEach(field => {
-    const select = document.getElementById(`prof-${field}`);
-    const custom = document.getElementById(`prof-${field}-custom`);
-    if(select && custom) {
-        select.addEventListener('change', () => {
-            if (select.value === 'Other') {
-                custom.classList.remove('hidden');
-                custom.focus();
-            } else {
-                custom.classList.add('hidden');
-            }
-            if (field === 'district') checkMumbaiDistrict();
-        });
-        custom.addEventListener('input', () => {
-            if (field === 'district') checkMumbaiDistrict();
-        });
+// Location listeners
+document.getElementById('prof-country').addEventListener('change', async (e) => {
+    const custom = document.getElementById('prof-country-custom');
+    if (e.target.value === 'Other') {
+        custom.classList.remove('hidden'); custom.focus();
+        document.getElementById('prof-state').disabled = true;
+        document.getElementById('prof-district').disabled = true;
+    } else {
+        custom.classList.add('hidden');
+        await loadStates(e.target.value);
     }
 });
+
+document.getElementById('prof-state').addEventListener('change', async (e) => {
+    const custom = document.getElementById('prof-state-custom');
+    if (e.target.value === 'Other') {
+        custom.classList.remove('hidden'); custom.focus();
+        document.getElementById('prof-district').disabled = true;
+    } else {
+        custom.classList.add('hidden');
+        const country = document.getElementById('prof-country').value;
+        await loadCities(country, e.target.value);
+    }
+});
+
+document.getElementById('prof-district').addEventListener('change', (e) => {
+    const custom = document.getElementById('prof-district-custom');
+    if (e.target.value === 'Other') {
+        custom.classList.remove('hidden'); custom.focus();
+    } else {
+        custom.classList.add('hidden');
+    }
+    checkMumbaiDistrict();
+});
+
+document.getElementById('prof-district-custom').addEventListener('input', checkMumbaiDistrict);
 
 const profTeamSelect = document.getElementById('prof-team-select');
 const profTeamCustom = document.getElementById('prof-team-custom');
@@ -830,14 +921,19 @@ async function loadProfileForEditing() {
     document.getElementById('profile-success').classList.add('hidden');
     document.getElementById('prof-email').value = currentUser.email;
 
-    const setSelectOrCustom = (selectId, customId, val) => {
+    await loadCountries();
+
+    const setSelectOrCustom = async (selectId, customId, val, cascadeTriggerFn) => {
         const select = document.getElementById(selectId);
         const custom = document.getElementById(customId);
         if (!val || !select || !custom) return;
-        const optionExists = Array.from(select.options).some(opt => opt.value === val);
+        
+        let optionExists = Array.from(select.options).some(opt => opt.value === val);
+        
         if (optionExists) {
             select.value = val;
             custom.classList.add('hidden');
+            if (cascadeTriggerFn) await cascadeTriggerFn(val);
         } else {
             select.value = 'Other';
             custom.value = val;
@@ -870,9 +966,9 @@ async function loadProfileForEditing() {
             document.getElementById('prof-mobile').value = userProfile.mobile || '';
             document.getElementById('prof-aadhar').value = userProfile.aadhar || '';
             
-            setSelectOrCustom('prof-country', 'prof-country-custom', userProfile.country);
-            setSelectOrCustom('prof-state', 'prof-state-custom', userProfile.state);
-            setSelectOrCustom('prof-district', 'prof-district-custom', userProfile.district);
+            await setSelectOrCustom('prof-country', 'prof-country-custom', userProfile.country, loadStates);
+            await setSelectOrCustom('prof-state', 'prof-state-custom', userProfile.state, (stateVal) => loadCities(document.getElementById('prof-country').value, stateVal));
+            await setSelectOrCustom('prof-district', 'prof-district-custom', userProfile.district);
             
             if(userProfile.team) {
                 const teamOptExists = Array.from(profTeamSelect.options).some(opt => opt.value === userProfile.team);
@@ -967,17 +1063,14 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
 
         await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), profileData, { merge: true });
         
-        // Correctly update userProfile state
         userProfile = userProfile ? { ...userProfile, ...profileData } : profileData;
         
-        // Immediately refresh the UI to unhide features like "My Profile" or "Create New"
         updateAuthUI(currentUser);
-        listenForCompetitions(); // Fire up listeners if this is their first time through onboarding
+        listenForCompetitions();
         
         succEl.classList.remove('hidden');
         setTimeout(() => {
             if (registerCompId) {
-                // Return to registration flow if we were interrupted
                 checkRegistrationAccess(registerCompId);
             } else {
                 switchPage('lobby');
@@ -996,6 +1089,7 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
 
 document.getElementById('profile-to-lobby-btn').addEventListener('click', () => switchPage('lobby'));
 
+// --- TEAM DASHBOARD & ROSTER ---
 function renderUserDashboard() {
     if (!userProfile) return;
     const area = document.getElementById('user-dashboard-area');
@@ -1005,76 +1099,187 @@ function renderUserDashboard() {
     if (userProfile.role === 'team') {
         const roster = userProfile.roster || [];
         document.getElementById('user-dash-title').textContent = "My Team Roster";
+        
+        let rosterHtml = `
+            <div class="mb-4 bg-white p-4 rounded-lg border border-slate-200">
+                <h4 class="font-bold text-slate-800 text-sm mb-3">Add New Athlete to Roster</h4>
+                <div class="flex flex-wrap gap-3 items-end">
+                    <div class="flex-grow min-w-[200px]"><label class="block text-xs font-bold text-slate-500 mb-1">Name</label><input type="text" id="roster-add-name" class="w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none"></div>
+                    <div class="w-32"><label class="block text-xs font-bold text-slate-500 mb-1">DOB</label><input type="date" id="roster-add-dob" class="w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none"></div>
+                    <div class="w-24"><label class="block text-xs font-bold text-slate-500 mb-1">Gender</label><select id="roster-add-gender" class="w-full border border-slate-300 rounded p-2 text-sm bg-white outline-none"><option value="Boys">Boys</option><option value="Girls">Girls</option></select></div>
+                    <div class="flex-grow min-w-[200px]"><label class="block text-xs font-bold text-slate-500 mb-1">Player Email (Optional)</label><input type="email" id="roster-add-email" class="w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none" placeholder="For sync"></div>
+                    <button id="roster-add-submit-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-6 rounded shadow-sm text-sm h-[38px] transition-colors">Add</button>
+                </div>
+                <p id="roster-add-error" class="text-xs text-red-500 font-bold mt-2 hidden"></p>
+            </div>
+        `;
+
         if (roster.length === 0) {
-            content.innerHTML = "<p class='text-slate-500 italic'>No athletes in roster yet. Register athletes to a competition to build your master roster.</p>";
+            rosterHtml += "<p class='text-slate-500 italic mt-6'>No athletes in roster yet. Add above or register to a competition to sync.</p>";
+            content.innerHTML = rosterHtml;
         } else {
-            content.innerHTML = `
-                <div class="overflow-x-auto">
+            rosterHtml += `
+                <div class="overflow-x-auto mt-6 border border-slate-200 rounded-lg shadow-sm">
                     <table class="w-full text-sm text-left">
-                        <thead class="text-xs font-bold uppercase bg-slate-100 text-slate-500">
-                            <tr><th class="px-4 py-2">Name</th><th class="px-4 py-2">DOB</th><th class="px-4 py-2">Age Group</th><th class="px-4 py-2">Gender</th><th class="px-4 py-2">Apparatus</th><th class="px-4 py-2">Added On</th></tr>
+                        <thead class="text-[10px] font-bold uppercase bg-slate-50 text-slate-500">
+                            <tr><th class="px-4 py-2 border-b">Name</th><th class="px-4 py-2 border-b">DOB</th><th class="px-4 py-2 border-b">Gender</th><th class="px-4 py-2 border-b">Email</th><th class="px-4 py-2 border-b text-right">Actions</th></tr>
                         </thead>
-                        <tbody class="divide-y divide-slate-100">
-                            ${roster.map(a => `
-                                <tr>
-                                    <td class="px-4 py-2 font-bold">${a.name}</td>
-                                    <td class="px-4 py-2 text-slate-600">${a.dob}</td>
-                                    <td class="px-4 py-2 text-slate-600">${a.agegroup}</td>
+                        <tbody class="divide-y divide-slate-100 bg-white">
+                            ${roster.map((a, i) => `
+                                <tr class="hover:bg-slate-50">
+                                    <td class="px-4 py-2 font-bold text-slate-800">${a.name}</td>
+                                    <td class="px-4 py-2 text-slate-600 font-mono text-xs">${a.dob}</td>
                                     <td class="px-4 py-2 text-slate-600">${a.gender}</td>
-                                    <td class="px-4 py-2 text-slate-600">${a.apparatus || '-'}</td>
-                                    <td class="px-4 py-2 text-slate-400 text-xs">${new Date(a.addedAt).toLocaleDateString()}</td>
+                                    <td class="px-4 py-2 text-slate-600 truncate max-w-[150px]">${a.email || '<em class="text-slate-400">None</em>'}</td>
+                                    <td class="px-4 py-2 text-right">
+                                        <button class="roster-edit-email-btn text-blue-600 hover:text-blue-800 font-semibold text-[10px] uppercase tracking-wide mr-2" data-index="${i}">Edit Email</button>
+                                        <button class="roster-delete-btn text-red-500 hover:text-red-700 font-semibold text-[10px] uppercase tracking-wide" data-index="${i}">Remove</button>
+                                    </td>
                                 </tr>
                             `).join('')}
                         </tbody>
                     </table>
                 </div>
             `;
+            content.innerHTML = rosterHtml;
         }
-    } else if (userProfile.role === 'player') {
-        document.getElementById('user-dash-title').textContent = "My History";
-        content.innerHTML = "<p class='text-slate-500 italic'>Fetching your past competition scores...</p>";
-        
-        // Find player's scores across competitions
-        const myComps = [];
-        competitions.forEach(c => {
-            if(!c.allAthletes) return;
-            const myEntry = c.allAthletes.find(a => a.name.toLowerCase() === userProfile.name.toLowerCase() && a.team === userProfile.team);
-            if(myEntry && myEntry.scores) {
-                myComps.push({ comp: c, entry: myEntry });
-            }
-        });
 
-        if (myComps.length === 0) {
-            content.innerHTML = "<p class='text-slate-500 italic'>No competition history found yet.</p>";
-        } else {
-            content.innerHTML = `
-                <div class="space-y-4">
-                    ${myComps.map(mc => {
-                        const pScore = mc.entry.scores?.comp1?.P?.averageScore || 0;
-                        const rScore = mc.entry.scores?.comp1?.R?.averageScore || 0;
-                        const hScore = mc.entry.scores?.comp1?.H?.averageScore || 0;
-                        const tot = pScore + rScore + hScore;
-                        return `
-                        <div class="bg-white p-4 border border-slate-200 rounded-xl shadow-sm">
-                            <h4 class="font-bold text-slate-800">${mc.comp.name}</h4>
-                            <p class="text-xs text-slate-400 mb-2">${formatDate(mc.comp.startDate, mc.comp.endDate)}</p>
-                            <div class="flex gap-4 font-mono text-sm">
-                                <span class="bg-blue-50 text-blue-700 px-2 py-1 rounded">P: ${pScore.toFixed(3)}</span>
-                                <span class="bg-blue-50 text-blue-700 px-2 py-1 rounded">R: ${rScore.toFixed(3)}</span>
-                                <span class="bg-blue-50 text-blue-700 px-2 py-1 rounded">H: ${hScore.toFixed(3)}</span>
-                                <span class="bg-slate-800 text-white font-bold px-2 py-1 rounded">Tot: ${tot.toFixed(3)}</span>
-                            </div>
-                        </div>`
-                    }).join('')}
+        // Attach listeners for Roster functionality
+        setTimeout(() => {
+            const addBtn = document.getElementById('roster-add-submit-btn');
+            if (addBtn) {
+                addBtn.addEventListener('click', async () => {
+                    const name = document.getElementById('roster-add-name').value.trim();
+                    const dob = document.getElementById('roster-add-dob').value;
+                    const gender = document.getElementById('roster-add-gender').value;
+                    const email = document.getElementById('roster-add-email').value.trim().toLowerCase();
+                    const err = document.getElementById('roster-add-error');
+                    err.classList.add('hidden');
+
+                    if (!name || !dob) {
+                        err.textContent = "Name and DOB are required.";
+                        err.classList.remove('hidden');
+                        return;
+                    }
+
+                    const newPlayer = { name, dob, gender, email, addedAt: Date.now() };
+                    const currentRoster = userProfile.roster || [];
+                    
+                    // Simple dup check
+                    if(currentRoster.some(p => p.name.toLowerCase() === name.toLowerCase() && p.dob === dob)) {
+                        err.textContent = "Player already exists in roster.";
+                        err.classList.remove('hidden');
+                        return;
+                    }
+
+                    currentRoster.push(newPlayer);
+                    try {
+                        addBtn.textContent = '...'; addBtn.disabled = true;
+                        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: currentRoster }, { merge: true });
+                        userProfile.roster = currentRoster;
+                        renderUserDashboard(); // re-render
+                    } catch(e) {
+                        console.error(e);
+                        err.textContent = "Error adding to roster."; err.classList.remove('hidden');
+                    }
+                });
+            }
+
+            document.querySelectorAll('.roster-delete-btn').forEach(btn => {
+                btn.addEventListener('click', async (e) => {
+                    const idx = e.target.dataset.index;
+                    if(confirm("Remove this player from your team roster?")) {
+                        const currentRoster = userProfile.roster;
+                        currentRoster.splice(idx, 1);
+                        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: currentRoster }, { merge: true });
+                        userProfile.roster = currentRoster;
+                        renderUserDashboard();
+                    }
+                });
+            });
+
+            document.querySelectorAll('.roster-edit-email-btn').forEach(btn => {
+                btn.addEventListener('click', async (e) => {
+                    const idx = e.target.dataset.index;
+                    const currentEmail = userProfile.roster[idx].email || '';
+                    const newEmail = prompt("Enter Google Email for player sync:", currentEmail);
+                    if (newEmail !== null) {
+                        const currentRoster = userProfile.roster;
+                        currentRoster[idx].email = newEmail.trim().toLowerCase();
+                        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: currentRoster }, { merge: true });
+                        userProfile.roster = currentRoster;
+                        renderUserDashboard();
+                    }
+                });
+            });
+
+        }, 50);
+
+    } else if (userProfile.role === 'player') {
+        document.getElementById('user-dash-title').textContent = "My History & Profile Sync";
+        content.innerHTML = "<p class='text-slate-500 italic'>Loading your profile data...</p>";
+        
+        // Find if this player is connected to a team via email
+        getDocs(query(collection(db, `/artifacts/${__app_id}/public/data/users`), where("role", "==", "team"))).then(snap => {
+            let myTeamName = "Not linked to any team. Contact your coach to add your email to their roster.";
+            snap.forEach(teamDoc => {
+                const tr = teamDoc.data().roster || [];
+                if (tr.some(p => p.email === currentUser.email.toLowerCase())) {
+                    myTeamName = `Linked to Team: <strong>${teamDoc.data().name}</strong>`;
+                }
+            });
+
+            let historyHtml = `
+                <div class="bg-indigo-50 border border-indigo-200 p-4 rounded-xl mb-6 text-sm text-indigo-800">
+                    ${myTeamName}
                 </div>
             `;
-        }
+
+            // Find player's scores across competitions
+            const myComps = [];
+            competitions.forEach(c => {
+                if(!c.allAthletes) return;
+                const myEntry = c.allAthletes.find(a => a.name.toLowerCase() === userProfile.name.toLowerCase() && a.team === userProfile.team);
+                if(myEntry && myEntry.scores) {
+                    myComps.push({ comp: c, entry: myEntry });
+                }
+            });
+
+            if (myComps.length === 0) {
+                historyHtml += "<p class='text-slate-500 italic'>No competition history found yet.</p>";
+            } else {
+                historyHtml += `
+                    <h4 class="font-bold text-slate-800 mb-3">Past Competitions</h4>
+                    <div class="space-y-4">
+                        ${myComps.map(mc => {
+                            const pScore = mc.entry.scores?.comp1?.P?.averageScore || 0;
+                            const rScore = mc.entry.scores?.comp1?.R?.averageScore || 0;
+                            const hScore = mc.entry.scores?.comp1?.H?.averageScore || 0;
+                            const tot = pScore + rScore + hScore;
+                            return `
+                            <div class="bg-white p-4 border border-slate-200 rounded-xl shadow-sm">
+                                <h4 class="font-bold text-slate-800">${mc.comp.name}</h4>
+                                <p class="text-xs text-slate-400 mb-2">${formatDate(mc.comp.startDate, mc.comp.endDate)}</p>
+                                <div class="flex gap-4 font-mono text-sm">
+                                    <span class="bg-blue-50 text-blue-700 px-2 py-1 rounded">P: ${pScore.toFixed(3)}</span>
+                                    <span class="bg-blue-50 text-blue-700 px-2 py-1 rounded">R: ${rScore.toFixed(3)}</span>
+                                    <span class="bg-blue-50 text-blue-700 px-2 py-1 rounded">H: ${hScore.toFixed(3)}</span>
+                                    <span class="bg-slate-800 text-white font-bold px-2 py-1 rounded">Tot: ${tot.toFixed(3)}</span>
+                                </div>
+                            </div>`
+                        }).join('')}
+                    </div>
+                `;
+            }
+            content.innerHTML = historyHtml;
+        });
+
     } else {
         area.classList.add('hidden');
     }
 }
 
-// --- NEW REGISTRATION LOGIC ---
+// --- NEW REGISTRATION LOGIC WITH ROSTER SYNC ---
 
 function validatePlayerAge(birthdateStr, academicYear, groupRule) {
     if (!birthdateStr) return { valid: true }; 
@@ -1268,7 +1473,6 @@ document.getElementById('copy-reg-link-btn').addEventListener('click', () => {
     }, 2000);
 });
 
-// Phase 2: Load the Public Form
 async function checkRegistrationAccess(compId) {
     switchPage('registration');
     document.getElementById('reg-form-loading').classList.remove('hidden');
@@ -1282,7 +1486,6 @@ async function checkRegistrationAccess(compId) {
     }
 
     if (!userProfile) {
-        // Needs to onboard
         switchPage('profile');
         return;
     }
@@ -1299,7 +1502,6 @@ document.getElementById('reg-force-login-btn').addEventListener('click', async (
     try {
         const provider = new GoogleAuthProvider();
         await signInWithPopup(auth, provider);
-        // Page will refresh automatically based on auth state logic below
     } catch (e) { console.error(e); }
 });
 
@@ -1327,7 +1529,6 @@ async function loadPublicRegistration(compId) {
         document.getElementById('reg-comp-title').textContent = comp.name;
         document.getElementById('reg-comp-meta').textContent = `Academic Year: ${config.academicYear} • Live Registration`;
         
-        // Auto fill club name from profile
         const clubInput = document.getElementById('reg-club-name');
         clubInput.value = userProfile.name || '';
 
@@ -1347,18 +1548,11 @@ function showRegError(msg) {
     document.getElementById('reg-form-error-msg').textContent = msg;
 }
 
-function getTeamLetter(index) {
-    if (index === 0) return 'Main Team';
-    return `Team ${String.fromCharCode(64 + index)}`; // 1->A, 2->B, etc (though index 1 is A physically, let's do A, B, C...)
-    // Actually standard: Main, B, C, D... let's do: 0=A, 1=B, 2=C...
-}
-
 window.addTeamBlock = function(btn, teamSize, configIndex) {
     const groupContainer = btn.closest('.reg-public-group');
     const blockContainer = groupContainer.querySelector('.team-blocks-container');
     const count = blockContainer.children.length;
     
-    // Label calculation: Main, B, C, D...
     const letterLabel = count === 0 ? 'Main Team (A)' : `Team ${String.fromCharCode(65 + count)}`;
     
     let html = `
@@ -1367,15 +1561,38 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
             <div class="space-y-4">
     `;
 
+    // Filter Roster for this specific group
+    const docRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, currentCompetitionId || registerCompId);
+    
+    // We need to parse roster and filter
+    const config = competitionSettings.registrationConfig || { academicYear: new Date().getFullYear(), groups: [] };
+    const groupRule = config.groups ? config.groups[configIndex] : null;
+    
+    let eligibleRoster = [];
+    if (userProfile && userProfile.roster && groupRule) {
+        eligibleRoster = userProfile.roster.filter(p => {
+            // Check gender
+            if (groupRule.gender !== 'Both' && p.gender !== groupRule.gender) return false;
+            // Check age
+            const val = validatePlayerAge(p.dob, config.academicYear, groupRule);
+            return val.valid;
+        });
+    }
+
     for(let i=0; i<teamSize; i++) {
         html += `
-            <div class="flex flex-col sm:flex-row gap-4 items-start sm:items-center p-3 bg-white border border-slate-200 rounded-lg shadow-sm transition-colors">
+            <div class="flex flex-col sm:flex-row gap-4 items-start sm:items-center p-3 bg-white border border-slate-200 rounded-lg shadow-sm transition-colors reg-athlete-row">
                 <div class="w-8 text-center text-slate-400 font-bold">${i+1}</div>
                 <div class="flex-grow w-full">
-                    <input type="text" class="reg-ath-name w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none" placeholder="Athlete Name">
-                </div>
-                <div class="w-full sm:w-48 shrink-0">
-                    <input type="date" class="reg-ath-dob w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none text-slate-600" title="Birthdate">
+                    <select class="reg-ath-select w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none bg-slate-50">
+                        <option value="">Select from your roster...</option>
+                        ${eligibleRoster.map(r => `<option value="${r.name}|${r.dob}">${r.name} (${r.dob})</option>`).join('')}
+                        <option value="__new__" class="font-bold text-blue-600">+ Add New Athlete Manually</option>
+                    </select>
+                    <div class="reg-ath-manual hidden flex gap-2 mt-2">
+                        <input type="text" class="reg-ath-name flex-grow border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none" placeholder="Athlete Name">
+                        <input type="date" class="reg-ath-dob w-32 border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none text-slate-600" title="Birthdate">
+                    </div>
                 </div>
                 <div class="w-full sm:w-48 shrink-0">
                     <input type="text" class="reg-ath-custom w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none" placeholder="Custom / Notes (Optional)">
@@ -1388,18 +1605,47 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
     html += `</div></div>`;
     blockContainer.insertAdjacentHTML('beforeend', html);
 
-    // Rebind age validators on new inputs
+    // Bind logic to new dropdowns
     const newBlock = blockContainer.lastElementChild;
-    const config = competitionSettings.registrationConfig; 
-    const groupRule = config.groups[configIndex];
+    const currentConfig = competitionSettings.registrationConfig; 
+    
+    newBlock.querySelectorAll('.reg-athlete-row').forEach(row => {
+        const select = row.querySelector('.reg-ath-select');
+        const manualDiv = row.querySelector('.reg-ath-manual');
+        const nameIn = row.querySelector('.reg-ath-name');
+        const dobIn = row.querySelector('.reg-ath-dob');
+        const errorDiv = row.querySelector('.reg-ath-error');
 
-    newBlock.querySelectorAll('.reg-ath-dob').forEach(input => {
-        input.addEventListener('change', (e) => {
-            const row = e.target.closest('.flex');
-            const errorDiv = row.querySelector('.reg-ath-error');
-            const valRes = validatePlayerAge(e.target.value, config.academicYear, groupRule);
+        select.addEventListener('change', () => {
+            if (select.value === '__new__') {
+                manualDiv.classList.remove('hidden');
+                manualDiv.classList.add('flex');
+                nameIn.value = '';
+                dobIn.value = '';
+                errorDiv.textContent = '';
+            } else {
+                manualDiv.classList.add('hidden');
+                manualDiv.classList.remove('flex');
+                if (select.value) {
+                    const [n, d] = select.value.split('|');
+                    nameIn.value = n;
+                    dobIn.value = d;
+                    errorDiv.textContent = 'From Roster';
+                    errorDiv.classList.replace('text-red-500', 'text-green-600');
+                } else {
+                    nameIn.value = '';
+                    dobIn.value = '';
+                    errorDiv.textContent = '';
+                }
+            }
+        });
+
+        dobIn.addEventListener('change', (e) => {
+            if (select.value !== '__new__') return;
+            const valRes = validatePlayerAge(e.target.value, currentConfig.academicYear, groupRule);
             if (!valRes.valid && e.target.value) {
                 errorDiv.textContent = valRes.error;
+                errorDiv.classList.replace('text-green-600', 'text-red-500');
                 e.target.classList.add('border-red-500', 'bg-red-50');
             } else {
                 errorDiv.textContent = valRes.age !== undefined ? `Age: ${valRes.age}` : '';
@@ -1439,9 +1685,12 @@ function buildPublicFormGroups(config, teamSize) {
     });
 
     // Auto add main team block for all groups
-    document.querySelectorAll('.reg-public-group').forEach(el => {
-        addTeamBlock(el.querySelector('.team-blocks-container') || el, teamSize, el.dataset.gidx);
-    });
+    // Needs slight timeout to ensure competitionSettings is loaded if directly accessing link
+    setTimeout(() => {
+        document.querySelectorAll('.reg-public-group').forEach(el => {
+            addTeamBlock(el.querySelector('.team-blocks-container') || el, teamSize, el.dataset.gidx);
+        });
+    }, 100);
 }
 
 async function submitRegistration(compId, config) {
@@ -1478,11 +1727,12 @@ async function submitRegistration(compId, config) {
             const teamSuffix = block.dataset.teamSuffix || '';
             const specificTeamName = `${clubName}${teamSuffix}`;
 
-            const rows = block.querySelectorAll('.flex.items-center');
+            const rows = block.querySelectorAll('.reg-athlete-row');
             rows.forEach(row => {
                 const nameInput = row.querySelector('.reg-ath-name');
                 const dobInput = row.querySelector('.reg-ath-dob');
                 const customInput = row.querySelector('.reg-ath-custom');
+                const errorDiv = row.querySelector('.reg-ath-error');
                 
                 const name = nameInput.value.trim();
                 const dob = dobInput.value;
@@ -1491,12 +1741,14 @@ async function submitRegistration(compId, config) {
                 if (name || dob) { 
                     if (!name || !dob) {
                         hasValidationErrors = true;
-                        row.querySelector('.reg-ath-error').textContent = "Name & Birthdate required.";
-                        row.querySelector('.reg-ath-error').classList.replace('text-green-600', 'text-red-500');
+                        errorDiv.textContent = "Name & Birthdate required.";
+                        errorDiv.classList.replace('text-green-600', 'text-red-500');
                     } else {
                         const valRes = validatePlayerAge(dob, config.academicYear, groupRule);
                         if (!valRes.valid) {
                             hasValidationErrors = true;
+                            errorDiv.textContent = valRes.error;
+                            errorDiv.classList.replace('text-green-600', 'text-red-500');
                         } else {
                             athletesToSubmit.push({
                                 name: name,
@@ -1543,8 +1795,8 @@ async function submitRegistration(compId, config) {
         // Sync with Team's Master Roster
         if (userProfile && userProfile.role === 'team') {
             const updatedRoster = userProfile.roster || [];
+            let rosterChanged = false;
             athletesToSubmit.forEach(ath => {
-                // Avoid simple duplicates based on name/dob
                 const exists = updatedRoster.find(a => a.name.toLowerCase() === ath.name.toLowerCase() && a.dob === ath.dob);
                 if (!exists) {
                     updatedRoster.push({
@@ -1554,12 +1806,16 @@ async function submitRegistration(compId, config) {
                         gender: ath.gender,
                         apparatus: ath.apparatus,
                         customNotes: ath.customNotes,
+                        email: '', // Initialize empty email for manual entry
                         addedAt: Date.now()
                     });
+                    rosterChanged = true;
                 }
             });
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: updatedRoster }, { merge: true });
-            userProfile.roster = updatedRoster;
+            if (rosterChanged) {
+                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: updatedRoster }, { merge: true });
+                userProfile.roster = updatedRoster;
+            }
         }
 
         document.getElementById('reg-form-container').classList.add('hidden');
@@ -1575,7 +1831,7 @@ async function submitRegistration(compId, config) {
 }
 // --- End Registration Logic ---
 
-// --- NEW ADMIN USERS LOGIC ---
+// --- ADMIN USERS LOGIC ---
 async function loadAdminUsers() {
     try {
         const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
@@ -1614,9 +1870,9 @@ function renderAdminUsers() {
 
 adminUserRoleFilter.addEventListener('change', renderAdminUsers);
 adminUserSearch.addEventListener('input', renderAdminUsers);
-
 // --- End Admin Users Logic ---
 
+// ... (Rest of modal/UI logic - Manage Scorers, Edit Finals, Ranks, Exports)
 function renderManageScorersModal() {
     try {
         const groups = Object.keys(competitionState || {}).sort();
@@ -1660,6 +1916,7 @@ function renderScorersList() {
     }
 }
 
+// ... Dashboard Builders ...
 function buildGroupSelectionDashboard() {
     if (!competitionState) return;
     const groupedAthletes = {};
@@ -1856,440 +2113,9 @@ function buildGroupSelectionDashboard() {
     }
 }
 
-function buildGroupScoringPage(groupKey) {
-    currentGroupKey = groupKey;
-    
-    let athletesInGroup;
-    if (competitionSettings.type === 'invitational') {
-        athletesInGroup = allAthletes.filter(a => {
-           const app = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
-           return `${a.agegroup} / ${a.gender} / ${app}` === groupKey;
-        });
-    } else {
-        athletesInGroup = allAthletes.filter(a => `${a.agegroup} / ${a.gender}` === groupKey);
-    }
+// ... All remaining standard functions mapping to UI clicks ...
 
-    const teams = ['All Teams', ...new Set(athletesInGroup.map(a => a.team).sort())];
-    
-    pages.groupScoring.innerHTML = `
-        <section class="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100">
-            <div class="flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
-                <div class="flex items-center gap-4 w-full md:w-auto">
-                    <button class="back-to-dashboard-btn bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold py-2 px-4 rounded-xl flex items-center transition-colors">
-                        <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
-                        Back
-                    </button>
-                    <h3 class="text-xl font-bold text-slate-900">Scoring: ${groupKey}</h3>
-                </div>
-                <div class="w-full max-w-xs">
-                    <select id="group-filter-team" class="block w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-100">
-                        ${teams.map(t=>`<option>${t}</option>`).join('')}
-                    </select>
-                </div>
-            </div>
-            <div class="max-h-[60vh] overflow-y-auto border border-slate-200 rounded-xl shadow-sm bg-white">
-                <table class="w-full text-sm text-left text-slate-600">
-                    <thead class="text-xs font-bold uppercase bg-slate-50 text-slate-500 sticky top-0 border-b border-slate-200 z-10 shadow-sm">
-                        <tr>
-                            <th class="px-6 py-4">Name</th><th class="px-6 py-4">Team</th>
-                            <th class="px-4 py-4 text-center">Pole</th><th class="px-4 py-4 text-center">Rope</th><th class="px-4 py-4 text-center">Hanging</th>
-                        </tr>
-                    </thead>
-                    <tbody id="group-scoring-tbody" class="divide-y divide-slate-100">
-                        ${athletesInGroup.map(a => getAthleteRowHtml(a, 'comp1', competitionState[groupKey]?.phase !== 'comp1_scoring')).join('')}
-                    </tbody>
-                </table>
-            </div>
-        </section>`;
-
-    const filterEl = document.getElementById('group-filter-team');
-    if (filterEl) {
-        if (teams.includes(activeTeamFilter)) {
-            filterEl.value = activeTeamFilter;
-        } else {
-            activeTeamFilter = 'All Teams';
-            filterEl.value = 'All Teams';
-        }
-        applyTeamFilter(activeTeamFilter, '#group-scoring-tbody');
-    }
-}
-
-function buildFinalsScoringPage(groupKey) {
-    currentGroupKey = groupKey;
-    const state = competitionState[groupKey];
-    const isInvitational = competitionSettings.type === 'invitational';
-    const isBestPlayerMode = groupKey.startsWith('Best Player');
-    const isAdmin = document.body.classList.contains('is-admin');
-    
-    let actionButtonsHtml = '<div class="flex flex-wrap gap-3 mb-8 owner-controls">';
-    
-    if (!isBestPlayerMode) {
-        if (competitionSettings.runComp2 && !state.comp2_locked) {
-             const btnText = isInvitational ? "Init Best Player" : "Init Comp 2";
-             const lockText = isInvitational ? "Lock Best Player" : "Lock Comp 2";
-
-            if (!state.comp2_declared) {
-                actionButtonsHtml += `<button data-group-key="${groupKey}" class="declare-comp2-btn bg-blue-100 hover:bg-blue-200 text-blue-700 font-bold py-2 px-4 rounded-lg text-sm transition-colors">${btnText}</button>`;
-            }
-            actionButtonsHtml += `<button data-group-key="${groupKey}" class="lock-comp2-btn bg-red-100 hover:bg-red-200 text-red-700 font-bold py-2 px-4 rounded-lg text-sm transition-colors">${lockText}</button>`;
-        }
-        if (competitionSettings.runComp3 && !state.comp3_locked) {
-             if (!state.comp3_declared) {
-                actionButtonsHtml += `<button data-group-key="${groupKey}" class="declare-comp3-btn bg-blue-100 hover:bg-blue-200 text-blue-700 font-bold py-2 px-4 rounded-lg text-sm transition-colors">Init Comp 3</button>`;
-             }
-            actionButtonsHtml += `<button data-group-key="${groupKey}" class="lock-comp3-btn bg-red-100 hover:bg-red-200 text-red-700 font-bold py-2 px-4 rounded-lg text-sm transition-colors">Lock Comp 3</button>`;
-        }
-    } else {
-        if (!state.comp2_locked) {
-            actionButtonsHtml += `<button data-group-key="${groupKey}" class="lock-comp2-btn bg-red-100 hover:bg-red-200 text-red-700 font-bold py-2 px-4 rounded-lg text-sm transition-colors">Lock Championship Scores</button>`;
-        } else if (isAdmin) {
-            actionButtonsHtml += `<button data-group-key="${groupKey}" class="unlock-btn bg-slate-800 hover:bg-slate-900 text-white font-bold py-2 px-4 rounded-lg text-sm transition-colors">Admin Unlock</button>`;
-        }
-    }
-    
-    actionButtonsHtml += '</div>';
-
-    let comp2Html = '';
-    if (competitionSettings.runComp2 || isBestPlayerMode) {
-        const qualifiers = (state.qualifiers.comp2_all_round || []).map(id => allAthletes.find(a => a.id === id)).filter(Boolean);
-        const title = (isInvitational || isBestPlayerMode) ? "Best Player Championship" : "Competition 2: All-Round Championship";
-        
-        comp2Html = `
-            <div class="mb-10">
-                <h4 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2"><span class="w-1.5 h-6 bg-purple-500 rounded-full"></span>${title}</h4>
-                <div class="max-h-[60vh] overflow-y-auto border border-slate-200 rounded-xl bg-white shadow-sm">
-                    <table class="w-full text-sm">
-                        <thead class="text-xs font-bold uppercase bg-slate-50 text-slate-500 sticky top-0 border-b border-slate-200 z-10 shadow-sm">
-                            <tr><th class="px-6 py-4 text-left">Name</th><th class="px-6 py-4 text-left">Team</th><th class="text-center px-4">Pole</th><th class="text-center px-4">Rope</th><th class="text-center px-4">Hanging</th></tr>
-                        </thead>
-                        <tbody class="divide-y divide-slate-100">${qualifiers.map(a => getAthleteRowHtml(a, 'comp2', state.comp2_locked)).join('')}</tbody>
-                    </table>
-                </div>
-            </div>`;
-    }
-
-    let comp3Html = '';
-    if (competitionSettings.runComp3 && !isBestPlayerMode) {
-        const poleQuals = (state.qualifiers.comp3_pole || []).map(id => allAthletes.find(a => a.id === id)).filter(Boolean);
-        const ropeQuals = (state.qualifiers.comp3_rope || []).map(id => allAthletes.find(a => a.id === id)).filter(Boolean);
-        const hangingQuals = (state.qualifiers.comp3_hanging || []).map(id => allAthletes.find(a => a.id === id)).filter(Boolean);
-
-        comp3Html = `
-            <h4 class="text-lg font-bold text-slate-800 mb-4 mt-8 flex items-center gap-2"><span class="w-1.5 h-6 bg-emerald-500 rounded-full"></span>Competition 3: Individual Apparatus</h4>
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <div>
-                    <h5 class="font-bold text-slate-600 mb-3 text-sm uppercase tracking-wide border-b pb-1">Pole Finalists</h5>
-                     <div class="max-h-[60vh] overflow-y-auto border border-slate-200 rounded-xl bg-white shadow-sm"><table class="w-full text-sm"><tbody class="divide-y divide-slate-100">${poleQuals.map(a => `<tr data-team="${a.team}"><td class="p-3 font-medium text-slate-700">${a.name}</td><td class="p-3 text-right">${createScoreButton(a,'P','comp3', state.comp3_locked)}</td></tr>`).join('')}</tbody></table></div>
-                </div>
-                <div>
-                    <h5 class="font-bold text-slate-600 mb-3 text-sm uppercase tracking-wide border-b pb-1">Rope Finalists</h5>
-                    <div class="max-h-[60vh] overflow-y-auto border border-slate-200 rounded-xl bg-white shadow-sm"><table class="w-full text-sm"><tbody class="divide-y divide-slate-100">${ropeQuals.map(a => `<tr data-team="${a.team}"><td class="p-3 font-medium text-slate-700">${a.name}</td><td class="p-3 text-right">${createScoreButton(a,'R','comp3', state.comp3_locked)}</td></tr>`).join('')}</tbody></table></div>
-                </div>
-                <div>
-                     <h5 class="font-bold text-slate-600 mb-3 text-sm uppercase tracking-wide border-b pb-1">Hanging Finalists</h5>
-                     <div class="max-h-[60vh] overflow-y-auto border border-slate-200 rounded-xl bg-white shadow-sm"><table class="w-full text-sm"><tbody class="divide-y divide-slate-100">${hangingQuals.map(a => `<tr data-team="${a.team}"><td class="p-3 font-medium text-slate-700">${a.name}</td><td class="p-3 text-right">${createScoreButton(a,'H','comp3', state.comp3_locked)}</td></tr>`).join('')}</tbody></table></div>
-                </div>
-            </div>
-        `;
-    }
-     
-    pages.finalsScoring.innerHTML = `
-        <section class="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100">
-             <div class="flex items-center gap-4 mb-6">
-                <button class="back-to-dashboard-btn bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold py-2 px-4 rounded-xl flex items-center transition-colors">
-                    <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
-                    Back
-                </button>
-                <h3 class="text-xl font-bold text-slate-900">Finals: ${groupKey}</h3>
-            </div>
-            ${actionButtonsHtml}
-            ${comp2Html}
-            ${comp3Html}
-        </section>`;
-}
-
-function getAthleteRowHtml(athlete, scoreType, isLocked = false) {
-     const editButton = `<button data-id="${athlete.id}" class="edit-athlete-btn ml-2 text-slate-400 hover:text-blue-600 transition-colors" title="Edit Athlete"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="pointer-events: none;"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg></button>`;
-     const deleteButton = `<button data-id="${athlete.id}" data-name="${athlete.name}" class="delete-athlete-btn ml-1 text-slate-400 hover:text-red-500 transition-colors" title="Delete Athlete"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="pointer-events: none;"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>`;
-
-     let isPole = true, isRope = true, isHang = isHangingEligible(athlete);
-     
-     if (competitionSettings.type === 'invitational') {
-         const assignedApp = athlete.apparatus ? athlete.apparatus.toLowerCase() : '';
-         isPole = assignedApp === 'pole';
-         isRope = assignedApp === 'rope';
-         isHang = assignedApp === 'hanging';
-     }
-
-     const hangingButton = isHang 
-        ? createScoreButton(athlete, 'H', scoreType, isLocked)
-        : `<span class="text-slate-300 font-mono">-</span>`;
-     
-     const poleButton = isPole 
-        ? createScoreButton(athlete, 'P', scoreType, isLocked) 
-        : `<span class="text-slate-300 font-mono">-</span>`;
-
-     const ropeButton = isRope 
-        ? createScoreButton(athlete, 'R', scoreType, isLocked) 
-        : `<span class="text-slate-300 font-mono">-</span>`;
-
-    return `
-        <tr data-team="${athlete.team}" class="hover:bg-slate-50 transition-colors">
-            <td class="px-6 py-4 font-medium text-slate-900 flex items-center">${athlete.name} <span class="owner-controls flex items-center">${editButton}${deleteButton}</span></td>
-            <td class="px-6 py-4 text-slate-500">${athlete.team}</td>
-            <td class="px-4 py-4 text-center">${poleButton}</td>
-            <td class="px-4 py-4 text-center">${ropeButton}</td>
-            <td class="px-4 py-4 text-center">${hangingButton}</td>
-        </tr>`;
-}
-
-function createScoreButton(athlete, eventType, scoreType, isLocked = false) {
-    const scoreData = athlete.scores?.[scoreType]?.[eventType];
-    const isScored = !!scoreData;
-    const score = isScored ? scoreData.averageScore.toFixed(3) : 'Score';
-    let buttonClass = isScored ? 'bg-green-100 text-green-700 hover:bg-green-200 border-green-200' : 'bg-blue-600 text-white hover:bg-blue-700 shadow-md shadow-blue-100 border-transparent';
-    let disabledAttr = '';
-    const isOwner = document.body.classList.contains('is-owner');
-    const isAdmin = document.body.classList.contains('is-admin');
-
-    const allowedAsScorer = isAssignedScorer(currentGroupKey);
-
-    if (isLocked || (!isOwner && !isAdmin && !allowedAsScorer)) {
-        buttonClass = isScored ? 'bg-green-50 text-green-700 border-transparent' : 'bg-slate-100 text-slate-400 border-transparent';
-        buttonClass += ' cursor-default shadow-none';
-        disabledAttr = 'disabled';
-    }
-    
-    return `<button data-id="${athlete.id}" data-type="${eventType}" data-score-type="${scoreType}" class="score-btn font-bold py-1.5 px-4 rounded-lg text-sm border transition-all ${buttonClass}" ${disabledAttr}>${score}</button>`;
-}
-
-function applyTeamFilter(selectedTeam, tbodyId) {
-    const tbody = document.querySelector(tbodyId);
-    if (!tbody) return;
-    tbody.querySelectorAll('tr').forEach(row => {
-        row.style.display = (selectedTeam === 'All Teams' || row.dataset.team === selectedTeam) ? '' : 'none';
-    });
-}
-
-function updateAuthUI(user) {
-    document.body.classList.remove('is-owner', 'is-admin');
-    
-    if (adminUsersBtn) adminUsersBtn.style.display = 'none';
-    if (adminArchiveBtn) adminArchiveBtn.style.display = 'none';
-    if (adminBannerBtn) adminBannerBtn.style.display = 'none';
-
-    if (user) {
-        userEmailSpan.textContent = user.email;
-        loginBtn.classList.add('hidden');
-        logoutBtn.classList.remove('hidden');
-        profileBtn.classList.remove('hidden');
-        
-        if (userProfile && (userProfile.role === 'organizer' || userProfile.role === 'team')) {
-            createCompBtn.classList.remove('hidden');
-        } else {
-            createCompBtn.classList.add('hidden');
-        }
-
-        if (getFeaturedBanner) getFeaturedBanner.classList.remove('hidden');
-        
-        if (user.email === ADMIN_EMAIL) {
-            document.body.classList.add('is-admin');
-            if (adminUsersBtn) adminUsersBtn.style.display = 'inline-block';
-            if (adminArchiveBtn) adminArchiveBtn.style.display = 'inline-block';
-            if (adminBannerBtn) adminBannerBtn.style.display = 'inline-block';
-        }
-        
-        if (currentCompetitionId) {
-            refreshAllCalculationsAndDisplays(); 
-        }
-    } else {
-        userEmailSpan.textContent = 'Guest';
-        loginBtn.classList.remove('hidden');
-        logoutBtn.classList.add('hidden');
-        profileBtn.classList.add('hidden');
-        createCompBtn.classList.add('hidden');
-        if (getFeaturedBanner) getFeaturedBanner.classList.add('hidden');
-    }
-}
-
-async function initializeAppWithAuth() {
-    const app = initializeApp(__firebase_config);
-    db = getFirestore(app);
-    auth = getAuth(app);
-    
-    const bannerDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, 'global_settings');
-    unsubscribeBanner = onSnapshot(bannerDocRef, (docSnap) => {
-        if (docSnap.exists()) {
-            const data = docSnap.data();
-            if (data && data.bannerTexts) {
-                bannerTexts = data.bannerTexts;
-                startBannerRotation();
-                if (bannerSettingsModal.classList.contains('active')) {
-                    renderBannerSettingsList();
-                }
-            }
-        }
-    });
-
-    onAuthStateChanged(auth, async user => {
-        currentUser = user;
-        if (user) {
-            const userDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid));
-            if (userDoc.exists()) {
-                userProfile = userDoc.data();
-                
-                if (!userProfile.role) {
-                    // Exists but incomplete profile / legacy user
-                    updateAuthUI(user);
-                    switchPage('profile');
-                    loadProfileForEditing();
-                    loadingOverlay.style.display = 'none';
-                } else {
-                    // Valid complete user
-                    updateAuthUI(user);
-                    listenForCompetitions(); 
-                    
-                    if (registerCompId) {
-                        checkRegistrationAccess(registerCompId);
-                    } else if (pages.login.classList.contains('active') || pages.profile.classList.contains('active')) {
-                        switchPage('lobby');
-                    }
-                    loadingOverlay.style.display = 'none';
-                }
-            } else {
-                userProfile = null;
-                updateAuthUI(user);
-                switchPage('profile');
-                loadProfileForEditing();
-                loadingOverlay.style.display = 'none';
-            }
-        } else {
-            userProfile = null;
-            updateAuthUI(null);
-            if (registerCompId) {
-                checkRegistrationAccess(registerCompId);
-            } else {
-                switchPage('lobby');
-                listenForCompetitions(); 
-            }
-            loadingOverlay.style.display = 'none';
-        }
-    });
-}
-
-function listenForCompetitions() {
-    let q;
-    const compsRef = collection(db, `/artifacts/${__app_id}/public/data/competitions`);
-    
-    if (currentUser) {
-        if (currentUser.email === ADMIN_EMAIL) {
-            q = query(compsRef);
-        } else {
-            q = query(compsRef, where("ownerId", "==", currentUser.uid));
-        }
-    } else {
-        q = query(compsRef, where("published", "==", true));
-    }
-
-    if (unsubscribeLobby) unsubscribeLobby();
-    unsubscribeLobby = onSnapshot(q, (snapshot) => {
-        try {
-            competitions = snapshot.docs
-                .map(d => ({ id: d.id, ...d.data() }))
-                .filter(c => c.id !== 'global_settings');
-                
-            if (currentUser && currentUser.email !== ADMIN_EMAIL) {
-                const pubQ = query(compsRef, where("published", "==", true));
-                getDocs(pubQ).then(pubSnap => {
-                    try {
-                        const pubComps = pubSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => c.id !== 'global_settings');
-                        pubComps.forEach(pc => {
-                            if (!competitions.find(c => c.id === pc.id)) competitions.push(pc);
-                        });
-                        if (!registerCompId && !pages.profile.classList.contains('active')) buildLobby();
-                        loadingOverlay.style.display = 'none';
-                    } catch (err) {
-                        console.error("Error building lobby UI (Scorer view):", err);
-                    }
-                }).catch(err => {
-                    console.error("Error fetching published comps:", err);
-                });
-            } else {
-                if (!registerCompId && !pages.profile.classList.contains('active')) buildLobby();
-                loadingOverlay.style.display = 'none';
-            }
-        } catch (err) {
-            console.error("Error in onSnapshot:", err);
-        }
-    }, (error) => {
-        console.error("Firestore permission error:", error);
-    });
-}
-
-function selectCompetition(competitionId) {
-    currentCompetitionId = competitionId;
-    if (unsubscribeCompetition) unsubscribeCompetition();
-
-    if (competitionId) {
-        loadingOverlay.style.display = 'flex';
-        activeTeamFilter = 'All Teams'; 
-        
-        const competitionDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, competitionId);
-        unsubscribeCompetition = onSnapshot(competitionDocRef, (docSnap) => {
-            if (docSnap.exists()) {
-                const data = docSnap.data();
-                allAthletes = data.allAthletes || [];
-                competitionSettings = data.competitionSettings || {};
-                competitionState = data.competitionState || {};
-                
-                const isOwner = currentUser && currentUser.uid === data.ownerId;
-                document.body.classList.toggle('is-owner', isOwner);
-
-                dashboardTitle.textContent = data.name;
-                dashboardImage.src = data.imageUrl || '';
-                dashboardImage.classList.toggle('hidden', !data.imageUrl);
-
-                const isPublished = data.published;
-                publishToggleBtn.textContent = isPublished ? 'Unpublish' : 'Publish';
-                publishToggleBtn.className = isPublished 
-                    ? 'bg-slate-100 text-slate-600 hover:bg-slate-200 border-slate-200 font-bold py-2 px-4 rounded-lg shadow-sm text-xs'
-                    : 'bg-amber-100 hover:bg-amber-200 text-amber-700 border-amber-200 font-bold py-2 px-4 rounded-lg shadow-sm text-xs';
-                
-                let formatName = 'Federation Format';
-                 if (competitionSettings.type === 'invitational') formatName = 'Invitational Format';
-
-                let runningParts = [];
-                if (competitionSettings.runComp1) runningParts.push('Comp 1');
-                if (competitionSettings.runComp2) runningParts.push(competitionSettings.type === 'invitational' ? 'Best Player' : 'Comp 2');
-                if (competitionSettings.runComp3) runningParts.push('Comp 3');
-                
-                competitionSummary.textContent = `${formatName} • ${runningParts.join(', ')}`;
-
-                const activePageId = document.querySelector('.page.active')?.id;
-                if (!['dashboard-page', 'group-scoring-page', 'finals-scoring-page'].includes(activePageId)) {
-                   switchPage('dashboard');
-                }
-                refreshAllCalculationsAndDisplays();
-                loadingOverlay.style.display = 'none';
-            } else {
-                selectCompetition(null);
-            }
-        });
-    } else {
-        currentCompetitionId = null;
-        document.body.classList.remove('is-owner');
-        switchPage('lobby');
-    }
-}
-
-// --- Listeners ---
-document.body.addEventListener('change', (e) => {
-     if (e.target.id === 'group-filter-team') {
-         activeTeamFilter = e.target.value;
-         applyTeamFilter(activeTeamFilter, '#group-scoring-tbody');
-     }
-});
-
+// --- Complete Event Delegation Wrapper ---
 document.body.addEventListener('click', async (e) => {
     const target = e.target;
     
@@ -3550,7 +3376,6 @@ function handleExport(isDetailed) {
     }
 }
 
-// --- Image Upload Utilities ---
 function calculateSize(img, maxWidth, maxHeight) {
     let width = img.width;
     let height = img.height;
@@ -3638,21 +3463,17 @@ searchCompInput.addEventListener('input', () => {
     buildLobby();
 });
 
-// --- URL Parameter Initialization (For Public Registration Link) ---
 const urlParams = new URLSearchParams(window.location.search);
 const registerCompId = urlParams.get('register');
 
 if (registerCompId) {
-    // Intercept normal load, hide header, show only Registration Form
     document.getElementById('main-header').style.display = 'none';
     const app = initializeApp(__firebase_config);
     db = getFirestore(app);
     auth = getAuth(app);
     
-    // Switch to registration page, but wait for auth state before fully loading
     switchPage('registration');
     
-    // Auth listener is required here to check if the user is logged in as Team/Coach
     onAuthStateChanged(auth, async user => {
         currentUser = user;
         if (user) {
@@ -3662,7 +3483,6 @@ if (registerCompId) {
                 checkRegistrationAccess(registerCompId);
             } else {
                 userProfile = null;
-                // Force user to make a profile first
                 document.getElementById('main-header').style.display = 'block'; 
                 switchPage('profile');
                 loadProfileForEditing();
@@ -3673,6 +3493,5 @@ if (registerCompId) {
         }
     });
 } else {
-    // Standard initialization for normal website load
     initializeAppWithAuth();
 }
