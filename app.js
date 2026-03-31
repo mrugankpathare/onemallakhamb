@@ -57,6 +57,8 @@ const logoutBtn = document.getElementById('logout-btn');
 const profileBtn = document.getElementById('profile-btn');
 const createCompBtn = document.getElementById('create-comp-btn');
 const adminArchiveBtn = document.getElementById('admin-archive-btn');
+const adminBannerBtn = document.getElementById('admin-banner-btn');
+const adminUsersBtn = document.getElementById('admin-users-btn');
 const loginError = document.getElementById('login-error');
 const getFeaturedBanner = document.getElementById('get-featured-banner');
 
@@ -137,7 +139,6 @@ const publishToggleBtn = document.getElementById('publish-toggle-btn');
 const lobbyPagination = document.getElementById('lobby-pagination');
 
 const bannerRotatingText = document.getElementById('banner-rotating-text');
-const adminBannerBtn = document.getElementById('admin-banner-btn');
 const bannerSettingsModal = document.getElementById('banner-settings-modal');
 const newBannerTextInput = document.getElementById('new-banner-text');
 const bannerTextList = document.getElementById('banner-text-list');
@@ -150,7 +151,6 @@ const regGroupsContainer = document.getElementById('reg-groups-container');
 const regSaveBtn = document.getElementById('save-reg-setup-btn');
 
 // Admin Users elements
-const adminUsersBtn = document.getElementById('admin-users-btn');
 const adminUsersModal = document.getElementById('admin-users-modal');
 const adminUserRoleFilter = document.getElementById('admin-user-role-filter');
 const adminUserSearch = document.getElementById('admin-user-search');
@@ -858,7 +858,7 @@ async function loadProfileForEditing() {
                 '<option value="Other">Other (Enter Manually)</option>';
         }
 
-        if (userProfile) {
+        if (userProfile && userProfile.role) {
             document.getElementById('profile-header-title').textContent = "Edit Your Profile";
             document.getElementById('profile-role').value = userProfile.role;
             document.getElementById('profile-role').disabled = true; // Admin lock
@@ -894,9 +894,14 @@ async function loadProfileForEditing() {
             renderUserDashboard();
         } else {
             document.getElementById('profile-header-title').textContent = "Complete Your Profile";
+            if (userProfile && userProfile.role) {
+                document.getElementById('profile-role').value = userProfile.role;
+            } else {
+                document.getElementById('profile-role').value = '';
+            }
             document.getElementById('profile-role').disabled = false;
             document.getElementById('profile-admin-notice').classList.add('hidden');
-            document.getElementById('profile-to-lobby-btn').classList.add('hidden');
+            document.getElementById('profile-to-lobby-btn').classList.add('hidden'); // Force them to stay
             document.getElementById('user-dashboard-area').classList.add('hidden');
         }
         updateProfileFormVisibility();
@@ -961,7 +966,13 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
         document.getElementById('save-profile-btn').disabled = true;
 
         await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), profileData, { merge: true });
-        userProfile = { ...userProfile, ...profileData };
+        
+        // Correctly update userProfile state
+        userProfile = userProfile ? { ...userProfile, ...profileData } : profileData;
+        
+        // Immediately refresh the UI to unhide features like "My Profile" or "Create New"
+        updateAuthUI(currentUser);
+        listenForCompetitions(); // Fire up listeners if this is their first time through onboarding
         
         succEl.classList.remove('hidden');
         setTimeout(() => {
@@ -2060,6 +2071,47 @@ function applyTeamFilter(selectedTeam, tbodyId) {
     });
 }
 
+function updateAuthUI(user) {
+    document.body.classList.remove('is-owner', 'is-admin');
+    
+    if (adminUsersBtn) adminUsersBtn.style.display = 'none';
+    if (adminArchiveBtn) adminArchiveBtn.style.display = 'none';
+    if (adminBannerBtn) adminBannerBtn.style.display = 'none';
+
+    if (user) {
+        userEmailSpan.textContent = user.email;
+        loginBtn.classList.add('hidden');
+        logoutBtn.classList.remove('hidden');
+        profileBtn.classList.remove('hidden');
+        
+        if (userProfile && (userProfile.role === 'organizer' || userProfile.role === 'team')) {
+            createCompBtn.classList.remove('hidden');
+        } else {
+            createCompBtn.classList.add('hidden');
+        }
+
+        if (getFeaturedBanner) getFeaturedBanner.classList.remove('hidden');
+        
+        if (user.email === ADMIN_EMAIL) {
+            document.body.classList.add('is-admin');
+            if (adminUsersBtn) adminUsersBtn.style.display = 'inline-block';
+            if (adminArchiveBtn) adminArchiveBtn.style.display = 'inline-block';
+            if (adminBannerBtn) adminBannerBtn.style.display = 'inline-block';
+        }
+        
+        if (currentCompetitionId) {
+            refreshAllCalculationsAndDisplays(); 
+        }
+    } else {
+        userEmailSpan.textContent = 'Guest';
+        loginBtn.classList.remove('hidden');
+        logoutBtn.classList.add('hidden');
+        profileBtn.classList.add('hidden');
+        createCompBtn.classList.add('hidden');
+        if (getFeaturedBanner) getFeaturedBanner.classList.add('hidden');
+    }
+}
+
 async function initializeAppWithAuth() {
     const app = initializeApp(__firebase_config);
     db = getFirestore(app);
@@ -2085,13 +2137,24 @@ async function initializeAppWithAuth() {
             const userDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid));
             if (userDoc.exists()) {
                 userProfile = userDoc.data();
-                updateAuthUI(user);
-                listenForCompetitions(); 
                 
-                if (registerCompId) {
-                    checkRegistrationAccess(registerCompId);
-                } else if (pages.login.classList.contains('active') || pages.profile.classList.contains('active')) {
-                    switchPage('lobby');
+                if (!userProfile.role) {
+                    // Exists but incomplete profile / legacy user
+                    updateAuthUI(user);
+                    switchPage('profile');
+                    loadProfileForEditing();
+                    loadingOverlay.style.display = 'none';
+                } else {
+                    // Valid complete user
+                    updateAuthUI(user);
+                    listenForCompetitions(); 
+                    
+                    if (registerCompId) {
+                        checkRegistrationAccess(registerCompId);
+                    } else if (pages.login.classList.contains('active') || pages.profile.classList.contains('active')) {
+                        switchPage('lobby');
+                    }
+                    loadingOverlay.style.display = 'none';
                 }
             } else {
                 userProfile = null;
@@ -2109,41 +2172,9 @@ async function initializeAppWithAuth() {
                 switchPage('lobby');
                 listenForCompetitions(); 
             }
+            loadingOverlay.style.display = 'none';
         }
     });
-}
-
-function updateAuthUI(user) {
-    document.body.classList.remove('is-owner', 'is-admin');
-    if (user) {
-        userEmailSpan.textContent = user.email;
-        loginBtn.classList.add('hidden');
-        logoutBtn.classList.remove('hidden');
-        profileBtn.classList.remove('hidden');
-        
-        if (userProfile && (userProfile.role === 'organizer' || userProfile.role === 'team')) {
-            createCompBtn.classList.remove('hidden');
-        } else {
-            createCompBtn.classList.add('hidden');
-        }
-
-        if (getFeaturedBanner) getFeaturedBanner.classList.remove('hidden');
-        
-        if (user.email === ADMIN_EMAIL) {
-            document.body.classList.add('is-admin');
-        }
-        
-        if (currentCompetitionId) {
-            refreshAllCalculationsAndDisplays(); 
-        }
-    } else {
-        userEmailSpan.textContent = 'Guest';
-        loginBtn.classList.remove('hidden');
-        logoutBtn.classList.add('hidden');
-        profileBtn.classList.add('hidden');
-        createCompBtn.classList.add('hidden');
-        if (getFeaturedBanner) getFeaturedBanner.classList.add('hidden');
-    }
 }
 
 function listenForCompetitions() {
@@ -2175,7 +2206,7 @@ function listenForCompetitions() {
                         pubComps.forEach(pc => {
                             if (!competitions.find(c => c.id === pc.id)) competitions.push(pc);
                         });
-                        if (!registerCompId) buildLobby();
+                        if (!registerCompId && !pages.profile.classList.contains('active')) buildLobby();
                         loadingOverlay.style.display = 'none';
                     } catch (err) {
                         console.error("Error building lobby UI (Scorer view):", err);
@@ -2184,7 +2215,7 @@ function listenForCompetitions() {
                     console.error("Error fetching published comps:", err);
                 });
             } else {
-                if (!registerCompId) buildLobby();
+                if (!registerCompId && !pages.profile.classList.contains('active')) buildLobby();
                 loadingOverlay.style.display = 'none';
             }
         } catch (err) {
