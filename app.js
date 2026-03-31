@@ -38,6 +38,9 @@ let editRanksGroupKey = null;
 let editFinalistsGroupKey = null;
 let allUsersList = []; // Admin panel state
 
+// --- Location API Variables ---
+let globalLocationData = []; 
+
 // --- Page Elements ---
 const pages = { 
     login: document.getElementById('login-page'), 
@@ -824,29 +827,80 @@ if (profTeamSelect && profTeamCustom) {
 
 document.getElementById('profile-role').addEventListener('change', updateProfileFormVisibility);
 
+async function initLocationDropdowns() {
+    const countrySel = document.getElementById('prof-country');
+    const stateSel = document.getElementById('prof-state');
+    const districtSel = document.getElementById('prof-district');
+    
+    if (!countrySel || !stateSel || !districtSel) return;
+
+    try {
+        const res = await fetch('https://countriesnow.space/api/v0.1/countries/states');
+        const json = await res.json();
+        globalLocationData = json.data;
+
+        countrySel.innerHTML = '<option value="" disabled selected>Select Country</option>' + 
+            globalLocationData.map(c => `<option value="${c.name}">${c.name}</option>`).join('') +
+            '<option value="Other">Other</option>';
+        countrySel.disabled = false;
+
+        countrySel.addEventListener('change', () => {
+            if (countrySel.value === 'Other') return;
+            const countryObj = globalLocationData.find(c => c.name === countrySel.value);
+            if (countryObj && countryObj.states.length > 0) {
+                stateSel.innerHTML = '<option value="" disabled selected>Select State</option>' + 
+                    countryObj.states.map(s => `<option value="${s.name}">${s.name}</option>`).join('') +
+                    '<option value="Other">Other</option>';
+                stateSel.disabled = false;
+            } else {
+                stateSel.innerHTML = '<option value="Other">Other</option>';
+                stateSel.disabled = false;
+            }
+            districtSel.innerHTML = '<option value="" disabled selected>Select State First...</option>';
+            districtSel.disabled = true;
+        });
+
+        stateSel.addEventListener('change', async () => {
+            if (stateSel.value === 'Other') return;
+            districtSel.innerHTML = '<option value="" disabled selected>Loading Cities...</option>';
+            try {
+                const resCity = await fetch('https://countriesnow.space/api/v0.1/countries/state/cities', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ country: countrySel.value, state: stateSel.value })
+                });
+                const cityJson = await resCity.json();
+                if (cityJson.data && cityJson.data.length > 0) {
+                    districtSel.innerHTML = '<option value="" disabled selected>Select District/City</option>' + 
+                        cityJson.data.map(c => `<option value="${c}">${c}</option>`).join('') +
+                        '<option value="Other">Other</option>';
+                    districtSel.disabled = false;
+                } else {
+                    districtSel.innerHTML = '<option value="Other">Other</option>';
+                    districtSel.disabled = false;
+                }
+            } catch(e) {
+                districtSel.innerHTML = '<option value="Other">Other</option>';
+                districtSel.disabled = false;
+            }
+        });
+
+    } catch(e) {
+        countrySel.innerHTML = '<option value="Other">Other (Offline)</option>';
+        stateSel.innerHTML = '<option value="Other">Other</option>';
+        districtSel.innerHTML = '<option value="Other">Other</option>';
+    }
+}
+
 async function loadProfileForEditing() {
     if (!currentUser) return;
     document.getElementById('profile-error').classList.add('hidden');
     document.getElementById('profile-success').classList.add('hidden');
     document.getElementById('prof-email').value = currentUser.email;
 
-    const setSelectOrCustom = (selectId, customId, val) => {
-        const select = document.getElementById(selectId);
-        const custom = document.getElementById(customId);
-        if (!val || !select || !custom) return;
-        const optionExists = Array.from(select.options).some(opt => opt.value === val);
-        if (optionExists) {
-            select.value = val;
-            custom.classList.add('hidden');
-        } else {
-            select.value = 'Other';
-            custom.value = val;
-            custom.classList.remove('hidden');
-        }
-    };
+    initLocationDropdowns(); // Init the dynamic API
 
     try {
-        // Load teams for dropdown
         const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
         const qTeams = query(usersRef, where("role", "==", "team"));
         const teamSnap = await getDocs(qTeams);
@@ -858,10 +912,34 @@ async function loadProfileForEditing() {
                 '<option value="Other">Other (Enter Manually)</option>';
         }
 
+        // --- PLAYER AUTO-SYNC LOGIC ---
+        if (!userProfile || !userProfile.role) {
+            let matchedTeam = null;
+            let matchedPlayer = null;
+
+            teamSnap.docs.forEach(doc => {
+                const tData = doc.data();
+                const found = (tData.roster || []).find(p => p.email && p.email.toLowerCase() === currentUser.email.toLowerCase());
+                if (found) {
+                    matchedTeam = tData.name;
+                    matchedPlayer = found;
+                }
+            });
+
+            if (matchedPlayer) {
+                document.getElementById('profile-role').value = 'player';
+                document.getElementById('prof-name').value = matchedPlayer.name;
+                document.getElementById('prof-dob').value = matchedPlayer.dob;
+                profTeamSelect.value = matchedTeam;
+                profTeamSelect.disabled = true; 
+            }
+        }
+        // -----------------------------
+
         if (userProfile && userProfile.role) {
             document.getElementById('profile-header-title').textContent = "Edit Your Profile";
             document.getElementById('profile-role').value = userProfile.role;
-            document.getElementById('profile-role').disabled = true; // Admin lock
+            document.getElementById('profile-role').disabled = true; 
             document.getElementById('profile-admin-notice').classList.remove('hidden');
             document.getElementById('profile-to-lobby-btn').classList.remove('hidden');
 
@@ -870,9 +948,16 @@ async function loadProfileForEditing() {
             document.getElementById('prof-mobile').value = userProfile.mobile || '';
             document.getElementById('prof-aadhar').value = userProfile.aadhar || '';
             
-            setSelectOrCustom('prof-country', 'prof-country-custom', userProfile.country);
-            setSelectOrCustom('prof-state', 'prof-state-custom', userProfile.state);
-            setSelectOrCustom('prof-district', 'prof-district-custom', userProfile.district);
+            // Set Location Defaults 
+            setTimeout(() => {
+                if (userProfile.country) { document.getElementById('prof-country').value = userProfile.country; document.getElementById('prof-country').dispatchEvent(new Event('change')); }
+                setTimeout(() => {
+                    if (userProfile.state) { document.getElementById('prof-state').value = userProfile.state; document.getElementById('prof-state').dispatchEvent(new Event('change')); }
+                    setTimeout(() => {
+                        if (userProfile.district) document.getElementById('prof-district').value = userProfile.district;
+                    }, 800);
+                }, 800);
+            }, 800);
             
             if(userProfile.team) {
                 const teamOptExists = Array.from(profTeamSelect.options).some(opt => opt.value === userProfile.team);
@@ -894,14 +979,9 @@ async function loadProfileForEditing() {
             renderUserDashboard();
         } else {
             document.getElementById('profile-header-title').textContent = "Complete Your Profile";
-            if (userProfile && userProfile.role) {
-                document.getElementById('profile-role').value = userProfile.role;
-            } else {
-                document.getElementById('profile-role').value = '';
-            }
             document.getElementById('profile-role').disabled = false;
             document.getElementById('profile-admin-notice').classList.add('hidden');
-            document.getElementById('profile-to-lobby-btn').classList.add('hidden'); // Force them to stay
+            document.getElementById('profile-to-lobby-btn').classList.add('hidden'); 
             document.getElementById('user-dashboard-area').classList.add('hidden');
         }
         updateProfileFormVisibility();
@@ -1005,24 +1085,38 @@ function renderUserDashboard() {
     if (userProfile.role === 'team') {
         const roster = userProfile.roster || [];
         document.getElementById('user-dash-title').textContent = "My Team Roster";
+        
+        let rosterHtml = `
+            <div class="mb-8 bg-blue-50 border border-blue-200 p-5 rounded-2xl">
+                <h4 class="font-bold text-blue-900 mb-3">Add Player to Roster</h4>
+                <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <input type="text" id="new-roster-name" placeholder="Player Name *" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500">
+                    <input type="date" id="new-roster-dob" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500 text-slate-600" title="Date of Birth *">
+                    <input type="email" id="new-roster-email" placeholder="Player Gmail (Optional)" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500">
+                    <button id="add-to-roster-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2.5 rounded-lg transition-colors">Add to Team</button>
+                </div>
+                <p id="roster-error" class="text-xs text-red-500 mt-2 font-bold hidden"></p>
+            </div>
+        `;
+
         if (roster.length === 0) {
-            content.innerHTML = "<p class='text-slate-500 italic'>No athletes in roster yet. Register athletes to a competition to build your master roster.</p>";
+            rosterHtml += "<p class='text-slate-500 italic'>No athletes in roster yet. Add them above.</p>";
         } else {
-            content.innerHTML = `
-                <div class="overflow-x-auto">
+            rosterHtml += `
+                <div class="overflow-x-auto border border-slate-200 rounded-xl shadow-sm bg-white">
                     <table class="w-full text-sm text-left">
-                        <thead class="text-xs font-bold uppercase bg-slate-100 text-slate-500">
-                            <tr><th class="px-4 py-2">Name</th><th class="px-4 py-2">DOB</th><th class="px-4 py-2">Age Group</th><th class="px-4 py-2">Gender</th><th class="px-4 py-2">Apparatus</th><th class="px-4 py-2">Added On</th></tr>
+                        <thead class="text-xs font-bold uppercase bg-slate-50 text-slate-500 border-b border-slate-200">
+                            <tr><th class="px-4 py-3">Name</th><th class="px-4 py-3">DOB</th><th class="px-4 py-3">Email Account</th><th class="px-4 py-3">Status</th></tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100">
                             ${roster.map(a => `
                                 <tr>
-                                    <td class="px-4 py-2 font-bold">${a.name}</td>
-                                    <td class="px-4 py-2 text-slate-600">${a.dob}</td>
-                                    <td class="px-4 py-2 text-slate-600">${a.agegroup}</td>
-                                    <td class="px-4 py-2 text-slate-600">${a.gender}</td>
-                                    <td class="px-4 py-2 text-slate-600">${a.apparatus || '-'}</td>
-                                    <td class="px-4 py-2 text-slate-400 text-xs">${new Date(a.addedAt).toLocaleDateString()}</td>
+                                    <td class="px-4 py-3 font-bold text-slate-800">${a.name}</td>
+                                    <td class="px-4 py-3 text-slate-600">${a.dob}</td>
+                                    <td class="px-4 py-3 text-slate-600">${a.email || '<span class="text-slate-400 italic">Not Linked</span>'}</td>
+                                    <td class="px-4 py-3">
+                                        ${a.email ? '<span class="bg-green-100 text-green-700 text-[10px] font-bold px-2 py-1 rounded">Linked</span>' : '<span class="bg-amber-100 text-amber-700 text-[10px] font-bold px-2 py-1 rounded">Pending Email</span>'}
+                                    </td>
                                 </tr>
                             `).join('')}
                         </tbody>
@@ -1030,6 +1124,8 @@ function renderUserDashboard() {
                 </div>
             `;
         }
+        content.innerHTML = rosterHtml;
+
     } else if (userProfile.role === 'player') {
         document.getElementById('user-dash-title').textContent = "My History";
         content.innerHTML = "<p class='text-slate-500 italic'>Fetching your past competition scores...</p>";
@@ -1349,8 +1445,7 @@ function showRegError(msg) {
 
 function getTeamLetter(index) {
     if (index === 0) return 'Main Team';
-    return `Team ${String.fromCharCode(64 + index)}`; // 1->A, 2->B, etc (though index 1 is A physically, let's do A, B, C...)
-    // Actually standard: Main, B, C, D... let's do: 0=A, 1=B, 2=C...
+    return `Team ${String.fromCharCode(64 + index)}`;
 }
 
 window.addTeamBlock = function(btn, teamSize, configIndex) {
@@ -1358,9 +1453,24 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
     const blockContainer = groupContainer.querySelector('.team-blocks-container');
     const count = blockContainer.children.length;
     
-    // Label calculation: Main, B, C, D...
     const letterLabel = count === 0 ? 'Main Team (A)' : `Team ${String.fromCharCode(65 + count)}`;
     
+    const config = competitionSettings.registrationConfig; 
+    const groupRule = config.groups[configIndex];
+
+    // Find eligible roster members
+    let eligibleRosterOptions = '<option value="" disabled selected>Select from Roster...</option>';
+    if (userProfile && userProfile.roster) {
+        userProfile.roster.forEach(player => {
+            const valRes = validatePlayerAge(player.dob, config.academicYear, groupRule);
+            if (valRes.valid) {
+                // We use a pipe delimiter to pass both name and dob safely
+                eligibleRosterOptions += `<option value="${player.name}|${player.dob}">${player.name} (Age: ${valRes.age})</option>`;
+            }
+        });
+    }
+    eligibleRosterOptions += '<option value="custom">+ Add New Player not in Roster</option>';
+
     let html = `
         <div class="team-block border border-blue-100 bg-blue-50/20 rounded-xl p-4 mt-6" data-team-suffix="${count === 0 ? '' : ` - ${String.fromCharCode(65 + count)}`}">
             <h5 class="font-bold text-blue-800 text-sm mb-4 border-b border-blue-100 pb-2">${letterLabel}</h5>
@@ -1369,16 +1479,23 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
 
     for(let i=0; i<teamSize; i++) {
         html += `
-            <div class="flex flex-col sm:flex-row gap-4 items-start sm:items-center p-3 bg-white border border-slate-200 rounded-lg shadow-sm transition-colors">
+            <div class="flex flex-col sm:flex-row gap-4 items-start sm:items-center p-3 bg-white border border-slate-200 rounded-lg shadow-sm transition-colors ath-row-container">
                 <div class="w-8 text-center text-slate-400 font-bold">${i+1}</div>
+                
                 <div class="flex-grow w-full">
-                    <input type="text" class="reg-ath-name w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none" placeholder="Athlete Name">
+                    <select class="reg-ath-select w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none font-bold text-slate-700 bg-slate-50">
+                        ${eligibleRosterOptions}
+                    </select>
+                    <input type="text" class="reg-ath-name hidden mt-2 w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none" placeholder="Enter New Athlete Name">
                 </div>
+                
                 <div class="w-full sm:w-48 shrink-0">
-                    <input type="date" class="reg-ath-dob w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none text-slate-600" title="Birthdate">
+                    <input type="date" class="reg-ath-dob hidden w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none text-slate-600" title="Birthdate">
+                    <div class="reg-ath-dob-display text-sm font-mono text-slate-500 mt-2 sm:mt-0 p-2 border border-transparent">DOB Auto-filled</div>
                 </div>
+                
                 <div class="w-full sm:w-48 shrink-0">
-                    <input type="text" class="reg-ath-custom w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none" placeholder="Custom / Notes (Optional)">
+                    <input type="text" class="reg-ath-custom w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none" placeholder="Notes / Apparatus">
                 </div>
                 <div class="w-full sm:w-auto mt-1 sm:mt-0 reg-ath-error text-[10px] font-bold text-red-500 h-4 min-w-[80px]"></div>
             </div>
@@ -1388,14 +1505,43 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
     html += `</div></div>`;
     blockContainer.insertAdjacentHTML('beforeend', html);
 
-    // Rebind age validators on new inputs
     const newBlock = blockContainer.lastElementChild;
-    const config = competitionSettings.registrationConfig; 
-    const groupRule = config.groups[configIndex];
 
+    // Logic for handling the dropdown change
+    newBlock.querySelectorAll('.reg-ath-select').forEach(select => {
+        select.addEventListener('change', (e) => {
+            const row = e.target.closest('.ath-row-container');
+            const nameInput = row.querySelector('.reg-ath-name');
+            const dobInput = row.querySelector('.reg-ath-dob');
+            const dobDisplay = row.querySelector('.reg-ath-dob-display');
+            const errorDiv = row.querySelector('.reg-ath-error');
+            errorDiv.textContent = ''; // clear errors on swap
+
+            if (e.target.value === 'custom') {
+                // Show manual inputs for new players
+                nameInput.classList.remove('hidden');
+                dobInput.classList.remove('hidden');
+                dobDisplay.classList.add('hidden');
+                nameInput.value = '';
+                dobInput.value = '';
+            } else {
+                // Hide manual inputs, extract data from value
+                nameInput.classList.add('hidden');
+                dobInput.classList.add('hidden');
+                dobDisplay.classList.remove('hidden');
+                
+                const [rName, rDob] = e.target.value.split('|');
+                nameInput.value = rName; // Keep the hidden input populated for the submitRegistration logic
+                dobInput.value = rDob;
+                dobDisplay.textContent = rDob;
+            }
+        });
+    });
+
+    // Keep the age validator for custom entries
     newBlock.querySelectorAll('.reg-ath-dob').forEach(input => {
         input.addEventListener('change', (e) => {
-            const row = e.target.closest('.flex');
+            const row = e.target.closest('.ath-row-container');
             const errorDiv = row.querySelector('.reg-ath-error');
             const valRes = validatePlayerAge(e.target.value, config.academicYear, groupRule);
             if (!valRes.valid && e.target.value) {
@@ -2293,6 +2439,40 @@ document.body.addEventListener('change', (e) => {
 document.body.addEventListener('click', async (e) => {
     const target = e.target;
     
+    if (target.closest('#add-to-roster-btn')) {
+        const name = document.getElementById('new-roster-name').value.trim();
+        const dob = document.getElementById('new-roster-dob').value;
+        const email = document.getElementById('new-roster-email').value.trim().toLowerCase();
+        const errEl = document.getElementById('roster-error');
+        
+        if (!name || !dob) {
+            errEl.textContent = "Name and Date of Birth are mandatory.";
+            errEl.classList.remove('hidden');
+            return;
+        }
+
+        const updatedRoster = userProfile.roster || [];
+        if (updatedRoster.find(a => a.name.toLowerCase() === name.toLowerCase() && a.dob === dob)) {
+            errEl.textContent = "Player already exists in roster.";
+            errEl.classList.remove('hidden');
+            return;
+        }
+
+        updatedRoster.push({ name, dob, email, addedAt: Date.now() });
+        target.textContent = "Adding...";
+        
+        try {
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: updatedRoster }, { merge: true });
+            userProfile.roster = updatedRoster;
+            renderUserDashboard(); 
+        } catch(e) {
+            errEl.textContent = "Error saving player.";
+            errEl.classList.remove('hidden');
+            target.textContent = "Add to Team";
+        }
+        return;
+    }
+
     if (target.closest('#login-btn')) switchPage('login');
     if (target.closest('#logout-btn')) signOut(auth);
     if (target.closest('#profile-btn')) {
