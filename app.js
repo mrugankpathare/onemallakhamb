@@ -1091,7 +1091,7 @@ function renderUserDashboard() {
                 <h4 class="font-bold text-blue-900 mb-3">Add Player to Roster</h4>
                 <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
                     <input type="text" id="new-roster-name" placeholder="Player Name *" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500">
-                    <input type="date" id="new-roster-dob" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500 text-slate-600" title="Date of Birth *">
+                    <input type="date" id="new-roster-dob" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500 text-slate-600" title="Date of Birth *" max="${new Date().toISOString().split('T')[0]}">
                     <input type="email" id="new-roster-email" placeholder="Player Gmail (Optional)" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500">
                     <button id="add-to-roster-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2.5 rounded-lg transition-colors">Add to Team</button>
                 </div>
@@ -1175,6 +1175,14 @@ function renderUserDashboard() {
 function validatePlayerAge(birthdateStr, academicYear, groupRule) {
     if (!birthdateStr) return { valid: true }; 
     const birthDate = new Date(birthdateStr);
+    
+    // Future date check
+    const today = new Date();
+    today.setHours(0, 0, 0, 0); 
+    if (birthDate > today) {
+        return { valid: false, error: "Date of birth cannot be in the future." };
+    }
+
     const cutoffDate = new Date(academicYear, 11, 31); 
     
     let ageOnCutoff = cutoffDate.getFullYear() - birthDate.getFullYear();
@@ -1466,21 +1474,26 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
 
     // Find eligible roster members
     let rosterCount = 0;
-    let eligibleRosterOptions = '<option value="" disabled selected>Select from Roster...</option>';
-    if (userProfile && userProfile.roster) {
+    let eligibleRosterOptions = '';
+    
+    const hasRoster = userProfile && userProfile.roster && userProfile.roster.length > 0;
+    
+    if (hasRoster) {
+        eligibleRosterOptions += '<option value="" disabled selected>Select from Roster...</option>';
         userProfile.roster.forEach(player => {
             const valRes = validatePlayerAge(player.dob, config.academicYear, groupRule);
             if (valRes.valid) {
-                // We use a pipe delimiter to pass both name and dob safely
                 eligibleRosterOptions += `<option value="${player.name}|${player.dob}">${player.name} (Age: ${valRes.age})</option>`;
                 rosterCount++;
             }
         });
+        eligibleRosterOptions += '<option value="custom">+ Add New Player (Manual Entry)</option>';
+    } else {
+        eligibleRosterOptions += '<option value="" disabled>No players in roster</option>';
+        eligibleRosterOptions += '<option value="custom" selected>+ Add New Player (Manual Entry)</option>';
     }
-    eligibleRosterOptions += '<option value="custom">+ Add New Player (Manual Entry)</option>';
 
-    // Fix UX issue: If the user's roster is empty, immediately show the text inputs instead of forcing them to navigate a dropdown
-    const showDropdown = rosterCount > 0;
+    const todayStr = new Date().toISOString().split('T')[0];
 
     let html = `
         <div class="team-block border border-blue-100 bg-blue-50/20 rounded-xl p-4 mt-6" data-team-suffix="${count === 0 ? '' : ` - ${String.fromCharCode(65 + count)}`}">
@@ -1494,15 +1507,15 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
                 <div class="w-8 text-center text-slate-400 font-bold">${i+1}</div>
                 
                 <div class="flex-grow w-full">
-                    <select class="reg-ath-select w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none font-bold text-slate-700 bg-slate-50 ${showDropdown ? '' : 'hidden'}">
+                    <select class="reg-ath-select w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none font-bold text-slate-700 bg-slate-50">
                         ${eligibleRosterOptions}
                     </select>
-                    <input type="text" class="reg-ath-name ${showDropdown ? 'hidden mt-2' : ''} w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none" placeholder="Enter New Athlete Name">
+                    <input type="text" class="reg-ath-name ${hasRoster ? 'hidden' : ''} mt-2 w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none" placeholder="Enter New Athlete Name">
                 </div>
                 
                 <div class="w-full sm:w-48 shrink-0">
-                    <input type="date" class="reg-ath-dob ${showDropdown ? 'hidden' : ''} w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none text-slate-600" title="Birthdate">
-                    <div class="reg-ath-dob-display text-sm font-mono text-slate-500 mt-2 sm:mt-0 p-2 border border-transparent ${showDropdown ? '' : 'hidden'}">DOB Auto-filled</div>
+                    <input type="date" class="reg-ath-dob ${hasRoster ? 'hidden' : ''} w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none text-slate-600" title="Birthdate" max="${todayStr}">
+                    <div class="reg-ath-dob-display text-sm font-mono text-slate-500 mt-2 sm:mt-0 p-2 border border-transparent ${hasRoster ? 'hidden' : ''}">DOB Auto-filled</div>
                 </div>
                 
                 <div class="w-full sm:w-48 shrink-0">
@@ -1645,7 +1658,8 @@ async function submitRegistration(compId, config) {
             const teamSuffix = block.dataset.teamSuffix || '';
             const specificTeamName = `${clubName}${teamSuffix}`;
 
-            const rows = block.querySelectorAll('.flex.items-center');
+            // FIX: This CSS selector was previously targeting .flex.items-center and ignoring sm:items-center. Changed to .ath-row-container
+            const rows = block.querySelectorAll('.ath-row-container');
             rows.forEach(row => {
                 const nameInput = row.querySelector('.reg-ath-name');
                 const dobInput = row.querySelector('.reg-ath-dob');
