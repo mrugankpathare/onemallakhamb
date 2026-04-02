@@ -22,7 +22,6 @@ let currentGroupKey = null, currentCompetitionId = null;
 let confirmAction = null, db, auth, currentUser = null, userProfile = null;
 let competitions = [];
 let unsubscribeCompetition, unsubscribeLobby, unsubscribeBanner;
-let parsedRoster = null;
 let competitionImageBase64 = null;
 let editingAthleteId = null;
 let editingCompImageBase64 = null;
@@ -36,7 +35,7 @@ let activeTeamFilter = 'All Teams';
 let showArchivedAdmin = false;
 let editRanksGroupKey = null;
 let editFinalistsGroupKey = null;
-let allUsersList = []; // Admin panel state
+let allUsersList = [];
 
 // --- Location API Variables ---
 let globalLocationData = []; 
@@ -73,9 +72,6 @@ const searchCompInput = document.getElementById('search-comp-input');
 const competitionNameInput = document.getElementById('competition-name');
 const organizerPasscodeInput = document.getElementById('organizer-passcode');
 const setupError = document.getElementById('setup-error');
-const csvFileInput = document.getElementById('csv-file-input');
-const csvInstruction = document.getElementById('csv-instruction');
-const uploadError = document.getElementById('upload-error');
 const fedFormatRadio = document.getElementById('fed-format');
 const invitationalFormatRadio = document.getElementById('invitational-format');
 const federationOptions = document.getElementById('federation-options');
@@ -90,6 +86,9 @@ const dashboardTitle = document.getElementById('dashboard-title');
 const competitionSummary = document.getElementById('competition-summary');
 const groupSelectionSection = document.getElementById('group-selection-section');
 const groupSelectionDashboard = document.getElementById('group-selection-dashboard');
+
+const setupGroupsContainer = document.getElementById('setup-groups-container');
+const addSetupGroupBtn = document.getElementById('add-setup-group-btn');
 
 const bestPlayerSection = document.getElementById('best-player-section');
 const bestPlayerDashboard = document.getElementById('best-player-dashboard');
@@ -146,14 +145,11 @@ const bannerSettingsModal = document.getElementById('banner-settings-modal');
 const newBannerTextInput = document.getElementById('new-banner-text');
 const bannerTextList = document.getElementById('banner-text-list');
 
-// Registration UI elements
 const regSetupModal = document.getElementById('registration-setup-modal');
 const regEnableToggle = document.getElementById('reg-enable-toggle');
 const regConfigSection = document.getElementById('reg-config-section');
-const regGroupsContainer = document.getElementById('reg-groups-container');
 const regSaveBtn = document.getElementById('save-reg-setup-btn');
 
-// Admin Users elements
 const adminUsersModal = document.getElementById('admin-users-modal');
 const adminUserRoleFilter = document.getElementById('admin-user-role-filter');
 const adminUserSearch = document.getElementById('admin-user-search');
@@ -162,7 +158,7 @@ const adminEditUserModal = document.getElementById('admin-edit-user-modal');
 
 let currentScoring = {};
 
-// --- Globals functions exposure (For inline HTML event handlers) ---
+// --- Globals functions exposure ---
 window.toggleAccordion = function(id) {
     const el = document.getElementById(id);
     if(el) { el.classList.toggle('hidden'); }
@@ -174,6 +170,33 @@ const formatDate = (start, end) => {
     if (!end || start === end) return startStr;
     const endStr = end ? new Date(end).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
     return `${startStr} - ${endStr}`;
+};
+
+// --- Roster Management (Global Scope for HTML onClick) ---
+window.editRosterPlayer = (index) => {
+    if (!userProfile || !userProfile.roster) return;
+    const p = userProfile.roster[index];
+    document.getElementById('new-roster-name').value = p.name;
+    document.getElementById('new-roster-dob').value = p.dob;
+    document.getElementById('new-roster-email').value = p.email || '';
+    
+    const btn = document.getElementById('add-to-roster-btn');
+    btn.textContent = "Update Player";
+    btn.dataset.editIndex = index;
+    window.scrollTo({ top: document.getElementById('new-roster-name').offsetTop - 100, behavior: 'smooth' });
+};
+
+window.deleteRosterPlayer = async (index) => {
+    if (!userProfile || !userProfile.roster) return;
+    if (!confirm(`Are you sure you want to remove ${userProfile.roster[index].name} from your roster?`)) return;
+    
+    userProfile.roster.splice(index, 1);
+    try {
+        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: userProfile.roster }, { merge: true });
+        renderUserDashboard(); 
+    } catch(e) {
+        alert("Error removing player.");
+    }
 };
 
 // --- Core Functions ---
@@ -1088,11 +1111,11 @@ function renderUserDashboard() {
         
         let rosterHtml = `
             <div class="mb-8 bg-blue-50 border border-blue-200 p-5 rounded-2xl">
-                <h4 class="font-bold text-blue-900 mb-3">Add Player to Roster</h4>
+                <h4 class="font-bold text-blue-900 mb-3">Manage Roster Player</h4>
                 <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
                     <input type="text" id="new-roster-name" placeholder="Player Name *" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500">
                     <input type="date" id="new-roster-dob" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500 text-slate-600" title="Date of Birth *" max="${new Date().toISOString().split('T')[0]}">
-                    <input type="email" id="new-roster-email" placeholder="Player Gmail (Optional)" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500">
+                    <input type="email" id="new-roster-email" placeholder="Player Email (Optional)" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500">
                     <button id="add-to-roster-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2.5 rounded-lg transition-colors">Add to Team</button>
                 </div>
                 <p id="roster-error" class="text-xs text-red-500 mt-2 font-bold hidden"></p>
@@ -1106,16 +1129,17 @@ function renderUserDashboard() {
                 <div class="overflow-x-auto border border-slate-200 rounded-xl shadow-sm bg-white">
                     <table class="w-full text-sm text-left">
                         <thead class="text-xs font-bold uppercase bg-slate-50 text-slate-500 border-b border-slate-200">
-                            <tr><th class="px-4 py-3">Name</th><th class="px-4 py-3">DOB</th><th class="px-4 py-3">Email Account</th><th class="px-4 py-3">Status</th></tr>
+                            <tr><th class="px-4 py-3">Name</th><th class="px-4 py-3">DOB</th><th class="px-4 py-3">Email Account</th><th class="px-4 py-3 text-right">Actions</th></tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100">
-                            ${roster.map(a => `
-                                <tr>
+                            ${roster.map((a, idx) => `
+                                <tr class="hover:bg-slate-50 transition-colors">
                                     <td class="px-4 py-3 font-bold text-slate-800">${a.name}</td>
                                     <td class="px-4 py-3 text-slate-600">${a.dob}</td>
-                                    <td class="px-4 py-3 text-slate-600">${a.email || '<span class="text-slate-400 italic">Not Linked</span>'}</td>
-                                    <td class="px-4 py-3">
-                                        ${a.email ? '<span class="bg-green-100 text-green-700 text-[10px] font-bold px-2 py-1 rounded">Linked</span>' : '<span class="bg-amber-100 text-amber-700 text-[10px] font-bold px-2 py-1 rounded">Pending Email</span>'}
+                                    <td class="px-4 py-3 text-slate-600">${a.email || '<span class="text-slate-400 italic text-xs">No Email</span>'}</td>
+                                    <td class="px-4 py-3 text-right">
+                                        <button onclick="editRosterPlayer(${idx})" class="text-blue-600 hover:text-blue-800 font-bold px-2 text-xs">Edit</button>
+                                        <button onclick="deleteRosterPlayer(${idx})" class="text-red-500 hover:text-red-700 font-bold px-2 text-xs">Delete</button>
                                     </td>
                                 </tr>
                             `).join('')}
@@ -1212,8 +1236,7 @@ function renderManageRegistrationModal() {
         const config = competitionSettings.registrationConfig || {
             enabled: false,
             academicYear: new Date().getFullYear(),
-            allowMultipleTeams: true,
-            groups: []
+            allowMultipleTeams: true
         };
         
         regEnableToggle.checked = config.enabled;
@@ -1224,22 +1247,18 @@ function renderManageRegistrationModal() {
         document.getElementById('reg-academic-year').value = config.academicYear;
         document.getElementById('reg-allow-multi-team').checked = config.allowMultipleTeams;
         
-        regGroupsContainer.innerHTML = '';
-        
-        if(config.groups && config.groups.length > 0) {
-            config.groups.forEach(g => addRegGroupRow(g));
-        } else {
-            addRegGroupRow();
-        }
     } catch(e) {
         console.error("Error opening registration modal", e);
     }
 }
 
-function addRegGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', custom: '', p: true, r: true, h: true }) {
+// Ported age group builder into Setup phase
+function addSetupGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', custom: '', p: true, r: true, h: true }) {
+    if (!setupGroupsContainer) return; // Wait for HTML changes
+    
     const id = Date.now() + Math.random().toString().slice(2, 6);
     const row = document.createElement('div');
-    row.className = "grid grid-cols-1 md:grid-cols-12 gap-2 bg-white p-3 rounded-lg border border-slate-200 items-center shadow-sm reg-group-row";
+    row.className = "grid grid-cols-1 md:grid-cols-12 gap-2 bg-slate-50 p-3 rounded-lg border border-slate-200 items-center shadow-sm setup-group-row mt-2";
     row.dataset.id = id;
     
     const limitStyle = data.prefix === 'OPEN' ? 'hidden' : '';
@@ -1247,7 +1266,7 @@ function addRegGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', custom:
     row.innerHTML = `
         <div class="col-span-2">
             <label class="block text-[10px] font-bold text-slate-500 uppercase md:hidden mb-1">Prefix</label>
-            <select class="reg-prefix w-full border border-slate-300 rounded p-1.5 text-sm font-semibold text-slate-700 bg-slate-50 outline-none">
+            <select class="setup-prefix w-full border border-slate-300 rounded p-1.5 text-sm font-semibold text-slate-700 bg-white outline-none">
                 <option value="U" ${data.prefix === 'U' ? 'selected' : ''}>Under (U)</option>
                 <option value="A" ${data.prefix === 'A' ? 'selected' : ''}>Above (A)</option>
                 <option value="OPEN" ${data.prefix === 'OPEN' ? 'selected' : ''}>OPEN</option>
@@ -1255,11 +1274,11 @@ function addRegGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', custom:
         </div>
         <div class="col-span-2">
             <label class="block text-[10px] font-bold text-slate-500 uppercase md:hidden mb-1">Age Limit</label>
-            <input type="number" class="reg-limit w-full border border-slate-300 rounded p-1.5 text-sm font-mono text-center ${limitStyle}" value="${data.limit || ''}" placeholder="Age">
+            <input type="number" class="setup-limit w-full border border-slate-300 rounded p-1.5 text-sm font-mono text-center ${limitStyle}" value="${data.limit || ''}" placeholder="Age">
         </div>
         <div class="col-span-2">
             <label class="block text-[10px] font-bold text-slate-500 uppercase md:hidden mb-1">Gender</label>
-            <select class="reg-gender w-full border border-slate-300 rounded p-1.5 text-sm font-semibold text-slate-700 bg-slate-50 outline-none">
+            <select class="setup-gender w-full border border-slate-300 rounded p-1.5 text-sm font-semibold text-slate-700 bg-white outline-none">
                 <option value="Boys" ${data.gender === 'Boys' ? 'selected' : ''}>Boys</option>
                 <option value="Girls" ${data.gender === 'Girls' ? 'selected' : ''}>Girls</option>
                 <option value="Both" ${data.gender === 'Both' ? 'selected' : ''}>Both</option>
@@ -1267,21 +1286,21 @@ function addRegGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', custom:
         </div>
         <div class="col-span-2">
             <label class="block text-[10px] font-bold text-slate-500 uppercase md:hidden mb-1">Custom</label>
-            <input type="text" class="reg-custom w-full border border-slate-300 rounded p-1.5 text-sm" value="${data.custom || ''}" placeholder="e.g. Para">
+            <input type="text" class="setup-custom w-full border border-slate-300 rounded p-1.5 text-sm" value="${data.custom || ''}" placeholder="e.g. Para">
         </div>
         <div class="col-span-3 flex justify-center gap-3">
             <label class="block text-[10px] font-bold text-slate-500 uppercase md:hidden mb-1 w-full text-center">Apparatus</label>
-            <label class="flex items-center text-xs text-slate-600 font-bold"><input type="checkbox" class="reg-p w-4 h-4 text-blue-600 rounded mr-1" ${data.p ? 'checked' : ''}> P</label>
-            <label class="flex items-center text-xs text-slate-600 font-bold"><input type="checkbox" class="reg-r w-4 h-4 text-blue-600 rounded mr-1" ${data.r ? 'checked' : ''}> R</label>
-            <label class="flex items-center text-xs text-slate-600 font-bold"><input type="checkbox" class="reg-h w-4 h-4 text-blue-600 rounded mr-1" ${data.h ? 'checked' : ''}> H</label>
+            <label class="flex items-center text-xs text-slate-600 font-bold"><input type="checkbox" class="setup-p w-4 h-4 text-blue-600 rounded mr-1" ${data.p ? 'checked' : ''}> P</label>
+            <label class="flex items-center text-xs text-slate-600 font-bold"><input type="checkbox" class="setup-r w-4 h-4 text-blue-600 rounded mr-1" ${data.r ? 'checked' : ''}> R</label>
+            <label class="flex items-center text-xs text-slate-600 font-bold"><input type="checkbox" class="setup-h w-4 h-4 text-blue-600 rounded mr-1" ${data.h ? 'checked' : ''}> H</label>
         </div>
         <div class="col-span-1 text-right mt-2 md:mt-0">
-            <button class="remove-reg-row-btn text-slate-300 hover:text-red-500 font-bold p-1 transition-colors" title="Remove">&times;</button>
+            <button type="button" class="remove-setup-row-btn text-slate-300 hover:text-red-500 font-bold p-1 transition-colors" title="Remove">&times;</button>
         </div>
     `;
     
-    const prefixSelect = row.querySelector('.reg-prefix');
-    const limitInput = row.querySelector('.reg-limit');
+    const prefixSelect = row.querySelector('.setup-prefix');
+    const limitInput = row.querySelector('.setup-limit');
     prefixSelect.addEventListener('change', () => {
         if(prefixSelect.value === 'OPEN') {
             limitInput.classList.add('hidden');
@@ -1290,7 +1309,13 @@ function addRegGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', custom:
         }
     });
 
-    regGroupsContainer.appendChild(row);
+    setupGroupsContainer.appendChild(row);
+}
+
+if (addSetupGroupBtn) {
+    addSetupGroupBtn.addEventListener('click', () => {
+        addSetupGroupRow();
+    });
 }
 
 regEnableToggle.addEventListener('change', () => {
@@ -1299,44 +1324,14 @@ regEnableToggle.addEventListener('change', () => {
     regSaveBtn.classList.toggle('hidden', !isEnabled);
 });
 
-document.getElementById('add-reg-group-btn').addEventListener('click', () => {
-    addRegGroupRow();
-});
 
 regSaveBtn.addEventListener('click', async () => {
     try {
-        const rows = document.querySelectorAll('.reg-group-row');
-        const groups = [];
-        let valid = true;
-
-        rows.forEach(row => {
-            const prefix = row.querySelector('.reg-prefix').value;
-            const limit = parseInt(row.querySelector('.reg-limit').value);
-            const gender = row.querySelector('.reg-gender').value;
-            const custom = row.querySelector('.reg-custom').value.trim();
-            const p = row.querySelector('.reg-p').checked;
-            const r = row.querySelector('.reg-r').checked;
-            const h = row.querySelector('.reg-h').checked;
-
-            if (prefix !== 'OPEN' && (!limit || isNaN(limit))) {
-                valid = false;
-                row.querySelector('.reg-limit').classList.add('border-red-500');
-            } else {
-                row.querySelector('.reg-limit').classList.remove('border-red-500');
-                groups.push({ prefix, limit: prefix === 'OPEN' ? null : limit, gender, custom, p, r, h });
-            }
-        });
-
-        if (!valid) {
-            alert("Please fill in missing age limits.");
-            return;
-        }
-
         const config = {
             enabled: regEnableToggle.checked,
             academicYear: parseInt(document.getElementById('reg-academic-year').value) || new Date().getFullYear(),
             allowMultipleTeams: document.getElementById('reg-allow-multi-team').checked,
-            groups: groups
+            groups: competitionSettings.groups || [] // Carry over from setup
         };
 
         if(!competitionSettings) competitionSettings = {};
@@ -1355,24 +1350,6 @@ regSaveBtn.addEventListener('click', async () => {
         console.error("Error saving reg settings", e);
         alert("Error saving settings.");
     }
-});
-
-document.getElementById('copy-reg-link-btn').addEventListener('click', () => {
-    if (!competitionSettings?.registrationConfig?.enabled) {
-        alert("Please enable the toggle and click 'Save Settings' below before sharing, or users will see a Registration Unavailable error.");
-    }
-    const link = document.getElementById('reg-public-link');
-    link.select();
-    document.execCommand('copy');
-    const btn = document.getElementById('copy-reg-link-btn');
-    btn.textContent = 'Copied!';
-    btn.classList.replace('bg-blue-600', 'bg-green-600');
-    btn.classList.replace('hover:bg-blue-700', 'hover:bg-green-700');
-    setTimeout(() => {
-        btn.textContent = 'Copy';
-        btn.classList.replace('bg-green-600', 'bg-blue-600');
-        btn.classList.replace('hover:bg-green-700', 'hover:bg-blue-700');
-    }, 2000);
 });
 
 // Phase 2: Load the Public Form
@@ -1422,7 +1399,6 @@ async function loadPublicRegistration(compId) {
 
         const comp = docSnap.data();
         
-        // Save settings to the global variable so addTeamBlock can read the age rules
         competitionSettings = comp.competitionSettings || {}; 
         const config = competitionSettings.registrationConfig;
 
@@ -1441,9 +1417,12 @@ async function loadPublicRegistration(compId) {
         const clubInput = document.getElementById('reg-club-name');
         clubInput.value = userProfile.name || '';
 
-        buildPublicFormGroups(config, comp.competitionSettings.teamSize || 6);
+        // Now pulling groups from general competitionSettings
+        if (competitionSettings.groups) {
+             buildPublicFormGroups({ ...config, groups: competitionSettings.groups }, comp.competitionSettings.teamSize || 6);
+        }
 
-        document.getElementById('reg-submit-btn').onclick = () => submitRegistration(compId, config);
+        document.getElementById('reg-submit-btn').onclick = () => submitRegistration(compId, config, competitionSettings.groups);
 
     } catch(e) {
         console.error(e);
@@ -1470,7 +1449,7 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
     const letterLabel = count === 0 ? 'Main Team (A)' : `Team ${String.fromCharCode(65 + count)}`;
     
     const config = competitionSettings.registrationConfig; 
-    const groupRule = config.groups[configIndex];
+    const groupRule = competitionSettings.groups[configIndex];
 
     // Find eligible roster members
     let rosterCount = 0;
@@ -1507,10 +1486,10 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
                 <div class="w-8 text-center text-slate-400 font-bold">${i+1}</div>
                 
                 <div class="flex-grow w-full">
-                    <select class="reg-ath-select w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none font-bold text-slate-700 bg-slate-50">
+                    <select class="reg-ath-select w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none font-bold text-slate-700 bg-slate-50 ${hasRoster ? '' : 'hidden'}">
                         ${eligibleRosterOptions}
                     </select>
-                    <input type="text" class="reg-ath-name ${hasRoster ? 'hidden' : ''} mt-2 w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none" placeholder="Enter New Athlete Name">
+                    <input type="text" class="reg-ath-name ${hasRoster ? 'hidden mt-2' : ''} w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none" placeholder="Enter New Athlete Name">
                 </div>
                 
                 <div class="w-full sm:w-48 shrink-0">
@@ -1539,7 +1518,7 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
             const dobInput = row.querySelector('.reg-ath-dob');
             const dobDisplay = row.querySelector('.reg-ath-dob-display');
             const errorDiv = row.querySelector('.reg-ath-error');
-            errorDiv.textContent = ''; // clear errors on swap
+            errorDiv.textContent = ''; 
 
             if (e.target.value === 'custom') {
                 // Show manual inputs for new players
@@ -1555,11 +1534,11 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
                 dobDisplay.classList.remove('hidden');
                 
                 const [rName, rDob] = e.target.value.split('|');
-                nameInput.value = rName; // Keep the hidden input populated for the submitRegistration logic
+                nameInput.value = rName; 
                 dobInput.value = rDob;
                 dobDisplay.textContent = rDob;
 
-                // Trigger validation immediately for auto-filled roster players
+                // Trigger validation immediately
                 const valRes = validatePlayerAge(rDob, config.academicYear, groupRule);
                 if (!valRes.valid) {
                     errorDiv.textContent = valRes.error;
@@ -1624,7 +1603,7 @@ function buildPublicFormGroups(config, teamSize) {
     });
 }
 
-async function submitRegistration(compId, config) {
+async function submitRegistration(compId, config, groups) {
     const btn = document.getElementById('reg-submit-btn');
     const err = document.getElementById('reg-submit-error');
     err.classList.add('hidden');
@@ -1642,7 +1621,7 @@ async function submitRegistration(compId, config) {
 
     document.querySelectorAll('.reg-public-group').forEach(groupContainer => {
         const gIndex = groupContainer.dataset.gidx;
-        const groupRule = config.groups[gIndex];
+        const groupRule = groups[gIndex];
         
         let agegroupStr = groupRule.prefix === 'OPEN' ? 'OPEN' : `${groupRule.prefix}-${groupRule.limit}`;
         if (groupRule.custom) agegroupStr += ` ${groupRule.custom}`;
@@ -1653,12 +1632,11 @@ async function submitRegistration(compId, config) {
         if(groupRule.h) apparatusStr.push('Hanging');
         const mainApparatus = apparatusStr.length > 0 ? apparatusStr[0] : ''; 
 
-        // Loop through each dynamic team block
         groupContainer.querySelectorAll('.team-block').forEach(block => {
             const teamSuffix = block.dataset.teamSuffix || '';
             const specificTeamName = `${clubName}${teamSuffix}`;
 
-            // FIX: This CSS selector was previously targeting .flex.items-center and ignoring sm:items-center. Changed to .ath-row-container
+            // Look specifically for the rows
             const rows = block.querySelectorAll('.ath-row-container');
             rows.forEach(row => {
                 const nameInput = row.querySelector('.reg-ath-name');
@@ -1709,9 +1687,9 @@ async function submitRegistration(compId, config) {
 
     try {
         btn.disabled = true;
-        btn.textContent = "Submitting...";
+        btn.textContent = "Submitting & Syncing...";
 
-        // Add to competition logic
+        // 1. Add strictly to Registration Backlog
         await addDoc(collection(db, `/artifacts/${__app_id}/public/data/registrations`), {
             competitionId: compId,
             clubName: clubName,
@@ -1721,7 +1699,38 @@ async function submitRegistration(compId, config) {
             submittedBy: currentUser.uid
         });
 
-        // Sync with Team's Master Roster
+        // 2. Direct Push to Competition Dashboard `allAthletes`
+        const compRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, compId);
+        const compSnap = await getDoc(compRef);
+        if(compSnap.exists()) {
+            const compData = compSnap.data();
+            let currentAthletes = compData.allAthletes || [];
+            
+            // Generate IDs for new ones
+            let currentMaxId = currentAthletes.length > 0 ? Math.max(...currentAthletes.map(a => a.id)) : -1;
+            
+            athletesToSubmit.forEach(a => {
+                currentMaxId++;
+                const newLiveAthlete = {
+                    id: currentMaxId,
+                    name: a.name,
+                    team: a.team,
+                    agegroup: a.agegroup,
+                    gender: a.gender,
+                    scores: { comp1:{}, comp2:{}, comp3:{} }
+                };
+                if (compData.competitionSettings.type === 'invitational') {
+                    newLiveAthlete.apparatus = a.apparatus;
+                    newLiveAthlete['best-championship'] = 'No';
+                }
+                currentAthletes.push(newLiveAthlete);
+            });
+
+            await setDoc(compRef, { allAthletes: currentAthletes }, { merge: true });
+        }
+
+
+        // 3. Sync with Team's Master Roster
         if (userProfile && userProfile.role === 'team') {
             const updatedRoster = userProfile.roster || [];
             athletesToSubmit.forEach(ath => {
@@ -1940,9 +1949,14 @@ function buildGroupSelectionDashboard() {
         const groupData = groupedAthletes[groupKey] || { count: 0, agegroup: '', gender: '', app: '' };
         
         if (groupData.count === 0 && !groupKey.startsWith('Best Player')) {
-            delete competitionState[groupKey];
-            dbStateChanged = true;
-            return; 
+            // Keep empty groups alive if they were defined in setup
+            if (competitionSettings.groups) {
+                // Ignore delete, it's defined in rules
+            } else {
+                delete competitionState[groupKey];
+                dbStateChanged = true;
+                return;
+            }
         }
 
         const isLocked = state.phase !== 'comp1_scoring';
@@ -2320,13 +2334,11 @@ async function initializeAppWithAuth() {
                 userProfile = userDoc.data();
                 
                 if (!userProfile.role) {
-                    // Exists but incomplete profile / legacy user
                     updateAuthUI(user);
                     switchPage('profile');
                     loadProfileForEditing();
                     loadingOverlay.style.display = 'none';
                 } else {
-                    // Valid complete user
                     updateAuthUI(user);
                     listenForCompetitions(); 
                     
@@ -2475,6 +2487,7 @@ document.body.addEventListener('click', async (e) => {
     const target = e.target;
     
     if (target.closest('#add-to-roster-btn')) {
+        const btn = document.getElementById('add-to-roster-btn');
         const name = document.getElementById('new-roster-name').value.trim();
         const dob = document.getElementById('new-roster-dob').value;
         const email = document.getElementById('new-roster-email').value.trim().toLowerCase();
@@ -2487,23 +2500,38 @@ document.body.addEventListener('click', async (e) => {
         }
 
         const updatedRoster = userProfile.roster || [];
-        if (updatedRoster.find(a => a.name.toLowerCase() === name.toLowerCase() && a.dob === dob)) {
-            errEl.textContent = "Player already exists in roster.";
-            errEl.classList.remove('hidden');
-            return;
-        }
+        const isEdit = btn.dataset.editIndex !== undefined;
 
-        updatedRoster.push({ name, dob, email, addedAt: Date.now() });
-        target.textContent = "Adding...";
+        if (!isEdit) {
+            if (updatedRoster.find(a => a.name.toLowerCase() === name.toLowerCase() && a.dob === dob)) {
+                errEl.textContent = "Player already exists in roster.";
+                errEl.classList.remove('hidden');
+                return;
+            }
+            updatedRoster.push({ name, dob, email, addedAt: Date.now() });
+            btn.textContent = "Adding...";
+        } else {
+            const idx = parseInt(btn.dataset.editIndex);
+            updatedRoster[idx].name = name;
+            updatedRoster[idx].dob = dob;
+            updatedRoster[idx].email = email;
+            btn.textContent = "Updating...";
+            delete btn.dataset.editIndex;
+        }
         
         try {
             await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: updatedRoster }, { merge: true });
             userProfile.roster = updatedRoster;
+            
+            document.getElementById('new-roster-name').value = '';
+            document.getElementById('new-roster-dob').value = '';
+            document.getElementById('new-roster-email').value = '';
+            
             renderUserDashboard(); 
         } catch(e) {
             errEl.textContent = "Error saving player.";
             errEl.classList.remove('hidden');
-            target.textContent = "Add to Team";
+            btn.textContent = "Add to Team";
         }
         return;
     }
@@ -2560,7 +2588,6 @@ document.body.addEventListener('click', async (e) => {
     }
     if (target.closest('#close-banner-modal')) bannerSettingsModal.classList.remove('active');
 
-    // Registration Setup Nav
     if (target.closest('#setup-registration-btn')) {
         promptSecurityCode(() => {
             renderManageRegistrationModal();
@@ -2572,13 +2599,12 @@ document.body.addEventListener('click', async (e) => {
         regSetupModal.classList.remove('active');
         return;
     }
-    if (target.closest('.remove-reg-row-btn')) {
-        const row = target.closest('.reg-group-row');
+    if (target.closest('.remove-setup-row-btn')) {
+        const row = target.closest('.setup-group-row');
         row.remove();
         return;
     }
 
-    // Manage Scorers Modal
     if (target.closest('#manage-scorers-dash-btn')) {
         promptSecurityCode(() => {
             renderManageScorersModal();
@@ -2626,7 +2652,6 @@ document.body.addEventListener('click', async (e) => {
         return;
     }
     
-    // Setup & Comp Creation
     if (target.closest('#start-comp-btn') && !target.closest('#start-comp-btn').disabled) {
         const btn = target.closest('#start-comp-btn');
         btn.disabled = true;
@@ -2651,12 +2676,28 @@ document.body.addEventListener('click', async (e) => {
             }
 
             const compType = document.querySelector('input[name="comp-type"]:checked').value;
+            
+            // Read Setup Groups
+            const groupRows = document.querySelectorAll('.setup-group-row');
+            const groupsToSave = [];
+            groupRows.forEach(row => {
+                const prefix = row.querySelector('.setup-prefix').value;
+                const limit = parseInt(row.querySelector('.setup-limit').value);
+                const gender = row.querySelector('.setup-gender').value;
+                const custom = row.querySelector('.setup-custom').value.trim();
+                const p = row.querySelector('.setup-p').checked;
+                const r = row.querySelector('.setup-r').checked;
+                const h = row.querySelector('.setup-h').checked;
+                groupsToSave.push({ prefix, limit: prefix === 'OPEN' ? null : limit, gender, custom, p, r, h });
+            });
+
             let settings = {};
             const commonSettings = {
                  teamSize: parseInt(teamMaxSizeInput.value) || 6,
                  teamCount: parseInt(teamCountScoresInput.value) || 5,
                  passcode: passcode,
-                 scorers: {} 
+                 scorers: {},
+                 groups: groupsToSave 
             };
 
             if (compType === 'invitational') {
@@ -2678,39 +2719,30 @@ document.body.addEventListener('click', async (e) => {
                 };
             }
             
-            const grouped = {};
-            const parsedGenders = new Set();
-            
-            if (parsedRoster) {
-                parsedRoster.forEach(a => { 
-                    parsedGenders.add(a.gender);
-                    let key;
-                    if (compType === 'invitational') {
-                        const app = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
-                        key = `${a.agegroup} / ${a.gender} / ${app}`;
-                    } else {
-                        key = `${a.agegroup} / ${a.gender}`;
-                    }
-                    grouped[key] = true; 
-                });
-            }
-            
             const state = {};
-            Object.keys(grouped).forEach(key => { 
-                state[key] = { 
-                    phase: 'comp1_scoring', 
-                    qualifiers: {}, 
-                    comp2_declared: false, 
-                    comp3_declared: false, 
-                    comp2_locked: false, 
-                    comp3_locked: false,
-                    judgeFormat: 'standard',
-                    formatSubmitted: false
+            // Generate DB State automatically based on configured groups
+            groupsToSave.forEach(g => {
+                let agegroupStr = g.prefix === 'OPEN' ? 'OPEN' : `${g.prefix}-${g.limit}`;
+                if (g.custom) agegroupStr += ` ${g.custom}`;
+                
+                const defaultState = { 
+                    phase: 'comp1_scoring', qualifiers: {}, comp2_declared: false, 
+                    comp3_declared: false, comp2_locked: false, comp3_locked: false,
+                    judgeFormat: 'standard', formatSubmitted: false
                 }; 
+                
+                if (compType === 'invitational') {
+                    if (g.p) state[`${agegroupStr} / ${g.gender} / Pole`] = JSON.parse(JSON.stringify(defaultState));
+                    if (g.r) state[`${agegroupStr} / ${g.gender} / Rope`] = JSON.parse(JSON.stringify(defaultState));
+                    if (g.h) state[`${agegroupStr} / ${g.gender} / Hanging`] = JSON.parse(JSON.stringify(defaultState));
+                } else {
+                    state[`${agegroupStr} / ${g.gender}`] = JSON.parse(JSON.stringify(defaultState));
+                }
             });
 
             if (settings.type === 'invitational' && settings.runComp2) {
-                parsedGenders.forEach(g => {
+                const uniqueGenders = new Set(groupsToSave.map(g => g.gender));
+                uniqueGenders.forEach(g => {
                     state[`Best Player - ${g}`] = {
                         phase: 'finals_scoring',
                         qualifiers: { comp2_all_round: [] },
@@ -2724,7 +2756,7 @@ document.body.addEventListener('click', async (e) => {
                 });
             }
             
-            const newComp = { name: competitionName, startDate: startDate, endDate: endDate, ownerId: currentUser.uid, ownerEmail: currentUser.email, createdAt: serverTimestamp(), allAthletes: parsedRoster || [], competitionSettings: settings, competitionState: state, imageUrl: competitionImageBase64, published: publishCompCheckbox.checked, isArchived: false, isFeatured: false };
+            const newComp = { name: competitionName, startDate: startDate, endDate: endDate, ownerId: currentUser.uid, ownerEmail: currentUser.email, createdAt: serverTimestamp(), allAthletes: [], competitionSettings: settings, competitionState: state, imageUrl: competitionImageBase64, published: publishCompCheckbox.checked, isArchived: false, isFeatured: false };
             
             const newDocRef = await addDoc(collection(db, `/artifacts/${__app_id}/public/data/competitions`), newComp);
             selectCompetition(newDocRef.id);
@@ -3635,12 +3667,6 @@ const handleFormatChange = () => {
     const isInvitational = invitationalFormatRadio.checked;
     federationOptions.classList.toggle('hidden', !isFederation);
     invitationalOptions.classList.toggle('hidden', !isInvitational);
-    
-    if (isInvitational) {
-        csvInstruction.innerHTML = "Select CSV with columns: <code class='bg-slate-100 px-1 py-0.5 rounded text-slate-800 font-mono text-xs'>name, age group, team, gender, apparatus, best-championship</code>.";
-    } else {
-        csvInstruction.innerHTML = "Select CSV with columns: <code class='bg-slate-100 px-1 py-0.5 rounded text-slate-800 font-mono text-xs'>name, age group, team, gender</code>.";
-    }
     validateSetup();
 };
 fedFormatRadio.addEventListener('change', handleFormatChange);
@@ -3650,120 +3676,6 @@ bestPlayerCheckbox.addEventListener('change', () => {
 });
 
 document.getElementById('modal-cancel-btn').addEventListener('click', () => modal.classList.remove('active'));
-
-const parseCSV = (text) => {
-    const lines = text.trim().split('\n');
-    const headers = lines.shift().toLowerCase().trim().split(',').map(h => h.trim().replace(/\s+/g, ''));
-    const requiredBase = ['name', 'agegroup', 'team', 'gender'];
-    if (!requiredBase.every(h => headers.includes(h))) { 
-        uploadError.textContent = `CSV must have headers: name, age group, team, gender.`; return null; 
-    }
-    return lines.map((line, index) => {
-        const values = line.split(',');
-        const athlete = { id: index, scores: { comp1:{}, comp2:{}, comp3:{} } };
-        headers.forEach((h, i) => {
-            let val = values[i] ? values[i].trim() : '';
-            if (h === 'best-championship') h = 'best-championship'; 
-            athlete[h] = val;
-        });
-        return athlete;
-    });
-};
-
-csvFileInput.addEventListener('change', (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (re) => { 
-        parsedRoster = parseCSV(re.target.result);
-        if(parsedRoster) {
-            uploadError.textContent = '';
-            validateSetup();
-        } else {
-            parsedRoster = null;
-        }
-    };
-    reader.readAsText(file);
-});
-
-function handleExport(isDetailed) {
-    const getGroupedAthletes = () => {
-        const grouped = {};
-        allAthletes.forEach(a => {
-            let keys = [];
-            if (competitionSettings.type === 'invitational') {
-                const app = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
-                keys.push(`${a.agegroup} / ${a.gender} / ${app}`);
-                const isBestChamp = a['best-championship'] && a['best-championship'].toLowerCase() === 'yes';
-                if(isBestChamp && competitionState[`Best Player - ${a.gender}`]) {
-                     keys.push(`Best Player - ${a.gender}`);
-                }
-            } else {
-                keys.push(`${a.agegroup} / ${a.gender}`);
-            }
-            keys.forEach(key => {
-                if (!grouped[key]) grouped[key] = [];
-                if (!grouped[key].some(existing => existing.id === a.id)) {
-                     grouped[key].push(a);
-                }
-            });
-        });
-        return grouped;
-    };
-
-    const groupedAthletes = getGroupedAthletes();
-
-    for (const groupKey in groupedAthletes) {
-        const athletesInGroup = groupedAthletes[groupKey];
-        const cleanGroupKey = groupKey.replace(/[\s/]/g, '_');
-
-        ['comp1', 'comp2'].forEach(compType => {
-            const totalScoreField = `${compType}_totalScore`;
-            const scoredAthletes = athletesInGroup.filter(a => a[totalScoreField] > 0);
-            if (scoredAthletes.length === 0) return;
-            
-            scoredAthletes.sort((a,b) => b[totalScoreField] - a[totalScoreField]);
-
-            let headers, rows;
-            if (isDetailed) {
-                headers = ['Rank', 'Name', 'Team', 'Custom/Notes', 'Pole_J1', 'Pole_J2', 'Pole_J3', 'Pole_J4', 'Pole_Sup', 'Pole_Time', 'Pole_TimeDed', 'Pole_OthDed', 'Pole_Avg', 'Pole_Base', 'Rope_J1', 'Rope_J2', 'Rope_J3', 'Rope_J4', 'Rope_Sup', 'Rope_Time', 'Rope_TimeDed', 'Rope_OthDed', 'Rope_Avg', 'Rope_Base', 'Hanging_J1', 'Hanging_J2', 'Hanging_J3', 'Hanging_J4', 'Hanging_Sup', 'Hanging_Time', 'Hanging_TimeDed', 'Hanging_OthDed', 'Hanging_Avg', 'Hanging_Base', 'Total_Score'];
-                rows = scoredAthletes.map((a, i) => {
-                    const p = a.scores?.[compType]?.P || {}; const r = a.scores?.[compType]?.R || {}; const h = a.scores?.[compType]?.H || {};
-                    return [i + 1, a.name, a.team, a.customNotes || '', p.jScores?.[0]||'', p.jScores?.[1]||'', p.jScores?.[2]||'', p.jScores?.[3]||'', p.superior||'', p.time||'', p.timeDeduction||'', p.deductions||'', p.averageScore?.toFixed(3)||'', p.baseScore?.toFixed(3)||'', r.jScores?.[0]||'', r.jScores?.[1]||'', r.jScores?.[2]||'', r.jScores?.[3]||'', r.superior||'', r.time||'', r.timeDeduction||'', r.deductions||'', r.averageScore?.toFixed(3)||'', r.baseScore?.toFixed(3)||'', h.jScores?.[0]||'', h.jScores?.[1]||'', h.jScores?.[2]||'', h.jScores?.[3]||'', h.superior||'', h.time||'', h.timeDeduction||'', h.deductions||'', h.averageScore?.toFixed(3)||'', h.baseScore?.toFixed(3)||'', a[totalScoreField].toFixed(3)];
-                });
-            } else {
-                headers = ['Rank', 'Name', 'Team', 'Custom/Notes', 'Pole_Score', 'Rope_Score', 'Hanging_Score', 'Total_Score'];
-                rows = scoredAthletes.map((a, i) => [i + 1, a.name, a.team, a.customNotes || '', a.scores?.[compType]?.P?.averageScore?.toFixed(3) || '0.000', a.scores?.[compType]?.R?.averageScore?.toFixed(3) || '0.000', a.scores?.[compType]?.H?.averageScore?.toFixed(3) || '0.000', a[totalScoreField].toFixed(3)]);
-            }
-            const csv = [headers.join(','), ...rows.map(row => row.map(val => `"${val}"`).join(','))].join('\n');
-            downloadCSV(csv, `${dashboardTitle.textContent}_${compType.replace('comp','Comp')}_AllRound_${cleanGroupKey}_${isDetailed ? 'Detailed' : 'Summary'}.csv`);
-        });
-
-        if (competitionSettings.type !== 'invitational') {
-            const comp3Scored = athletesInGroup.filter(a => a.scores?.comp3 && Object.keys(a.scores.comp3).length > 0);
-             if (comp3Scored.length > 0) {
-                ['P', 'R', 'H'].forEach(evt => {
-                    const eventName = {P:'Pole', R:'Rope', H:'Hanging'}[evt];
-                    const finalists = comp3Scored.filter(a => a.scores.comp3[evt]);
-                    if (finalists.length === 0) return;
-
-                    finalists.sort((a,b) => (b.scores.comp3[evt].averageScore - a.scores.comp3[evt].averageScore) || (b.scores.comp3[evt].tieBreakerScore - a.scores.comp3[evt].tieBreakerScore));
-                    
-                    let headers, rows;
-                    if (isDetailed) {
-                        headers = ['Rank', 'Name', 'Team', 'Custom/Notes', 'J1', 'J2', 'J3', 'J4', 'Superiority', 'Time', 'Time_Deduction', 'Other_Deductions', 'Average_Score', 'Base_Score'];
-                        rows = finalists.map((a, i) => { const s = a.scores.comp3[evt]; return [i + 1, a.name, a.team, a.customNotes || '', s.jScores?.[0]||'', s.jScores?.[1]||'', s.jScores?.[2]||'', s.jScores?.[3]||'', s.superior||'', s.time||'', s.timeDeduction||'', s.deductions||'', s.averageScore?.toFixed(3)||'', s.baseScore?.toFixed(3)||'']; });
-                    } else {
-                        headers = ['Rank', 'Name', 'Team', 'Custom/Notes', 'Final_Score'];
-                        rows = finalists.map((a, i) => [i + 1, a.name, a.team, a.customNotes || '', a.scores.comp3[evt].averageScore.toFixed(3)]);
-                    }
-                    const csv = [headers.join(','), ...rows.map(row => row.map(val => `"${val}"`).join(','))].join('\n');
-                    downloadCSV(csv, `${dashboardTitle.textContent}_Comp3_${eventName}_${cleanGroupKey}_${isDetailed ? 'Detailed' : 'Summary'}.csv`);
-                });
-             }
-        }
-    }
-}
 
 // --- Image Upload Utilities ---
 function calculateSize(img, maxWidth, maxHeight) {
