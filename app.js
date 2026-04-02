@@ -1439,6 +1439,7 @@ async function loadPublicRegistration(compId) {
         showRegError("Failed to load registration. Check your connection.");
     }
 }
+
 function showRegError(msg) {
     document.getElementById('reg-form-loading').classList.add('hidden');
     document.getElementById('reg-form-error').classList.remove('hidden');
