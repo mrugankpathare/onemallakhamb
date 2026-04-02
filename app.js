@@ -1410,7 +1410,10 @@ async function loadPublicRegistration(compId) {
         }
 
         const comp = docSnap.data();
-        const config = comp.competitionSettings?.registrationConfig;
+        
+        // FIX: Save settings to the global variable so addTeamBlock can read the age rules
+        competitionSettings = comp.competitionSettings || {}; 
+        const config = competitionSettings.registrationConfig;
 
         if (!config || !config.enabled) {
             showRegError("Registration is not currently open for this competition.");
@@ -1436,7 +1439,6 @@ async function loadPublicRegistration(compId) {
         showRegError("Failed to load registration. Check your connection.");
     }
 }
-
 function showRegError(msg) {
     document.getElementById('reg-form-loading').classList.add('hidden');
     document.getElementById('reg-form-error').classList.remove('hidden');
