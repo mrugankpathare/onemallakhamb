@@ -172,6 +172,38 @@ const formatDate = (start, end) => {
     return `${startStr} - ${endStr}`;
 };
 
+// --- Export CSV Logic (FIXED BUG: Was missing previously causing old data to cache) ---
+window.handleExport = (isDetailed) => {
+    if (!allAthletes || allAthletes.length === 0) {
+        alert("No athletes available to export.");
+        return;
+    }
+
+    let csvContent = "";
+    if (isDetailed) {
+        csvContent = "Name,Team,Age Group,Gender,Apparatus,Comp1_Pole,Comp1_Rope,Comp1_Hanging,Comp1_Total\n";
+        allAthletes.forEach(a => {
+            const p1 = (a.scores?.comp1?.P?.averageScore || 0).toFixed(3);
+            const r1 = (a.scores?.comp1?.R?.averageScore || 0).toFixed(3);
+            const h1 = (a.scores?.comp1?.H?.averageScore || 0).toFixed(3);
+            const total = (a.comp1_totalScore || 0).toFixed(3);
+            const app = a.apparatus || '-';
+            csvContent += `"${a.name}","${a.team}","${a.agegroup}","${a.gender}","${app}","${p1}","${r1}","${h1}","${total}"\n`;
+        });
+    } else {
+        csvContent = "Name,Team,Age Group,Gender,Apparatus,Comp1_Total\n";
+        allAthletes.forEach(a => {
+            const total = (a.comp1_totalScore || 0).toFixed(3);
+            const app = a.apparatus || '-';
+            csvContent += `"${a.name}","${a.team}","${a.agegroup}","${a.gender}","${app}","${total}"\n`;
+        });
+    }
+
+    const compName = document.getElementById('dashboard-title').textContent.replace(/\s+/g, '_');
+    const filename = `${compName}_${isDetailed ? 'Detailed' : 'Summary'}.csv`;
+    downloadCSV(csvContent, filename);
+};
+
 // --- Roster Management (Global Scope for HTML onClick) ---
 window.editRosterPlayer = (index) => {
     if (!userProfile || !userProfile.roster) return;
@@ -1417,8 +1449,48 @@ async function loadPublicRegistration(compId) {
         const clubInput = document.getElementById('reg-club-name');
         clubInput.value = userProfile.name || '';
 
-        // Fallback for old competitions: grab groups from registrationConfig if competitionSettings.groups is missing
-        const activeGroups = competitionSettings.groups || config.groups || [];
+        // Dynamic fallback logic to parse old competitions and extract missing group setup 
+        let activeGroups = competitionSettings.groups || config.groups || [];
+        
+        if (activeGroups.length === 0 && comp.competitionState) {
+            const groupKeys = Object.keys(comp.competitionState).filter(k => !k.startsWith('Best Player'));
+            groupKeys.forEach(k => {
+                const parts = k.split(' / ');
+                if (parts.length >= 2) {
+                    const agePart = parts[0]; 
+                    const gender = parts[1];
+                    const app = parts[2] ? parts[2].toLowerCase() : null;
+                    let prefix = 'OPEN', limit = null, custom = '';
+                    if (agePart !== 'OPEN') {
+                        const match = agePart.match(/^([UA])-(\d+)(?:\s+(.*))?$/);
+                        if (match) {
+                            prefix = match[1];
+                            limit = parseInt(match[2]);
+                            if (match[3]) custom = match[3];
+                        }
+                    }
+                    activeGroups.push({
+                        prefix, limit, gender, custom,
+                        p: app === 'pole' || !app,
+                        r: app === 'rope' || !app,
+                        h: app === 'hanging' || !app
+                    });
+                }
+            });
+            // Deduplicate apparatus-split groups
+            const uniqueGroups = [];
+            activeGroups.forEach(ag => {
+                const existing = uniqueGroups.find(u => u.prefix === ag.prefix && u.limit === ag.limit && u.gender === ag.gender && u.custom === ag.custom);
+                if (existing) {
+                    if (ag.p) existing.p = true;
+                    if (ag.r) existing.r = true;
+                    if (ag.h) existing.h = true;
+                } else {
+                    uniqueGroups.push(ag);
+                }
+            });
+            activeGroups = uniqueGroups;
+        }
 
         if (activeGroups && activeGroups.length > 0) {
              buildPublicFormGroups({ ...config, groups: activeGroups }, comp.competitionSettings.teamSize || 6);
@@ -2483,6 +2555,27 @@ function selectCompetition(competitionId) {
     }
 }
 
+// --- NEW FIX: Separated the custom event listener from the standard click listener ---
+document.addEventListener('comp-card-click', (e) => {
+    const compId = e.detail;
+    const comp = competitions.find(c => c.id === compId);
+    
+    if (comp) {
+        const isAdmin = currentUser && currentUser.email === ADMIN_EMAIL;
+        const isOwner = currentUser && currentUser.uid === comp.ownerId;
+        const todayStr = new Date().toISOString().split('T')[0];
+        const sortDate = comp.startDate || comp.date;
+        const isUpcoming = sortDate && sortDate > todayStr;
+
+        if (isUpcoming && !isAdmin && !isOwner) {
+            alert("This competition hasn't started yet. Only the organizer and admins can view the dashboard.");
+            return;
+        }
+        selectCompetition(compId);
+    }
+});
+
+
 // --- Listeners ---
 document.body.addEventListener('change', (e) => {
      if (e.target.id === 'group-filter-team') {
@@ -2590,7 +2683,17 @@ document.body.addEventListener('click', async (e) => {
             switchPage('dashboard');
         }
     }
-    if (target.closest('#create-comp-btn')) switchPage('setup');
+    if (target.closest('#create-comp-btn')) {
+        switchPage('setup');
+        competitionNameInput.value = '';
+        document.getElementById('competition-start-date').value = '';
+        document.getElementById('competition-end-date').value = '';
+        organizerPasscodeInput.value = '';
+        setupError.classList.add('hidden');
+        if (setupGroupsContainer) setupGroupsContainer.innerHTML = '';
+        addSetupGroupRow(); // ADD DEFAULT BLANK ROW
+        validateSetup();
+    }
     
     if (target.closest('#admin-archive-btn')) {
         showArchivedAdmin = !showArchivedAdmin;
@@ -2730,6 +2833,13 @@ document.body.addEventListener('click', async (e) => {
                 const h = row.querySelector('.setup-h').checked;
                 groupsToSave.push({ prefix, limit: prefix === 'OPEN' ? null : limit, gender, custom, p, r, h });
             });
+
+            if (groupsToSave.length === 0) {
+                 setupError.textContent = "Please add at least one Age Group category.";
+                 setupError.classList.remove('hidden');
+                 btn.disabled = false;
+                 return;
+            }
 
             let settings = {};
             const commonSettings = {
@@ -3093,10 +3203,6 @@ document.body.addEventListener('click', async (e) => {
     if (deleteLobbyBtn) {
          e.stopPropagation(); 
          alert("Please enter the dashboard and select 'Delete' from the top right to safely remove this competition.");
-    }
-    
-    if(e.type === 'comp-card-click') {
-         selectCompetition(e.detail);
     }
 
     const viewBtn = target.closest('.view-comp-btn');
