@@ -1350,6 +1350,9 @@ regSaveBtn.addEventListener('click', async () => {
 });
 
 document.getElementById('copy-reg-link-btn').addEventListener('click', () => {
+    if (!competitionSettings?.registrationConfig?.enabled) {
+        alert("Please enable the toggle and click 'Save Settings' below before sharing, or users will see a Registration Unavailable error.");
+    }
     const link = document.getElementById('reg-public-link');
     link.select();
     document.execCommand('copy');
@@ -1411,12 +1414,12 @@ async function loadPublicRegistration(compId) {
 
         const comp = docSnap.data();
         
-        // FIX: Save settings to the global variable so addTeamBlock can read the age rules
+        // Save settings to the global variable so addTeamBlock can read the age rules
         competitionSettings = comp.competitionSettings || {}; 
         const config = competitionSettings.registrationConfig;
 
         if (!config || !config.enabled) {
-            showRegError("Registration is not currently open for this competition.");
+            showRegError("Registration Unavailable: The organizer has not opened registration for this event yet.");
             return;
         }
 
@@ -1462,6 +1465,7 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
     const groupRule = config.groups[configIndex];
 
     // Find eligible roster members
+    let rosterCount = 0;
     let eligibleRosterOptions = '<option value="" disabled selected>Select from Roster...</option>';
     if (userProfile && userProfile.roster) {
         userProfile.roster.forEach(player => {
@@ -1469,10 +1473,14 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
             if (valRes.valid) {
                 // We use a pipe delimiter to pass both name and dob safely
                 eligibleRosterOptions += `<option value="${player.name}|${player.dob}">${player.name} (Age: ${valRes.age})</option>`;
+                rosterCount++;
             }
         });
     }
-    eligibleRosterOptions += '<option value="custom">+ Add New Player not in Roster</option>';
+    eligibleRosterOptions += '<option value="custom">+ Add New Player (Manual Entry)</option>';
+
+    // Fix UX issue: If the user's roster is empty, immediately show the text inputs instead of forcing them to navigate a dropdown
+    const showDropdown = rosterCount > 0;
 
     let html = `
         <div class="team-block border border-blue-100 bg-blue-50/20 rounded-xl p-4 mt-6" data-team-suffix="${count === 0 ? '' : ` - ${String.fromCharCode(65 + count)}`}">
@@ -1486,15 +1494,15 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
                 <div class="w-8 text-center text-slate-400 font-bold">${i+1}</div>
                 
                 <div class="flex-grow w-full">
-                    <select class="reg-ath-select w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none font-bold text-slate-700 bg-slate-50">
+                    <select class="reg-ath-select w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none font-bold text-slate-700 bg-slate-50 ${showDropdown ? '' : 'hidden'}">
                         ${eligibleRosterOptions}
                     </select>
-                    <input type="text" class="reg-ath-name hidden mt-2 w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none" placeholder="Enter New Athlete Name">
+                    <input type="text" class="reg-ath-name ${showDropdown ? 'hidden mt-2' : ''} w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none" placeholder="Enter New Athlete Name">
                 </div>
                 
                 <div class="w-full sm:w-48 shrink-0">
-                    <input type="date" class="reg-ath-dob hidden w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none text-slate-600" title="Birthdate">
-                    <div class="reg-ath-dob-display text-sm font-mono text-slate-500 mt-2 sm:mt-0 p-2 border border-transparent">DOB Auto-filled</div>
+                    <input type="date" class="reg-ath-dob ${showDropdown ? 'hidden' : ''} w-full border border-slate-300 rounded p-2 text-sm focus:border-blue-500 outline-none text-slate-600" title="Birthdate">
+                    <div class="reg-ath-dob-display text-sm font-mono text-slate-500 mt-2 sm:mt-0 p-2 border border-transparent ${showDropdown ? '' : 'hidden'}">DOB Auto-filled</div>
                 </div>
                 
                 <div class="w-full sm:w-48 shrink-0">
@@ -1537,6 +1545,16 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
                 nameInput.value = rName; // Keep the hidden input populated for the submitRegistration logic
                 dobInput.value = rDob;
                 dobDisplay.textContent = rDob;
+
+                // Trigger validation immediately for auto-filled roster players
+                const valRes = validatePlayerAge(rDob, config.academicYear, groupRule);
+                if (!valRes.valid) {
+                    errorDiv.textContent = valRes.error;
+                    errorDiv.classList.replace('text-green-600', 'text-red-500');
+                } else {
+                    errorDiv.textContent = 'Age: ' + valRes.age;
+                    errorDiv.classList.replace('text-red-500', 'text-green-600');
+                }
             }
         });
     });
@@ -1550,7 +1568,7 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
             if (!valRes.valid && e.target.value) {
                 errorDiv.textContent = valRes.error;
                 e.target.classList.add('border-red-500', 'bg-red-50');
-            } else {
+            } else if (e.target.value) {
                 errorDiv.textContent = valRes.age !== undefined ? `Age: ${valRes.age}` : '';
                 errorDiv.classList.replace('text-red-500', 'text-green-600');
                 e.target.classList.remove('border-red-500', 'bg-red-50');
