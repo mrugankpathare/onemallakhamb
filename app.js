@@ -35,7 +35,7 @@ let activeTeamFilter = 'All Teams';
 let showArchivedAdmin = false;
 let editRanksGroupKey = null;
 let editFinalistsGroupKey = null;
-let allUsersList = [];
+let allUsersList = []; 
 
 // --- Location API Variables ---
 let globalLocationData = []; 
@@ -1417,16 +1417,21 @@ async function loadPublicRegistration(compId) {
         const clubInput = document.getElementById('reg-club-name');
         clubInput.value = userProfile.name || '';
 
-        // Now pulling groups from general competitionSettings
-        if (competitionSettings.groups) {
-             buildPublicFormGroups({ ...config, groups: competitionSettings.groups }, comp.competitionSettings.teamSize || 6);
+        // Fallback for old competitions: grab groups from registrationConfig if competitionSettings.groups is missing
+        const activeGroups = competitionSettings.groups || config.groups || [];
+
+        if (activeGroups && activeGroups.length > 0) {
+             buildPublicFormGroups({ ...config, groups: activeGroups }, comp.competitionSettings.teamSize || 6);
+        } else {
+             showRegError("No age groups defined for this competition. Please contact the organizer.");
+             return;
         }
 
-        document.getElementById('reg-submit-btn').onclick = () => submitRegistration(compId, config, competitionSettings.groups);
+        document.getElementById('reg-submit-btn').onclick = () => submitRegistration(compId, config, activeGroups);
 
     } catch(e) {
-        console.error(e);
-        showRegError("Failed to load registration. Check your connection.");
+        console.error("Load Error:", e);
+        showRegError(`Failed to load registration. Check your connection. Error: ${e.message}`);
     }
 }
 
@@ -1449,7 +1454,8 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
     const letterLabel = count === 0 ? 'Main Team (A)' : `Team ${String.fromCharCode(65 + count)}`;
     
     const config = competitionSettings.registrationConfig; 
-    const groupRule = competitionSettings.groups[configIndex];
+    const activeGroups = competitionSettings.groups || config.groups || [];
+    const groupRule = activeGroups[configIndex];
 
     // Find eligible roster members
     let rosterCount = 0;
@@ -1464,6 +1470,8 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
             if (valRes.valid) {
                 eligibleRosterOptions += `<option value="${player.name}|${player.dob}">${player.name} (Age: ${valRes.age})</option>`;
                 rosterCount++;
+            } else {
+                eligibleRosterOptions += `<option value="${player.name}|${player.dob}" disabled>${player.name} (Age: ${valRes.age || '?'}) - Not Eligible</option>`;
             }
         });
         eligibleRosterOptions += '<option value="custom">+ Add New Player (Manual Entry)</option>';
@@ -2486,6 +2494,38 @@ document.body.addEventListener('change', (e) => {
 document.body.addEventListener('click', async (e) => {
     const target = e.target;
     
+    if (target.closest('#copy-reg-link-btn')) {
+        const linkInput = document.getElementById('reg-public-link');
+        const btn = document.getElementById('copy-reg-link-btn');
+        
+        if (!regEnableToggle.checked || !competitionSettings?.registrationConfig?.enabled) {
+            alert("Registration is currently OFF or Unsaved. Please check the toggle and click 'Save Settings' before copying the link.");
+            return; 
+        }
+
+        try {
+            await navigator.clipboard.writeText(linkInput.value);
+            btn.textContent = 'Copied!';
+            btn.classList.replace('bg-blue-600', 'bg-green-600');
+            btn.classList.replace('hover:bg-blue-700', 'hover:bg-green-700');
+            setTimeout(() => {
+                btn.textContent = 'Copy';
+                btn.classList.replace('bg-green-600', 'bg-blue-600');
+                btn.classList.replace('hover:bg-green-700', 'hover:bg-blue-700');
+            }, 2000);
+        } catch (err) {
+            linkInput.select();
+            document.execCommand('copy');
+            btn.textContent = 'Copied!';
+            btn.classList.replace('bg-blue-600', 'bg-green-600');
+            setTimeout(() => {
+                btn.textContent = 'Copy';
+                btn.classList.replace('bg-green-600', 'bg-blue-600');
+            }, 2000);
+        }
+        return;
+    }
+
     if (target.closest('#add-to-roster-btn')) {
         const btn = document.getElementById('add-to-roster-btn');
         const name = document.getElementById('new-roster-name').value.trim();
