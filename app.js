@@ -18,6 +18,7 @@ import { getFirestore, doc, onSnapshot, setDoc, deleteDoc, addDoc, collection, q
 // --- State ---
 const ADMIN_EMAIL = "mrugankpatharepersonal@gmail.com";
 let allAthletes = [], competitionSettings = {}, competitionState = {};
+let allTeamRosters = {}; 
 let currentGroupKey = null, currentCompetitionId = null;
 let confirmAction = null, db, auth, currentUser = null, userProfile = null;
 let competitions = [];
@@ -109,7 +110,8 @@ const securityCodeInput = document.getElementById('security-code-input');
 const securityCodeError = document.getElementById('security-code-error');
 
 const addAthleteModal = document.getElementById('add-athlete-modal');
-const addAthleteName = document.getElementById('add-athlete-name');
+const addAthleteFname = document.getElementById('add-athlete-fname');
+const addAthleteLname = document.getElementById('add-athlete-lname');
 const addAthleteTeamSelect = document.getElementById('add-athlete-team-select');
 const addAthleteTeamCustom = document.getElementById('add-athlete-team-custom');
 const addAthleteError = document.getElementById('add-athlete-error');
@@ -118,7 +120,6 @@ const addAthleteGroupLabel = document.getElementById('add-athlete-group-label');
 const addTeamModal = document.getElementById('add-team-modal');
 const addTeamSelect = document.getElementById('add-team-select');
 const addTeamCustom = document.getElementById('add-team-custom');
-const addTeamNamesArea = document.getElementById('add-team-names');
 const addTeamError = document.getElementById('add-team-error');
 const addTeamGroupLabel = document.getElementById('add-team-group-label');
 const addTeamMaxLimit = document.getElementById('add-team-max-limit');
@@ -127,7 +128,8 @@ const dashboardImage = document.getElementById('dashboard-image');
 const compImageInput = document.getElementById('comp-image-input');
 const imagePreview = document.getElementById('image-preview');
 const editAthleteModal = document.getElementById('edit-athlete-modal');
-const editAthleteNameInput = document.getElementById('edit-athlete-name');
+const editAthleteFnameInput = document.getElementById('edit-athlete-fname');
+const editAthleteLnameInput = document.getElementById('edit-athlete-lname');
 
 const editAthleteTeamSelect = document.getElementById('edit-athlete-team-select');
 const editAthleteTeamCustom = document.getElementById('edit-athlete-team-custom');
@@ -204,18 +206,58 @@ window.handleExport = (isDetailed) => {
     downloadCSV(csvContent, filename);
 };
 
+// --- Roster Auto-Sync Utility ---
+async function fetchAllTeamRosters() {
+    const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
+    const qTeams = query(usersRef, where("role", "==", "team"));
+    const teamSnap = await getDocs(qTeams);
+    allTeamRosters = {};
+    teamSnap.docs.forEach(doc => {
+        const data = doc.data();
+        allTeamRosters[data.name] = { uid: doc.id, roster: data.roster || [] };
+    });
+}
+
+async function syncPlayersToTeamRoster(teamName, playersArray) {
+    if (!allTeamRosters[teamName]) return;
+    const teamUid = allTeamRosters[teamName].uid;
+    let roster = allTeamRosters[teamName].roster || [];
+    let changed = false;
+
+    playersArray.forEach(p => {
+        if (!roster.find(r => r.name.toLowerCase() === p.name.toLowerCase())) {
+            roster.push({
+                name: p.name,
+                dob: p.dob || '', 
+                addedAt: Date.now()
+            });
+            changed = true;
+        }
+    });
+
+    if (changed) {
+        try {
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamUid), { roster }, { merge: true });
+            allTeamRosters[teamName].roster = roster; 
+        } catch(e) { console.error("Roster sync failed", e); }
+    }
+}
+
 // --- Roster Management (Global Scope for HTML onClick) ---
 window.editRosterPlayer = (index) => {
     if (!userProfile || !userProfile.roster) return;
     const p = userProfile.roster[index];
-    document.getElementById('new-roster-name').value = p.name;
+    const parts = p.name.split(' ');
+    
+    document.getElementById('new-roster-fname').value = parts[0] || '';
+    document.getElementById('new-roster-lname').value = parts.slice(1).join(' ') || '';
     document.getElementById('new-roster-dob').value = p.dob;
     document.getElementById('new-roster-email').value = p.email || '';
     
     const btn = document.getElementById('add-to-roster-btn');
     btn.textContent = "Update Player";
     btn.dataset.editIndex = index;
-    window.scrollTo({ top: document.getElementById('new-roster-name').offsetTop - 100, behavior: 'smooth' });
+    window.scrollTo({ top: document.getElementById('new-roster-fname').offsetTop - 100, behavior: 'smooth' });
 };
 
 window.deleteRosterPlayer = async (index) => {
@@ -1136,8 +1178,11 @@ function renderUserDashboard() {
         let rosterHtml = `
             <div class="mb-8 bg-blue-50 border border-blue-200 p-5 rounded-2xl">
                 <h4 class="font-bold text-blue-900 mb-3">Manage Roster Player</h4>
-                <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                    <input type="text" id="new-roster-name" placeholder="Player Name *" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+                    <input type="text" id="new-roster-fname" placeholder="First Name *" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500">
+                    <input type="text" id="new-roster-lname" placeholder="Last Name *" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500">
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <input type="date" id="new-roster-dob" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500 text-slate-600" title="Date of Birth *" max="${new Date().toISOString().split('T')[0]}">
                     <input type="email" id="new-roster-email" placeholder="Player Email (Optional)" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500">
                     <button id="add-to-roster-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2.5 rounded-lg transition-colors">Add to Team</button>
@@ -2367,87 +2412,87 @@ async function initializeAppWithAuth() {
             if (data && data.bannerTexts) {
                 bannerTexts = data.bannerTexts;
                 startBannerRotation();
-                if (bannerSettingsModal.classList.contains('active')) {
-                    renderBannerSettingsList();
+                    if (bannerSettingsModal.classList.contains('active')) {
+                        renderBannerSettingsList();
+                    }
                 }
             }
-        }
-    });
+        });
 
-    onAuthStateChanged(auth, async user => {
-        currentUser = user;
-        if (user) {
-            // --- NEW: Pre-Registration Roster Sync ---
-            const emailForSync = user.email ? user.email.toLowerCase() : null;
-            if (emailForSync) {
-                const preRegRef = doc(db, `/artifacts/${__app_id}/public/data/pre_registered_teams`, emailForSync);
-                const preRegSnap = await getDoc(preRegRef);
-                
-                if (preRegSnap.exists()) {
-                    const preRegData = preRegSnap.data();
-                    const userDocRef = doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid);
-                    const userDocSnap = await getDoc(userDocRef);
+        onAuthStateChanged(auth, async user => {
+            currentUser = user;
+            if (user) {
+                // --- NEW: Pre-Registration Roster Sync ---
+                const emailForSync = user.email ? user.email.toLowerCase() : null;
+                if (emailForSync) {
+                    const preRegRef = doc(db, `/artifacts/${__app_id}/public/data/pre_registered_teams`, emailForSync);
+                    const preRegSnap = await getDoc(preRegRef);
                     
-                    let mergedRoster = userDocSnap.exists() ? (userDocSnap.data().roster || []) : [];
+                    if (preRegSnap.exists()) {
+                        const preRegData = preRegSnap.data();
+                        const userDocRef = doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid);
+                        const userDocSnap = await getDoc(userDocRef);
+                        
+                        let mergedRoster = userDocSnap.exists() ? (userDocSnap.data().roster || []) : [];
+                        
+                        preRegData.roster.forEach(newPlayer => {
+                            if (!mergedRoster.find(p => p.name.toLowerCase() === newPlayer.name.toLowerCase())) {
+                                mergedRoster.push(newPlayer);
+                            }
+                        });
+
+                        const updateData = {
+                            role: 'team',
+                            team: preRegData.teamName,
+                            roster: mergedRoster,
+                            email: user.email
+                        };
+
+                        await setDoc(userDocRef, updateData, { merge: true });
+                        await deleteDoc(preRegRef); // Clear it after sync
+                    }
+                }
+                // -----------------------------------------
+
+                const userDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid));
+                if (userDoc.exists()) {
+                    userProfile = userDoc.data();
                     
-                    preRegData.roster.forEach(newPlayer => {
-                        if (!mergedRoster.find(p => p.name.toLowerCase() === newPlayer.name.toLowerCase())) {
-                            mergedRoster.push(newPlayer);
+                    if (!userProfile.role) {
+                        updateAuthUI(user);
+                        switchPage('profile');
+                        loadProfileForEditing();
+                        loadingOverlay.style.display = 'none';
+                    } else {
+                        updateAuthUI(user);
+                        listenForCompetitions(); 
+                        
+                        if (registerCompId) {
+                            checkRegistrationAccess(registerCompId);
+                        } else if (pages.login.classList.contains('active') || pages.profile.classList.contains('active')) {
+                            switchPage('lobby');
                         }
-                    });
-
-                    const updateData = {
-                        role: 'team',
-                        team: preRegData.teamName,
-                        roster: mergedRoster,
-                        email: user.email
-                    };
-
-                    await setDoc(userDocRef, updateData, { merge: true });
-                    await deleteDoc(preRegRef); // Clear it after sync
-                }
-            }
-            // -----------------------------------------
-
-            const userDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid));
-            if (userDoc.exists()) {
-                userProfile = userDoc.data();
-                
-                if (!userProfile.role) {
+                        loadingOverlay.style.display = 'none';
+                    }
+                } else {
+                    userProfile = null;
                     updateAuthUI(user);
                     switchPage('profile');
                     loadProfileForEditing();
                     loadingOverlay.style.display = 'none';
-                } else {
-                    updateAuthUI(user);
-                    listenForCompetitions(); 
-                    
-                    if (registerCompId) {
-                        checkRegistrationAccess(registerCompId);
-                    } else if (pages.login.classList.contains('active') || pages.profile.classList.contains('active')) {
-                        switchPage('lobby');
-                    }
-                    loadingOverlay.style.display = 'none';
                 }
             } else {
                 userProfile = null;
-                updateAuthUI(user);
-                switchPage('profile');
-                loadProfileForEditing();
+                updateAuthUI(null);
+                if (registerCompId) {
+                    checkRegistrationAccess(registerCompId);
+                } else {
+                    switchPage('lobby');
+                    listenForCompetitions(); 
+                }
                 loadingOverlay.style.display = 'none';
             }
-        } else {
-            userProfile = null;
-            updateAuthUI(null);
-            if (registerCompId) {
-                checkRegistrationAccess(registerCompId);
-            } else {
-                switchPage('lobby');
-                listenForCompetitions(); 
-            }
-            loadingOverlay.style.display = 'none';
-        }
-    });
+        });
 }
 
 function listenForCompetitions() {
@@ -2542,6 +2587,10 @@ function selectCompetition(competitionId) {
                 if (!['dashboard-page', 'group-scoring-page', 'finals-scoring-page'].includes(activePageId)) {
                    switchPage('dashboard');
                 }
+                
+                // Fetch rosters in the background for dropdowns
+                fetchAllTeamRosters();
+                
                 refreshAllCalculationsAndDisplays();
                 loadingOverlay.style.display = 'none';
             } else {
@@ -2620,13 +2669,15 @@ document.body.addEventListener('click', async (e) => {
 
     if (target.closest('#add-to-roster-btn')) {
         const btn = document.getElementById('add-to-roster-btn');
-        const name = document.getElementById('new-roster-name').value.trim();
+        const fname = document.getElementById('new-roster-fname').value.trim();
+        const lname = document.getElementById('new-roster-lname').value.trim();
+        const name = fname || lname ? `${fname} ${lname}`.trim() : '';
         const dob = document.getElementById('new-roster-dob').value;
         const email = document.getElementById('new-roster-email').value.trim().toLowerCase();
         const errEl = document.getElementById('roster-error');
         
         if (!name || !dob) {
-            errEl.textContent = "Name and Date of Birth are mandatory.";
+            errEl.textContent = "First/Last Name and Date of Birth are mandatory.";
             errEl.classList.remove('hidden');
             return;
         }
@@ -2655,7 +2706,8 @@ document.body.addEventListener('click', async (e) => {
             await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: updatedRoster }, { merge: true });
             userProfile.roster = updatedRoster;
             
-            document.getElementById('new-roster-name').value = '';
+            document.getElementById('new-roster-fname').value = '';
+            document.getElementById('new-roster-lname').value = '';
             document.getElementById('new-roster-dob').value = '';
             document.getElementById('new-roster-email').value = '';
             
@@ -3118,8 +3170,10 @@ document.body.addEventListener('click', async (e) => {
         const uid = adminEditUserBtn.dataset.uid;
         const u = allUsersList.find(x => x.uid === uid);
         if (u) {
+            const parts = (u.name || '').split(' ');
             document.getElementById('admin-edit-user-id').value = u.uid;
-            document.getElementById('admin-edit-user-name').value = u.name || '';
+            document.getElementById('admin-edit-user-fname').value = parts[0] || '';
+            document.getElementById('admin-edit-user-lname').value = parts.slice(1).join(' ') || '';
             document.getElementById('admin-edit-user-role').value = u.role || 'player';
             document.getElementById('admin-edit-user-email').value = u.email || '';
             document.getElementById('admin-edit-user-mobile').value = u.mobile || '';
@@ -3142,9 +3196,13 @@ document.body.addEventListener('click', async (e) => {
         const btn = document.getElementById('admin-edit-user-save');
         btn.textContent = 'Saving...';
         btn.disabled = true;
+        
+        const fname = document.getElementById('admin-edit-user-fname').value.trim();
+        const lname = document.getElementById('admin-edit-user-lname').value.trim();
+        const name = fname || lname ? `${fname} ${lname}`.trim() : '';
 
         const updatedData = {
-            name: document.getElementById('admin-edit-user-name').value.trim(),
+            name: name,
             role: document.getElementById('admin-edit-user-role').value,
             mobile: document.getElementById('admin-edit-user-mobile').value.trim(),
             dob: document.getElementById('admin-edit-user-dob').value,
@@ -3262,7 +3320,8 @@ document.body.addEventListener('click', async (e) => {
             const teams = [...new Set(allAthletes.map(a => a.team))].sort();
             
             addAthleteGroupLabel.textContent = addingAthleteGroupKey;
-            addAthleteName.value = '';
+            addAthleteFname.value = '';
+            addAthleteLname.value = '';
             addAthleteTeamSelect.innerHTML = teams.map(t => `<option value="${t}">${t}</option>`).join('') + '<option value="__new__">+ Add New Team</option>';
             addAthleteTeamCustom.value = '';
             
@@ -3270,6 +3329,20 @@ document.body.addEventListener('click', async (e) => {
                 addAthleteTeamCustom.classList.remove('hidden');
             } else {
                 addAthleteTeamCustom.classList.add('hidden');
+            }
+            
+            // Populate Roster Dropdown for this specific team if exists
+            const teamVal = addAthleteTeamSelect.value;
+            const rosterWrap = document.getElementById('add-athlete-roster-wrapper');
+            const rosterSel = document.getElementById('add-athlete-roster-select');
+            
+            if (teamVal !== '__new__' && allTeamRosters[teamVal] && allTeamRosters[teamVal].roster.length > 0) {
+                rosterSel.innerHTML = '<option value="" disabled selected>Select from roster...</option>' + 
+                    allTeamRosters[teamVal].roster.map(r => `<option value="${r.name}">${r.name}</option>`).join('');
+                rosterWrap.classList.remove('hidden');
+            } else {
+                rosterWrap.classList.add('hidden');
+                rosterSel.innerHTML = '';
             }
             
             addAthleteError.textContent = '';
@@ -3304,11 +3377,40 @@ document.body.addEventListener('click', async (e) => {
                 addTeamCustom.classList.add('hidden');
             }
             
-            addTeamNamesArea.value = '';
+            const renderAddTeamRows = (count) => {
+                const wrap = document.getElementById('add-team-rows');
+                let rowsHtml = '';
+                const currentTeam = addTeamSelect.value;
+                let rosterOpts = '<option value="">Manual Entry</option>';
+                
+                if (currentTeam !== '__new__' && allTeamRosters[currentTeam] && allTeamRosters[currentTeam].roster.length > 0) {
+                    rosterOpts += allTeamRosters[currentTeam].roster.map(r => `<option value="${r.name}">${r.name}</option>`).join('');
+                }
+                
+                for(let i=0; i<count; i++){
+                    rowsHtml += `
+                    <div class="flex flex-col sm:flex-row gap-2 bg-white p-2 rounded shadow-sm border border-slate-100 bulk-add-row">
+                        <select class="bulk-roster-sel w-full sm:w-1/3 border border-slate-300 rounded p-2 text-xs" onchange="const tr = this.closest('.bulk-add-row'); if(this.value){ const pts = this.value.split(' '); tr.querySelector('.b-fname').value=pts[0]||''; tr.querySelector('.b-lname').value=pts.slice(1).join(' ')||''; } else { tr.querySelector('.b-fname').value=''; tr.querySelector('.b-lname').value=''; }">
+                            ${rosterOpts}
+                        </select>
+                        <input type="text" class="b-fname w-full sm:w-1/3 border border-slate-300 rounded p-2 text-sm" placeholder="First Name">
+                        <input type="text" class="b-lname w-full sm:w-1/3 border border-slate-300 rounded p-2 text-sm" placeholder="Last Name">
+                    </div>`;
+                }
+                wrap.innerHTML = rowsHtml;
+            };
+            
+            // Set dynamic limit UI
+            const limit = competitionSettings.teamSize || 6;
+            const currentCount = allAthletes.filter(a => a.team === (addTeamSelect.value === '__new__' ? addTeamCustom.value : addTeamSelect.value) && a.agegroup === age && a.gender === gender).length;
+            const allowedToAdd = Math.max(0, limit - currentCount);
+            
+            renderAddTeamRows(allowedToAdd > 0 ? allowedToAdd : 1);
+            
             document.getElementById('add-team-email').value = '';
             addTeamError.textContent = '';
             addTeamError.classList.add('hidden');
-            addTeamMaxLimit.textContent = competitionSettings.teamSize || 6;
+            addTeamMaxLimit.textContent = limit;
             
             modalEl.classList.add('active');
         });
@@ -3590,12 +3692,49 @@ addAthleteTeamSelect.addEventListener('change', () => {
     if (addAthleteTeamSelect.value === '__new__') {
         addAthleteTeamCustom.classList.remove('hidden'); addAthleteTeamCustom.focus();
     } else { addAthleteTeamCustom.classList.add('hidden'); }
+    
+    const teamVal = addAthleteTeamSelect.value;
+    const rosterWrap = document.getElementById('add-athlete-roster-wrapper');
+    const rosterSel = document.getElementById('add-athlete-roster-select');
+    
+    if (teamVal !== '__new__' && allTeamRosters[teamVal] && allTeamRosters[teamVal].roster.length > 0) {
+        rosterSel.innerHTML = '<option value="" disabled selected>Select from roster...</option>' + 
+            allTeamRosters[teamVal].roster.map(r => `<option value="${r.name}">${r.name}</option>`).join('');
+        rosterWrap.classList.remove('hidden');
+    } else {
+        rosterWrap.classList.add('hidden');
+        rosterSel.innerHTML = '';
+    }
+});
+
+// Sync dropdown choice to first/last name inputs for single athlete
+document.getElementById('add-athlete-roster-select').addEventListener('change', (e) => {
+    if (e.target.value) {
+        const parts = e.target.value.split(' ');
+        addAthleteFname.value = parts[0] || '';
+        addAthleteLname.value = parts.slice(1).join(' ') || '';
+    }
 });
 
 addTeamSelect.addEventListener('change', () => {
     if (addTeamSelect.value === '__new__') {
         addTeamCustom.classList.remove('hidden'); addTeamCustom.focus();
     } else { addTeamCustom.classList.add('hidden'); }
+    
+    // Rerender rows to potentially update dropdowns
+    const wrap = document.getElementById('add-team-rows');
+    const rowCount = wrap.children.length || 1;
+    let rosterOpts = '<option value="">Manual Entry</option>';
+    const currentTeam = addTeamSelect.value;
+    
+    if (currentTeam !== '__new__' && allTeamRosters[currentTeam] && allTeamRosters[currentTeam].roster.length > 0) {
+        rosterOpts += allTeamRosters[currentTeam].roster.map(r => `<option value="${r.name}">${r.name}</option>`).join('');
+    }
+    
+    // Update existing rows
+    wrap.querySelectorAll('.bulk-roster-sel').forEach(sel => {
+        sel.innerHTML = rosterOpts;
+    });
 });
 
 editAthleteTeamSelect.addEventListener('change', () => {
@@ -3614,11 +3753,63 @@ editAthleteGenderSelect.addEventListener('change', () => {
     } else { editAthleteGenderCustom.classList.add('hidden'); }
 });
 
+// Setup Edit Athlete pre-population logic when clicking the button
+document.body.addEventListener('click', (e) => {
+    const editBtn = e.target.closest('.edit-athlete-btn');
+    if (editBtn) {
+        editingAthleteId = parseInt(editBtn.dataset.id, 10);
+        const athlete = allAthletes.find(a => a.id === editingAthleteId);
+        if (athlete) {
+            const parts = athlete.name.split(' ');
+            editAthleteFnameInput.value = parts[0] || '';
+            editAthleteLnameInput.value = parts.slice(1).join(' ') || '';
+
+            const teams = [...new Set(allAthletes.map(a => a.team))].sort();
+            editAthleteTeamSelect.innerHTML = teams.map(t => `<option value="${t}">${t}</option>`).join('') + '<option value="__new__">+ Add New Team</option>';
+            if (teams.includes(athlete.team)) {
+                editAthleteTeamSelect.value = athlete.team;
+                editAthleteTeamCustom.classList.add('hidden');
+            } else {
+                editAthleteTeamSelect.value = '__new__';
+                editAthleteTeamCustom.value = athlete.team;
+                editAthleteTeamCustom.classList.remove('hidden');
+            }
+
+            const agegroups = [...new Set(allAthletes.map(a => a.agegroup))].sort();
+            editAthleteAgeSelect.innerHTML = agegroups.map(g => `<option value="${g}">${g}</option>`).join('') + '<option value="__new__">+ Add New Age</option>';
+            if (agegroups.includes(athlete.agegroup)) {
+                editAthleteAgeSelect.value = athlete.agegroup;
+                editAthleteAgeCustom.classList.add('hidden');
+            } else {
+                editAthleteAgeSelect.value = '__new__';
+                editAthleteAgeCustom.value = athlete.agegroup;
+                editAthleteAgeCustom.classList.remove('hidden');
+            }
+
+            const genders = [...new Set(allAthletes.map(a => a.gender))].sort();
+            editAthleteGenderSelect.innerHTML = genders.map(g => `<option value="${g}">${g}</option>`).join('') + '<option value="__new__">+ Add New</option>';
+            if (genders.includes(athlete.gender)) {
+                editAthleteGenderSelect.value = athlete.gender;
+                editAthleteGenderCustom.classList.add('hidden');
+            } else {
+                editAthleteGenderSelect.value = '__new__';
+                editAthleteGenderCustom.value = athlete.gender;
+                editAthleteGenderCustom.classList.remove('hidden');
+            }
+
+            editAthleteModal.classList.add('active');
+        }
+    }
+});
+
+
 // --- Athlete Edit Save / Cancel Logic ---
 document.getElementById('edit-athlete-save-btn').addEventListener('click', () => {
     const athlete = allAthletes.find(a => a.id === editingAthleteId);
     if (athlete) {
-        athlete.name = editAthleteNameInput.value.trim();
+        const fname = editAthleteFnameInput.value.trim();
+        const lname = editAthleteLnameInput.value.trim();
+        athlete.name = fname || lname ? `${fname} ${lname}`.trim() : '';
         
         let newTeam = editAthleteTeamSelect.value;
         if (newTeam === '__new__') newTeam = editAthleteTeamCustom.value.trim();
@@ -3660,13 +3851,24 @@ document.getElementById('edit-athlete-cancel-btn').addEventListener('click', () 
 });
 
 // Add Bulk Team Save Logic
-document.getElementById('add-team-save-btn').addEventListener('click', () => {
+document.getElementById('add-team-save-btn').addEventListener('click', async () => {
     let team = addTeamSelect.value;
     if (team === '__new__') team = addTeamCustom.value.trim();
     
-    const rawNames = addTeamNamesArea.value.split('\n').map(n => n.trim()).filter(n => n);
+    // Extract names from dynamically added rows
+    const rows = document.querySelectorAll('.bulk-add-row');
+    const athletesToAdd = [];
     
-    if (!team || rawNames.length === 0) {
+    rows.forEach(r => {
+        const f = r.querySelector('.b-fname').value.trim();
+        const l = r.querySelector('.b-lname').value.trim();
+        const name = f || l ? `${f} ${l}`.trim() : '';
+        if(name) {
+            athletesToAdd.push({ name });
+        }
+    });
+    
+    if (!team || athletesToAdd.length === 0) {
         addTeamError.textContent = "Team name and at least one athlete name are required.";
         addTeamError.classList.remove('hidden');
         return;
@@ -3680,19 +3882,19 @@ document.getElementById('add-team-save-btn').addEventListener('click', () => {
     const athletesInTeam = allAthletes.filter(a => a.team === team && a.agegroup === age && a.gender === gender);
     const limit = competitionSettings.teamSize || 6;
     
-    if (athletesInTeam.length + rawNames.length > limit) {
-         addTeamError.textContent = `Adding ${rawNames.length} players exceeds max limit (${limit}) for Team ${team}. Currently has ${athletesInTeam.length}.`;
+    if (athletesInTeam.length + athletesToAdd.length > limit) {
+         addTeamError.textContent = `Adding ${athletesToAdd.length} players exceeds max limit (${limit}) for Team ${team}. Currently has ${athletesInTeam.length}.`;
          addTeamError.classList.remove('hidden');
          return;
     }
 
     let currentMaxId = allAthletes.length > 0 ? Math.max(...allAthletes.map(a => a.id)) : -1;
     
-    rawNames.forEach(name => {
+    athletesToAdd.forEach(player => {
         currentMaxId++;
         const newAthlete = {
             id: currentMaxId,
-            name: name,
+            name: player.name,
             team: team,
             agegroup: age,
             gender: gender,
@@ -3705,16 +3907,19 @@ document.getElementById('add-team-save-btn').addEventListener('click', () => {
         allAthletes.push(newAthlete);
     });
 
-    // --- NEW: Pre-Register Team Email for Auto-Sync ---
+    // --- NEW: Sync newly typed players back to existing roster dynamically ---
+    await syncPlayersToTeamRoster(team, athletesToAdd);
+    
+    // --- Pre-Register Team Email for Auto-Sync ---
     const teamEmailInput = document.getElementById('add-team-email');
     const teamEmail = teamEmailInput ? teamEmailInput.value.trim().toLowerCase() : '';
     if (teamEmail) {
         const teamDocRef = doc(db, `/artifacts/${__app_id}/public/data/pre_registered_teams`, teamEmail);
         getDoc(teamDocRef).then(teamSnap => {
             let existingRoster = teamSnap.exists() ? (teamSnap.data().roster || []) : [];
-            rawNames.forEach(n => {
-                if (!existingRoster.find(r => r.name.toLowerCase() === n.toLowerCase())) {
-                    existingRoster.push({ name: n, addedAt: Date.now() });
+            athletesToAdd.forEach(n => {
+                if (!existingRoster.find(r => r.name.toLowerCase() === n.name.toLowerCase())) {
+                    existingRoster.push({ name: n.name, addedAt: Date.now() });
                 }
             });
             setDoc(teamDocRef, { teamName: team, roster: existingRoster }, { merge: true });
@@ -3728,8 +3933,11 @@ document.getElementById('add-team-save-btn').addEventListener('click', () => {
 
 document.getElementById('add-team-cancel-btn').addEventListener('click', () => addTeamModal.classList.remove('active'));
 
-document.getElementById('add-athlete-save-btn').addEventListener('click', () => {
-     const name = addAthleteName.value.trim();
+document.getElementById('add-athlete-save-btn').addEventListener('click', async () => {
+     const fname = addAthleteFname.value.trim();
+     const lname = addAthleteLname.value.trim();
+     const name = fname || lname ? `${fname} ${lname}`.trim() : '';
+
      let team = addAthleteTeamSelect.value;
      if (team === '__new__') team = addAthleteTeamCustom.value.trim();
      
@@ -3768,6 +3976,9 @@ document.getElementById('add-athlete-save-btn').addEventListener('click', () => 
              newAthlete['best-championship'] = 'No'; 
          }
      }
+
+     // --- Sync newly typed players back to existing roster dynamically ---
+     await syncPlayersToTeamRoster(team, [{ name: name }]);
 
      allAthletes.push(newAthlete);
      saveStateToFirestore({ allAthletes });
