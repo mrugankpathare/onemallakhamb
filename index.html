@@ -667,9 +667,15 @@
         <div class="bg-white rounded-2xl shadow-xl w-full max-w-md m-4 p-6">
             <h3 class="text-xl font-bold text-slate-800 mb-4">Edit Athlete</h3>
             <div class="space-y-4">
-                <div>
-                    <label class="block text-sm font-medium text-slate-700 mb-1">Name</label>
-                    <input type="text" id="edit-athlete-name" class="w-full border border-slate-300 rounded-lg p-2.5">
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700 mb-1">First Name</label>
+                        <input type="text" id="edit-athlete-fname" class="w-full border border-slate-300 rounded-lg p-2.5">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700 mb-1">Last Name</label>
+                        <input type="text" id="edit-athlete-lname" class="w-full border border-slate-300 rounded-lg p-2.5">
+                    </div>
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-slate-700 mb-1">Team</label>
@@ -711,9 +717,8 @@
                     <input type="email" id="add-team-email" class="w-full border border-slate-300 rounded-lg p-2.5 mb-4" placeholder="team@example.com">
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-slate-700 mb-1">Athlete Names</label>
-                    <textarea id="add-team-names" rows="6" class="w-full border border-slate-300 rounded-lg p-2.5 resize-none font-medium text-slate-700" placeholder="Enter names here...&#10;One name per line."></textarea>
-                    <p class="text-xs text-slate-500 mt-1">Maximum allowed per team: <span id="add-team-max-limit" class="font-bold text-slate-800"></span></p>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Athletes (Max: <span id="add-team-max-limit" class="font-bold text-slate-800"></span>)</label>
+                    <div id="add-team-rows-container" class="space-y-2 max-h-64 overflow-y-auto pr-2"></div>
                 </div>
                  <p id="add-team-error" class="text-xs text-red-500 hidden font-bold"></p>
             </div>
@@ -746,13 +751,23 @@
             <p class="text-sm text-slate-500 mb-4">Adding to: <span id="add-athlete-group-label" class="font-mono text-blue-600 font-bold"></span></p>
             <div class="space-y-4">
                 <div>
-                    <label class="block text-sm font-medium text-slate-700 mb-1">Name</label>
-                    <input type="text" id="add-athlete-name" class="w-full border border-slate-300 rounded-lg p-2.5">
-                </div>
-                <div>
                     <label class="block text-sm font-medium text-slate-700 mb-1">Team</label>
                     <select id="add-athlete-team-select" class="w-full border border-slate-300 rounded-lg p-2.5 bg-white mb-2"></select>
                     <input type="text" id="add-athlete-team-custom" class="w-full border border-slate-300 rounded-lg p-2.5 hidden" placeholder="Enter new team name">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Select from Roster</label>
+                    <select id="add-athlete-roster-select" class="w-full border border-slate-300 rounded-lg p-2.5 bg-slate-50 hidden"></select>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700 mb-1">First Name</label>
+                        <input type="text" id="add-athlete-fname" class="w-full border border-slate-300 rounded-lg p-2.5">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700 mb-1">Last Name</label>
+                        <input type="text" id="add-athlete-lname" class="w-full border border-slate-300 rounded-lg p-2.5">
+                    </div>
                 </div>
                  <p id="add-athlete-error" class="text-xs text-red-500 hidden font-bold"></p>
             </div>
