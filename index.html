@@ -667,7 +667,7 @@
         <div class="bg-white rounded-2xl shadow-xl w-full max-w-md m-4 p-6">
             <h3 class="text-xl font-bold text-slate-800 mb-4">Edit Athlete</h3>
             <div class="space-y-4">
-                <div class="grid grid-cols-2 gap-4">
+                <div class="grid grid-cols-2 gap-4 mb-2">
                     <div>
                         <label class="block text-sm font-medium text-slate-700 mb-1">First Name</label>
                         <input type="text" id="edit-athlete-fname" class="w-full border border-slate-300 rounded-lg p-2.5">
@@ -703,10 +703,10 @@
     </div>
 
     <div id="add-team-modal" class="modal-overlay">
-         <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg m-4 p-6">
+         <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg m-4 p-6 flex flex-col max-h-[90vh]">
             <h3 class="text-xl font-bold text-slate-800 mb-1">Bulk Add Team</h3>
             <p class="text-sm text-slate-500 mb-4">Adding to: <span id="add-team-group-label" class="font-mono text-purple-600 font-bold"></span></p>
-            <div class="space-y-4">
+            <div class="space-y-4 overflow-y-auto flex-grow pr-1">
                 <div>
                     <label class="block text-sm font-medium text-slate-700 mb-1">Team Name</label>
                     <select id="add-team-select" class="w-full border border-slate-300 rounded-lg p-2.5 bg-white mb-2"></select>
@@ -717,12 +717,13 @@
                     <input type="email" id="add-team-email" class="w-full border border-slate-300 rounded-lg p-2.5 mb-4" placeholder="team@example.com">
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-slate-700 mb-1">Athletes (Max: <span id="add-team-max-limit" class="font-bold text-slate-800"></span>)</label>
-                    <div id="add-team-rows-container" class="space-y-2 max-h-64 overflow-y-auto pr-2"></div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Athletes</label>
+                    <div id="add-team-rows" class="space-y-3 max-h-64 overflow-y-auto p-1 bg-slate-50 border border-slate-200 rounded-lg"></div>
+                    <p class="text-xs text-slate-500 mt-2">Maximum allowed per team: <span id="add-team-max-limit" class="font-bold text-slate-800"></span></p>
                 </div>
                  <p id="add-team-error" class="text-xs text-red-500 hidden font-bold"></p>
             </div>
-            <div class="mt-6 flex justify-end gap-3">
+            <div class="mt-6 flex justify-end gap-3 pt-4 border-t border-slate-100">
                 <button id="add-team-cancel-btn" class="text-slate-500 hover:text-slate-700 font-medium px-4">Cancel</button>
                 <button id="add-team-save-btn" class="bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-6 rounded-lg">Add All</button>
             </div>
@@ -755,11 +756,11 @@
                     <select id="add-athlete-team-select" class="w-full border border-slate-300 rounded-lg p-2.5 bg-white mb-2"></select>
                     <input type="text" id="add-athlete-team-custom" class="w-full border border-slate-300 rounded-lg p-2.5 hidden" placeholder="Enter new team name">
                 </div>
-                <div>
-                    <label class="block text-sm font-medium text-slate-700 mb-1">Select from Roster</label>
-                    <select id="add-athlete-roster-select" class="w-full border border-slate-300 rounded-lg p-2.5 bg-slate-50 hidden"></select>
+                <div id="add-athlete-roster-wrapper" class="hidden mb-4">
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Select from Roster (Optional)</label>
+                    <select id="add-athlete-roster-select" class="w-full border border-slate-300 rounded-lg p-2.5 bg-white"></select>
                 </div>
-                <div class="grid grid-cols-2 gap-4">
+                <div class="grid grid-cols-2 gap-4 mb-4">
                     <div>
                         <label class="block text-sm font-medium text-slate-700 mb-1">First Name</label>
                         <input type="text" id="add-athlete-fname" class="w-full border border-slate-300 rounded-lg p-2.5">
@@ -833,8 +834,12 @@
                 <input type="hidden" id="admin-edit-user-id">
                 <div class="grid grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-sm font-semibold text-slate-700 mb-1">Name</label>
-                        <input type="text" id="admin-edit-user-name" class="w-full border border-slate-300 rounded-lg p-2 outline-none">
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">First Name</label>
+                        <input type="text" id="admin-edit-user-fname" class="w-full border border-slate-300 rounded-lg p-2 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">Last Name</label>
+                        <input type="text" id="admin-edit-user-lname" class="w-full border border-slate-300 rounded-lg p-2 outline-none">
                     </div>
                     <div>
                         <label class="block text-sm font-semibold text-slate-700 mb-1">Role</label>
