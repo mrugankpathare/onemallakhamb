@@ -172,7 +172,7 @@ const formatDate = (start, end) => {
     return `${startStr} - ${endStr}`;
 };
 
-// --- Export CSV Logic (FIXED BUG: Was missing previously causing old data to cache) ---
+// --- Export CSV Logic ---
 window.handleExport = (isDetailed) => {
     if (!allAthletes || allAthletes.length === 0) {
         alert("No athletes available to export.");
@@ -204,7 +204,7 @@ window.handleExport = (isDetailed) => {
     downloadCSV(csvContent, filename);
 };
 
-// --- Roster Management (Global Scope for HTML onClick) ---
+// --- Roster Management ---
 window.editRosterPlayer = (index) => {
     if (!userProfile || !userProfile.roster) return;
     const p = userProfile.roster[index];
@@ -957,6 +957,37 @@ async function loadProfileForEditing() {
 
     try {
         const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
+
+        // --- NEW: MIGRATE PRE-PROVISIONED TEAM ACCOUNTS ---
+        const qPre = query(usersRef, where("email", "==", currentUser.email.toLowerCase()));
+        const preSnap = await getDocs(qPre);
+        if (!preSnap.empty) {
+            let preDocId = null;
+            let preData = null;
+            
+            // Find the stub document created by the Organizer
+            preSnap.docs.forEach(d => {
+                if (d.id !== currentUser.uid && d.data().isPreProvisioned) {
+                    preDocId = d.id;
+                    preData = d.data();
+                }
+            });
+
+            if (preData && preDocId) {
+                delete preData.isPreProvisioned; // Remove the temporary flag
+                
+                // Copy the pre-provisioned data into their official Google Auth Document ID
+                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), preData, { merge: true });
+                
+                // Delete the temporary stub document so it doesn't clutter the DB
+                await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, preDocId));
+                
+                // Immediately apply it to the local session
+                userProfile = { ...userProfile, ...preData };
+            }
+        }
+        // --- END MIGRATION ---
+
         const qTeams = query(usersRef, where("role", "==", "team"));
         const teamSnap = await getDocs(qTeams);
         const teams = teamSnap.docs.map(doc => doc.data().name).sort();
@@ -2555,7 +2586,6 @@ function selectCompetition(competitionId) {
     }
 }
 
-// --- NEW FIX: Separated the custom event listener from the standard click listener ---
 document.addEventListener('comp-card-click', (e) => {
     const compId = e.detail;
     const comp = competitions.find(c => c.id === compId);
@@ -2691,7 +2721,7 @@ document.body.addEventListener('click', async (e) => {
         organizerPasscodeInput.value = '';
         setupError.classList.add('hidden');
         if (setupGroupsContainer) setupGroupsContainer.innerHTML = '';
-        addSetupGroupRow(); // ADD DEFAULT BLANK ROW
+        addSetupGroupRow(); 
         validateSetup();
     }
     
@@ -2888,7 +2918,7 @@ document.body.addEventListener('click', async (e) => {
                 } else {
                     state[`${agegroupStr} / ${g.gender}`] = JSON.parse(JSON.stringify(defaultState));
                 }
-            });
+                });
 
             if (settings.type === 'invitational' && settings.runComp2) {
                 const uniqueGenders = new Set(groupsToSave.map(g => g.gender));
@@ -3307,6 +3337,9 @@ document.body.addEventListener('click', async (e) => {
                 addTeamCustom.classList.add('hidden');
             }
             
+            // Clear the email input
+            document.getElementById('add-team-email').value = ''; 
+            
             addTeamNamesArea.value = '';
             addTeamError.textContent = '';
             addTeamError.classList.add('hidden');
@@ -3662,11 +3695,12 @@ document.getElementById('edit-athlete-cancel-btn').addEventListener('click', () 
 });
 
 // Add Bulk Team Save Logic
-document.getElementById('add-team-save-btn').addEventListener('click', () => {
+document.getElementById('add-team-save-btn').addEventListener('click', async () => {
     let team = addTeamSelect.value;
     if (team === '__new__') team = addTeamCustom.value.trim();
     
     const rawNames = addTeamNamesArea.value.split('\n').map(n => n.trim()).filter(n => n);
+    const teamEmail = document.getElementById('add-team-email').value.trim().toLowerCase();
     
     if (!team || rawNames.length === 0) {
         addTeamError.textContent = "Team name and at least one athlete name are required.";
@@ -3707,9 +3741,58 @@ document.getElementById('add-team-save-btn').addEventListener('click', () => {
         allAthletes.push(newAthlete);
     });
 
-    saveStateToFirestore({ allAthletes });
+    await saveStateToFirestore({ allAthletes });
+    
+    if (teamEmail) {
+        try {
+            const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
+            const q = query(usersRef, where("email", "==", teamEmail));
+            const querySnapshot = await getDocs(q);
+
+            const newRosterEntries = rawNames.map(name => ({
+                name: name,
+                dob: "", 
+                agegroup: age,
+                gender: gender,
+                apparatus: app || '',
+                customNotes: "Added by Organizer",
+                addedAt: Date.now()
+            }));
+
+            if (!querySnapshot.empty) {
+                const userDoc = querySnapshot.docs[0];
+                const userData = userDoc.data();
+                const existingRoster = userData.roster || [];
+
+                newRosterEntries.forEach(newPlayer => {
+                    const exists = existingRoster.find(p => p.name.toLowerCase() === newPlayer.name.toLowerCase() && p.agegroup === newPlayer.agegroup);
+                    if (!exists) existingRoster.push(newPlayer);
+                });
+
+                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, userDoc.id), {
+                    roster: existingRoster,
+                    role: userData.role || 'team',
+                    name: userData.name || team,
+                    team: team
+                }, { merge: true });
+            } else {
+                await addDoc(usersRef, {
+                    email: teamEmail,
+                    role: 'team',
+                    name: team,
+                    team: team,
+                    roster: newRosterEntries,
+                    isPreProvisioned: true 
+                });
+            }
+        } catch (err) {
+            console.error("Failed to pre-provision team email roster", err);
+        }
+    }
+
     addTeamModal.classList.remove('active');
 });
+
 document.getElementById('add-team-cancel-btn').addEventListener('click', () => addTeamModal.classList.remove('active'));
 
 document.getElementById('add-athlete-save-btn').addEventListener('click', () => {
