@@ -65,6 +65,8 @@ const adminArchiveBtn = document.getElementById('admin-archive-btn');
 const adminBannerBtn = document.getElementById('admin-banner-btn');
 const adminUsersBtn = document.getElementById('admin-users-btn');
 const adminTeamsBtn = document.getElementById('admin-teams-btn');
+const adminPlayersBtn = document.getElementById('admin-players-btn');
+const adminInboxBtn = document.getElementById('admin-inbox-btn');
 const loginError = document.getElementById('login-error');
 const getFeaturedBanner = document.getElementById('get-featured-banner');
 
@@ -942,14 +944,12 @@ const checkMumbaiDistrict = () => {
 });
 
 const profTeamSelect = document.getElementById('prof-team-select');
-const profTeamCustom = document.getElementById('prof-team-custom');
-if (profTeamSelect && profTeamCustom) {
+if (profTeamSelect) {
     profTeamSelect.addEventListener('change', () => {
-        if (profTeamSelect.value === 'Other' || profTeamSelect.value === '__new__') {
-            profTeamCustom.classList.remove('hidden');
-            profTeamCustom.focus();
+        if (profTeamSelect.value === 'Other') {
+            document.getElementById('prof-other-team-container').classList.remove('hidden');
         } else {
-            profTeamCustom.classList.add('hidden');
+            document.getElementById('prof-other-team-container').classList.add('hidden');
         }
     });
 }
@@ -1038,7 +1038,7 @@ async function loadProfileForEditing() {
         if(profTeamSelect) {
             profTeamSelect.innerHTML = '<option value="" disabled selected>Select Team...</option>' + 
                 teams.map(t => `<option value="${t}">${t}</option>`).join('') +
-                '<option value="Other">Other (Enter Manually)</option>';
+                '<option value="Other">Other (My Team is not listed)</option>';
         }
 
         if (!userProfile || !userProfile.role) {
@@ -1089,11 +1089,13 @@ async function loadProfileForEditing() {
                 const teamOptExists = Array.from(profTeamSelect.options).some(opt => opt.value === userProfile.team);
                 if (teamOptExists) {
                     profTeamSelect.value = userProfile.team;
-                    profTeamCustom.classList.add('hidden');
+                    document.getElementById('prof-other-team-container').classList.add('hidden');
+                } else if (userProfile.team === 'No-Team-Selected') {
+                    profTeamSelect.value = 'Other';
+                    document.getElementById('prof-other-team-container').classList.remove('hidden');
                 } else {
                     profTeamSelect.value = 'Other';
-                    profTeamCustom.value = userProfile.team;
-                    profTeamCustom.classList.remove('hidden');
+                    document.getElementById('prof-other-team-container').classList.remove('hidden');
                 }
             }
             
@@ -1147,7 +1149,18 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
 
     if (role === 'coach' || role === 'player') {
         let team = document.getElementById('prof-team-select').value;
-        if (team === 'Other' || team === '__new__') team = document.getElementById('prof-team-custom').value.trim();
+        if (team === 'Other') {
+            team = 'No-Team-Selected';
+            const inboxInfo = document.getElementById('prof-other-team-info').value.trim();
+            if (inboxInfo) {
+                addDoc(collection(db, `/artifacts/${__app_id}/public/data/admin_inbox`), {
+                    userName: profileData.name,
+                    userEmail: currentUser.email,
+                    message: inboxInfo,
+                    createdAt: serverTimestamp()
+                }).catch(console.error);
+            }
+        }
 
         profileData.dob = document.getElementById('prof-dob').value;
         profileData.mobile = document.getElementById('prof-mobile').value.trim();
@@ -1955,6 +1968,72 @@ async function loadAdminTeams() {
     `).join('');
 }
 
+async function loadAdminPlayers() {
+    const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
+    const snap = await getDocs(usersRef);
+    const allPlayers = [];
+    snap.docs.forEach(doc => {
+        const data = doc.data();
+        if (data.role === 'player') {
+            allPlayers.push({
+                name: data.name,
+                dob: data.dob || 'N/A',
+                team: data.team || 'No-Team-Selected',
+                source: 'User Profile',
+                email: data.email || 'N/A'
+            });
+        }
+        if (data.role === 'team' && data.roster) {
+            data.roster.forEach(r => {
+                allPlayers.push({
+                    name: r.name,
+                    dob: r.dob || 'N/A',
+                    team: data.name,
+                    source: 'Team Roster',
+                    email: r.email || 'N/A'
+                });
+            });
+        }
+    });
+
+    const searchEl = document.getElementById('admin-players-search');
+    const renderTable = () => {
+        const q = searchEl.value.toLowerCase();
+        const filtered = allPlayers.filter(p => {
+            return p.name?.toLowerCase().includes(q) || p.team?.toLowerCase().includes(q) || p.email?.toLowerCase().includes(q);
+        });
+        document.getElementById('admin-players-tbody').innerHTML = filtered.map(p => `
+            <tr class="hover:bg-slate-50 border-b border-slate-100">
+                <td class="p-3 font-bold">${p.name}</td>
+                <td class="p-3 text-slate-600">${p.dob}</td>
+                <td class="p-3">${p.team}</td>
+                <td class="p-3 text-xs text-slate-500">${p.email}</td>
+                <td class="p-3 text-xs text-slate-500"><span class="bg-slate-100 px-2 py-1 rounded">${p.source}</span></td>
+            </tr>
+        `).join('');
+    };
+
+    searchEl.addEventListener('input', renderTable);
+    renderTable();
+}
+
+async function loadAdminInbox() {
+    const inboxRef = collection(db, `/artifacts/${__app_id}/public/data/admin_inbox`);
+    const snap = await getDocs(query(inboxRef));
+    let messages = snap.docs.map(d => ({id: d.id, ...d.data()}));
+    messages.sort((a,b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+
+    document.getElementById('admin-inbox-tbody').innerHTML = messages.map(m => `
+        <tr class="border-b border-slate-100 hover:bg-slate-50">
+            <td class="p-3 font-bold text-sm">${m.userName}<br><span class="text-xs text-slate-500 font-normal">${m.userEmail}</span></td>
+            <td class="p-3 text-sm text-slate-700 whitespace-pre-wrap">${m.message}</td>
+            <td class="p-3 text-right">
+                <button class="delete-inbox-msg-btn text-red-500 hover:text-red-700 font-bold px-2" data-id="${m.id}">&times;</button>
+            </td>
+        </tr>
+    `).join('');
+}
+
 // --- End Admin Users Logic ---
 
 // --- NEW CSV PARSER & GENERATOR LOGIC ---
@@ -2048,9 +2127,12 @@ async function finalizeCSVImport(validAthletes, uniqueGroupsMap, teamRostersToSy
     const groupsToSave = Object.values(uniqueGroupsMap);
 
     let settings = {
-        teamSize: 6, teamCount: 5, passcode: organizerPasscodeInput.value || '123456',
+        teamSize: parseInt(teamMaxSizeInput.value) || 6, 
+        teamCount: parseInt(teamCountScoresInput.value) || 5, 
+        passcode: organizerPasscodeInput.value || '123456',
         scorers: {}, groups: groupsToSave, type: 'invitational',
-        runComp1: true, runComp2: true, runComp3: false, bestPlayerCount: 1
+        runComp1: true, runComp2: bestPlayerCheckbox.checked, runComp3: false, 
+        bestPlayerCount: parseInt(bestPlayerQualifiersInput.value) || 1
     };
 
     const state = {};
@@ -2063,8 +2145,10 @@ async function finalizeCSVImport(validAthletes, uniqueGroupsMap, teamRostersToSy
         if (g.r) state[`${agegroupStr} / ${g.gender} / Rope`] = JSON.parse(JSON.stringify(defaultState));
         if (g.h) state[`${agegroupStr} / ${g.gender} / Hanging`] = JSON.parse(JSON.stringify(defaultState));
 
-        if(!state[`Best Player - ${g.gender}`]) {
-            state[`Best Player - ${g.gender}`] = { phase: 'finals_scoring', qualifiers: { comp2_all_round: [] }, comp2_declared: true, comp3_declared: true, comp2_locked: false, comp3_locked: false, judgeFormat: 'standard', formatSubmitted: false };
+        if (bestPlayerCheckbox.checked) {
+            if(!state[`Best Player - ${g.gender}`]) {
+                state[`Best Player - ${g.gender}`] = { phase: 'finals_scoring', qualifiers: { comp2_all_round: [] }, comp2_declared: true, comp3_declared: true, comp2_locked: false, comp3_locked: false, judgeFormat: 'standard', formatSubmitted: false };
+            }
         }
     });
 
@@ -2449,12 +2533,11 @@ function buildGroupSelectionDashboard() {
                 }
                 controlHtml = `
                     <div class="mt-4 flex flex-col gap-2">
-                        ${formatBadge}
-                        <button data-group-key="${groupKey}" class="view-comp1-btn w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 px-4 rounded-xl text-sm transition-all shadow-sm">View Comp 1</button>
-                        ${scoreFinalsHtml}
-                        ${isAdmin ? `<button data-group-key="${groupKey}" class="unlock-btn mt-1 w-full text-white bg-slate-800 hover:bg-slate-900 font-bold py-2 px-4 rounded-xl text-xs transition-colors">Admin Unlock</button>` : ''}
-                    </div>
-                `;
+                        ${formatBadge} <button data-group-key="${groupKey}" class="view-comp1-btn w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 px-4 rounded-xl text-sm transition-all shadow-sm">View Comp 1</button>
+                                ${scoreFinalsHtml}
+                                ${isAdmin ? `<button data-group-key="${groupKey}" class="unlock-btn mt-1 w-full text-white bg-slate-800 hover:bg-slate-900 font-bold py-2 px-4 rounded-xl text-xs transition-colors">Admin Unlock</button>` : ''}
+                            </div>
+                        `;
             } else {
                 controlHtml = `
                     <div class="mt-4 flex flex-col gap-2">
@@ -2719,6 +2802,8 @@ function updateAuthUI(user) {
     if (adminTeamsBtn) adminTeamsBtn.style.display = 'none';
     if (adminArchiveBtn) adminArchiveBtn.style.display = 'none';
     if (adminBannerBtn) adminBannerBtn.style.display = 'none';
+    if (adminPlayersBtn) adminPlayersBtn.style.display = 'none';
+    if (adminInboxBtn) adminInboxBtn.style.display = 'none';
 
     if (user) {
         userEmailSpan.textContent = user.email;
@@ -2740,6 +2825,8 @@ function updateAuthUI(user) {
             if (adminTeamsBtn) adminTeamsBtn.style.display = 'inline-block';
             if (adminArchiveBtn) adminArchiveBtn.style.display = 'inline-block';
             if (adminBannerBtn) adminBannerBtn.style.display = 'inline-block';
+            if (adminPlayersBtn) adminPlayersBtn.style.display = 'inline-block';
+            if (adminInboxBtn) adminInboxBtn.style.display = 'inline-block';
             createCompBtn.classList.remove('hidden');
         }
         
@@ -3154,6 +3241,29 @@ document.body.addEventListener('click', async (e) => {
     }
     if (target.closest('#close-admin-teams-btn')) {
         document.getElementById('admin-teams-modal').classList.remove('active');
+    }
+
+    if (target.closest('#admin-players-btn')) {
+        loadAdminPlayers();
+        document.getElementById('admin-players-modal').classList.add('active');
+    }
+    if (target.closest('#close-admin-players-btn')) {
+        document.getElementById('admin-players-modal').classList.remove('active');
+    }
+
+    if (target.closest('#admin-inbox-btn')) {
+        loadAdminInbox();
+        document.getElementById('admin-inbox-modal').classList.add('active');
+    }
+    if (target.closest('#close-admin-inbox-btn')) {
+        document.getElementById('admin-inbox-modal').classList.remove('active');
+    }
+
+    const delInboxBtn = target.closest('.delete-inbox-msg-btn');
+    if (delInboxBtn) {
+        if(confirm("Delete this message?")) {
+            deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/admin_inbox`, delInboxBtn.dataset.id)).then(() => loadAdminInbox());
+        }
     }
 
     if (target.closest('#google-login-btn')) {
