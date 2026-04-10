@@ -38,6 +38,7 @@ let editRanksGroupKey = null;
 let editFinalistsGroupKey = null;
 let allUsersList = []; 
 let adminTeamsList = [];
+let pendingCSVState = null;
 
 // --- Location API Variables ---
 let globalLocationData = []; 
@@ -73,6 +74,7 @@ const competitionList = document.getElementById('competition-list');
 const searchCompInput = document.getElementById('search-comp-input');
 
 const competitionNameInput = document.getElementById('competition-name');
+const organizerNameInput = document.getElementById('organizer-name');
 const organizerPasscodeInput = document.getElementById('organizer-passcode');
 const setupError = document.getElementById('setup-error');
 const fedFormatRadio = document.getElementById('fed-format');
@@ -274,6 +276,39 @@ window.deleteRosterPlayer = async (index) => {
         alert("Error removing player.");
     }
 };
+
+window.deleteAdminRosterPlayer = (uid, index) => {
+    const t = adminTeamsList.find(x => x.uid === uid);
+    if (!t || !t.roster) return;
+    if (!confirm(`Remove ${t.roster[index].name} from ${t.name}?`)) return;
+
+    t.roster.splice(index, 1);
+    
+    const rosterUl = document.getElementById('admin-team-edit-roster');
+    if (t.roster.length > 0) {
+        rosterUl.innerHTML = t.roster.map((r, i) => `
+            <li class="flex items-center gap-2 p-2 border-b border-slate-100">
+                <input type="text" class="admin-roster-name flex-grow border border-slate-300 rounded p-1 text-sm" value="${r.name}">
+                <input type="date" class="admin-roster-dob w-32 border border-slate-300 rounded p-1 text-sm text-slate-600" value="${r.dob || ''}">
+                <button onclick="deleteAdminRosterPlayer('${uid}', ${i})" class="text-red-500 hover:text-red-700 font-bold px-2">&times;</button>
+            </li>
+        `).join('');
+    } else {
+        rosterUl.innerHTML = '<li class="p-2 text-slate-400 italic text-xs">No roster members remaining.</li>';
+    }
+};
+
+window.deleteAdminTeam = async (uid, teamName) => {
+    if (!confirm(`Are you sure you want to permanently delete the team "${teamName}" and its entire roster? This cannot be undone.`)) return;
+    try {
+        await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid));
+        adminTeamsList = adminTeamsList.filter(t => t.uid !== uid);
+        loadAdminTeams();
+    } catch(e) {
+        alert("Error deleting team: " + e.message);
+    }
+};
+
 
 // --- Core Functions ---
 const switchPage = (pageId) => {
@@ -1912,7 +1947,10 @@ async function loadAdminTeams() {
             <td class="px-4 py-3 font-bold">${t.name}</td>
             <td class="px-4 py-3 text-slate-500">${t.email || '<span class="italic text-slate-400">None</span>'}</td>
             <td class="px-4 py-3 text-center">${(t.roster || []).length}</td>
-            <td class="px-4 py-3 text-right"><button class="edit-admin-team-btn text-indigo-600 font-bold" data-uid="${t.uid}">Edit</button></td>
+            <td class="px-4 py-3 text-right">
+                <button class="edit-admin-team-btn text-indigo-600 font-bold mr-2" data-uid="${t.uid}">Edit</button>
+                <button class="delete-admin-team-btn text-red-500 hover:text-red-700 font-bold" data-uid="${t.uid}" data-name="${t.name}">&times;</button>
+            </td>
         </tr>
     `).join('');
 }
@@ -1955,10 +1993,146 @@ if (csvInput) {
     });
 }
 
+function renderDuplicateModal(duplicates) {
+    const modal = document.getElementById('duplicate-csv-modal');
+    const tbody = document.getElementById('duplicate-csv-tbody');
+    
+    tbody.innerHTML = duplicates.map((d, index) => `
+        <tr class="border-b border-slate-200">
+            <td class="p-3 font-medium text-slate-800">
+                <span class="block text-xs text-slate-400 uppercase">CSV Row</span>
+                ${d.csvName} <br><span class="text-xs text-slate-500">DOB: ${d.csvDob || 'N/A'}</span>
+            </td>
+            <td class="p-3 text-slate-700 bg-amber-50">
+                <span class="block text-xs text-amber-600 uppercase font-bold">Existing System Match</span>
+                ${d.match.name} <br><span class="text-xs text-slate-500">DOB: ${d.match.dob || 'N/A'} | Team: ${d.match.teamName || 'Unknown'}</span>
+            </td>
+            <td class="p-3 text-right">
+                <select class="dup-action-select border border-slate-300 rounded p-2 text-sm" data-index="${index}">
+                    <option value="use_existing">Use Existing Profile</option>
+                    <option value="create_new">Create New Profile</option>
+                </select>
+            </td>
+        </tr>
+    `).join('');
+    
+    modal.classList.add('active');
+}
+
+async function finalizeCSVImport(validAthletes, uniqueGroupsMap, teamRostersToSync) {
+    const compName = competitionNameInput.value.trim();
+    const organizerName = document.getElementById('organizer-name').value.trim();
+    
+    try {
+        const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
+        for (const [tName, players] of Object.entries(teamRostersToSync)) {
+            if (players.length === 0) continue; 
+            const qT = query(usersRef, where("role", "==", "team"), where("name", "==", tName));
+            const snapT = await getDocs(qT);
+
+            if (snapT.empty) {
+                await addDoc(usersRef, {
+                    role: 'team',
+                    name: tName,
+                    email: '',
+                    roster: players.map(p => ({...p, addedAt: Date.now()}))
+                });
+            } else {
+                await syncPlayersToTeamRoster(tName, players);
+            }
+        }
+    } catch(e) {
+        console.error("Error creating/syncing teams:", e);
+    }
+
+    const groupsToSave = Object.values(uniqueGroupsMap);
+
+    let settings = {
+        teamSize: 6, teamCount: 5, passcode: organizerPasscodeInput.value || '123456',
+        scorers: {}, groups: groupsToSave, type: 'invitational',
+        runComp1: true, runComp2: true, runComp3: false, bestPlayerCount: 1
+    };
+
+    const state = {};
+    groupsToSave.forEach(g => {
+        let agegroupStr = g.prefix === 'OPEN' ? 'OPEN' : `${g.prefix}-${g.limit}`;
+        if (g.custom) agegroupStr += ` ${g.custom}`;
+        const defaultState = { phase: 'comp1_scoring', qualifiers: {}, comp2_declared: false, comp3_declared: false, comp2_locked: false, comp3_locked: false, judgeFormat: 'standard', formatSubmitted: false };
+
+        if (g.p) state[`${agegroupStr} / ${g.gender} / Pole`] = JSON.parse(JSON.stringify(defaultState));
+        if (g.r) state[`${agegroupStr} / ${g.gender} / Rope`] = JSON.parse(JSON.stringify(defaultState));
+        if (g.h) state[`${agegroupStr} / ${g.gender} / Hanging`] = JSON.parse(JSON.stringify(defaultState));
+
+        if(!state[`Best Player - ${g.gender}`]) {
+            state[`Best Player - ${g.gender}`] = { phase: 'finals_scoring', qualifiers: { comp2_all_round: [] }, comp2_declared: true, comp3_declared: true, comp2_locked: false, comp3_locked: false, judgeFormat: 'standard', formatSubmitted: false };
+        }
+    });
+
+    validAthletes.forEach((a, i) => {
+        a.id = i; 
+        a['best-championship'] = 'No';
+    });
+
+    const newComp = {
+        name: compName,
+        organizerName: organizerName,
+        startDate: document.getElementById('competition-start-date').value || new Date().toISOString().split('T')[0],
+        endDate: document.getElementById('competition-end-date').value || new Date().toISOString().split('T')[0],
+        ownerId: currentUser.uid,
+        createdAt: serverTimestamp(),
+        allAthletes: validAthletes,
+        competitionSettings: settings,
+        competitionState: state,
+        published: true, isArchived: false, isFeatured: false
+    };
+
+    try {
+        const newDocRef = await addDoc(collection(db, `/artifacts/${__app_id}/public/data/competitions`), newComp);
+        
+        document.getElementById('csv-upload-success').textContent = `Success! Created competition with ${validAthletes.length} athletes.`;
+        document.getElementById('csv-upload-success').classList.remove('hidden');
+        
+        setTimeout(() => {
+            selectCompetition(newDocRef.id);
+            csvImportBtn.textContent = "Import & Create";
+            csvImportBtn.disabled = false;
+        }, 1000);
+        
+    } catch(e) {
+        document.getElementById('csv-upload-error').textContent = e.message;
+        document.getElementById('csv-upload-error').classList.remove('hidden');
+        csvImportBtn.disabled = false;
+        csvImportBtn.textContent = "Import & Create";
+    }
+}
+
 if (csvImportBtn) {
     csvImportBtn.addEventListener('click', async () => {
         const file = csvInput.files[0];
         if (!file) return;
+
+        const compName = competitionNameInput.value.trim();
+        if(!compName) {
+            document.getElementById('csv-upload-error').textContent = "Please enter a Competition Name above first.";
+            document.getElementById('csv-upload-error').classList.remove('hidden');
+            return;
+        }
+
+        csvImportBtn.disabled = true;
+        csvImportBtn.textContent = "Checking Duplicates...";
+        document.getElementById('csv-upload-error').classList.add('hidden');
+
+        // Fetch Global Players
+        const globalPlayers = [];
+        const usersSnap = await getDocs(collection(db, `/artifacts/${__app_id}/public/data/users`));
+        usersSnap.forEach(doc => {
+            const d = doc.data();
+            if (d.role === 'team' && d.roster) {
+                d.roster.forEach(r => globalPlayers.push({...r, uid: doc.id, isRoster: true, teamName: d.name}));
+            } else if (d.role === 'player') {
+                globalPlayers.push({...d, uid: doc.id, isRoster: false});
+            }
+        });
 
         const text = await file.text();
         const rowMatcher = /("([^"]*(?:""[^"]*)*)"|[^,]*)(?:,|$)/g;
@@ -1976,10 +2150,13 @@ if (csvImportBtn) {
             if(cells.length > 0) rows.push(cells.map(c=>c?c.trim():''));
         });
 
-        if(rows.length < 2) return;
+        if(rows.length < 2) {
+             csvImportBtn.disabled = false;
+             csvImportBtn.textContent = "Import & Create";
+             return;
+        }
 
         const headers = rows[0].map(h => h.toLowerCase());
-
         const fnIdx = headers.findIndex(h => h.includes('first'));
         const lnIdx = headers.findIndex(h => h.includes('last'));
         const dobIdx = headers.findIndex(h => h.includes('dob') || h.includes('birth'));
@@ -1990,23 +2167,15 @@ if (csvImportBtn) {
         if(fnIdx===-1 || dobIdx===-1 || teamIdx===-1 || ageIdx===-1) {
             document.getElementById('csv-upload-error').textContent = "Missing required columns: First Name, DOB, Team Name, or Age Groups. Please check your CSV format.";
             document.getElementById('csv-upload-error').classList.remove('hidden');
+            csvImportBtn.disabled = false;
+            csvImportBtn.textContent = "Import & Create";
             return;
         }
-
-        const compName = competitionNameInput.value.trim();
-        if(!compName) {
-            document.getElementById('csv-upload-error').textContent = "Please enter a Competition Name above first.";
-            document.getElementById('csv-upload-error').classList.remove('hidden');
-            return;
-        }
-
-        csvImportBtn.disabled = true;
-        csvImportBtn.textContent = "Processing...";
-        document.getElementById('csv-upload-error').classList.add('hidden');
 
         const uniqueGroupsMap = {};
-        const generatedAthletes = [];
+        const validAthletes = [];
         const teamRostersToSync = {}; 
+        const duplicates = [];
 
         for (let i = 1; i < rows.length; i++) {
             const r = rows[i];
@@ -2033,93 +2202,53 @@ if (csvImportBtn) {
             else if(appStr.toLowerCase().includes('rope')) { uniqueGroupsMap[groupKeyStr].r = true; finalApp = 'Rope'; }
             else if(appStr.toLowerCase().includes('hanging') || appStr.toLowerCase().includes('hang')) { uniqueGroupsMap[groupKeyStr].h = true; finalApp = 'Hanging'; }
 
-            const athId = generatedAthletes.length;
-            generatedAthletes.push({
-                id: athId,
+            const parsedAthlete = {
                 name, team, agegroup, gender: parsedGrp.gender, apparatus: finalApp,
                 scores: { comp1:{}, comp2:{}, comp3:{} }
-            });
+            };
 
-            if(!teamRostersToSync[team]) teamRostersToSync[team] = [];
-            teamRostersToSync[team].push({name, dob});
-        }
+            // Check Duplicate
+            let matchFound = null;
+            const csvFname = fname.toLowerCase();
+            const csvLname = lname.toLowerCase();
+            const csvDob = dob;
 
-        try {
-            const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
-            for (const [tName, players] of Object.entries(teamRostersToSync)) {
-                const qT = query(usersRef, where("role", "==", "team"), where("name", "==", tName));
-                const snapT = await getDocs(qT);
+            for (const gp of globalPlayers) {
+                let matches = 0;
+                const gpParts = gp.name.split(' ');
+                const gpFname = (gpParts[0] || '').toLowerCase();
+                const gpLname = (gpParts.slice(1).join(' ') || '').toLowerCase();
+                
+                if (csvFname && gpFname && csvFname === gpFname) matches++;
+                if (csvLname && gpLname && csvLname === gpLname) matches++;
+                if (csvDob && gp.dob && csvDob === gp.dob) matches++;
 
-                if (snapT.empty) {
-                    await addDoc(usersRef, {
-                        role: 'team',
-                        name: tName,
-                        email: '',
-                        roster: players.map(p => ({...p, addedAt: Date.now()}))
-                    });
-                } else {
-                    await syncPlayersToTeamRoster(tName, players);
+                if (matches >= 2) {
+                    matchFound = gp;
+                    break;
                 }
             }
-        } catch(e) {
-            console.error("Error creating/syncing teams:", e);
+
+            if (matchFound) {
+                duplicates.push({
+                    csvName: name, csvDob: dob, match: matchFound,
+                    parsedAthlete, team, dob
+                });
+            } else {
+                validAthletes.push(parsedAthlete);
+                if(!teamRostersToSync[team]) teamRostersToSync[team] = [];
+                teamRostersToSync[team].push({name, dob});
+            }
         }
 
-        const groupsToSave = Object.values(uniqueGroupsMap);
-
-        let settings = {
-            teamSize: 6, teamCount: 5, passcode: organizerPasscodeInput.value || '123456',
-            scorers: {}, groups: groupsToSave, type: 'invitational',
-            runComp1: true, runComp2: true, runComp3: false, bestPlayerCount: 1
-        };
-
-        const state = {};
-        groupsToSave.forEach(g => {
-            let agegroupStr = g.prefix === 'OPEN' ? 'OPEN' : `${g.prefix}-${g.limit}`;
-            if (g.custom) agegroupStr += ` ${g.custom}`;
-            const defaultState = { phase: 'comp1_scoring', qualifiers: {}, comp2_declared: false, comp3_declared: false, comp2_locked: false, comp3_locked: false, judgeFormat: 'standard', formatSubmitted: false };
-
-            if (g.p) state[`${agegroupStr} / ${g.gender} / Pole`] = JSON.parse(JSON.stringify(defaultState));
-            if (g.r) state[`${agegroupStr} / ${g.gender} / Rope`] = JSON.parse(JSON.stringify(defaultState));
-            if (g.h) state[`${agegroupStr} / ${g.gender} / Hanging`] = JSON.parse(JSON.stringify(defaultState));
-
-            if(!state[`Best Player - ${g.gender}`]) {
-                state[`Best Player - ${g.gender}`] = { phase: 'finals_scoring', qualifiers: { comp2_all_round: [] }, comp2_declared: true, comp3_declared: true, comp2_locked: false, comp3_locked: false, judgeFormat: 'standard', formatSubmitted: false };
-            }
-        });
-
-        generatedAthletes.forEach(a => a['best-championship'] = 'No');
-
-        const newComp = {
-            name: compName,
-            startDate: document.getElementById('competition-start-date').value || new Date().toISOString().split('T')[0],
-            endDate: document.getElementById('competition-end-date').value || new Date().toISOString().split('T')[0],
-            ownerId: currentUser.uid,
-            ownerEmail: currentUser.email,
-            createdAt: serverTimestamp(),
-            allAthletes: generatedAthletes,
-            competitionSettings: settings,
-            competitionState: state,
-            published: true, isArchived: false, isFeatured: false
-        };
-
-        try {
-            const newDocRef = await addDoc(collection(db, `/artifacts/${__app_id}/public/data/competitions`), newComp);
-            
-            document.getElementById('csv-upload-success').textContent = `Success! Created competition with ${generatedAthletes.length} athletes.`;
-            document.getElementById('csv-upload-success').classList.remove('hidden');
-            
-            setTimeout(() => {
-                selectCompetition(newDocRef.id);
-                csvImportBtn.textContent = "Generate Competition from CSV";
-                csvImportBtn.disabled = false;
-            }, 1000);
-            
-        } catch(e) {
-            document.getElementById('csv-upload-error').textContent = e.message;
-            document.getElementById('csv-upload-error').classList.remove('hidden');
+        if (duplicates.length > 0) {
+            pendingCSVState = { validAthletes, uniqueGroupsMap, teamRostersToSync, duplicates };
+            renderDuplicateModal(duplicates);
             csvImportBtn.disabled = false;
-            csvImportBtn.textContent = "Generate Competition from CSV";
+            csvImportBtn.textContent = "Import & Create";
+        } else {
+            csvImportBtn.textContent = "Finalizing...";
+            finalizeCSVImport(validAthletes, uniqueGroupsMap, teamRostersToSync);
         }
     });
 }
@@ -2597,7 +2726,6 @@ function updateAuthUI(user) {
         logoutBtn.classList.remove('hidden');
         profileBtn.classList.remove('hidden');
         
-        // Remove Organizer logic, allow Teams to create competitions
         if (userProfile && userProfile.role === 'team') {
             createCompBtn.classList.remove('hidden');
         } else {
@@ -2612,7 +2740,6 @@ function updateAuthUI(user) {
             if (adminTeamsBtn) adminTeamsBtn.style.display = 'inline-block';
             if (adminArchiveBtn) adminArchiveBtn.style.display = 'inline-block';
             if (adminBannerBtn) adminBannerBtn.style.display = 'inline-block';
-            // Admins can always create
             createCompBtn.classList.remove('hidden');
         }
         
@@ -2672,13 +2799,13 @@ async function initializeAppWithAuth() {
                         const updateData = {
                             role: 'team',
                             team: preRegData.teamName,
-                            name: preRegData.teamName, // Default the user name to the team name initially
+                            name: preRegData.teamName, 
                             roster: mergedRoster,
                             email: user.email
                         };
 
                         await setDoc(userDocRef, updateData, { merge: true });
-                        await deleteDoc(preRegRef); // Clear it after sync
+                        await deleteDoc(preRegRef); 
                     }
                 }
 
@@ -2900,6 +3027,34 @@ document.body.addEventListener('click', async (e) => {
         return;
     }
 
+    if (target.closest('#confirm-duplicates-btn')) {
+        if(!pendingCSVState) return;
+        const selects = document.querySelectorAll('.dup-action-select');
+        const finalAthletesToAppend = [];
+        
+        selects.forEach(select => {
+            const index = parseInt(select.dataset.index);
+            const dup = pendingCSVState.duplicates[index];
+            if(select.value === 'use_existing') {
+                dup.parsedAthlete.name = dup.match.name; 
+                dup.parsedAthlete.dob = dup.match.dob; 
+                if(!dup.parsedAthlete.team && dup.match.teamName) dup.parsedAthlete.team = dup.match.teamName;
+                finalAthletesToAppend.push(dup.parsedAthlete);
+            } else {
+                finalAthletesToAppend.push(dup.parsedAthlete);
+                if(!pendingCSVState.teamRostersToSync[dup.team]) pendingCSVState.teamRostersToSync[dup.team] = [];
+                pendingCSVState.teamRostersToSync[dup.team].push({ name: dup.parsedAthlete.name, dob: dup.dob });
+            }
+        });
+        
+        const mergedValid = [...pendingCSVState.validAthletes, ...finalAthletesToAppend];
+        document.getElementById('duplicate-csv-modal').classList.remove('active');
+        document.getElementById('import-csv-btn').textContent = "Finalizing...";
+        finalizeCSVImport(mergedValid, pendingCSVState.uniqueGroupsMap, pendingCSVState.teamRostersToSync);
+        pendingCSVState = null;
+        return;
+    }
+
     if (target.closest('#add-to-roster-btn')) {
         const btn = document.getElementById('add-to-roster-btn');
         const fname = document.getElementById('new-roster-fname').value.trim();
@@ -2970,6 +3125,7 @@ document.body.addEventListener('click', async (e) => {
     if (target.closest('#create-comp-btn')) {
         switchPage('setup');
         competitionNameInput.value = '';
+        organizerNameInput.value = userProfile?.name || '';
         document.getElementById('competition-start-date').value = '';
         document.getElementById('competition-end-date').value = '';
         organizerPasscodeInput.value = '';
@@ -3095,6 +3251,7 @@ document.body.addEventListener('click', async (e) => {
 
         try {
             const competitionName = competitionNameInput.value.trim();
+            const organizerName = document.getElementById('organizer-name').value.trim();
             const startDate = document.getElementById('competition-start-date').value;
             const endDate = document.getElementById('competition-end-date').value;
             const passcode = organizerPasscodeInput.value.trim();
@@ -3196,7 +3353,7 @@ document.body.addEventListener('click', async (e) => {
                 });
             }
             
-            const newComp = { name: competitionName, startDate: startDate, endDate: endDate, ownerId: currentUser.uid, ownerEmail: currentUser.email, createdAt: serverTimestamp(), allAthletes: [], competitionSettings: settings, competitionState: state, imageUrl: competitionImageBase64, published: publishCompCheckbox.checked, isArchived: false, isFeatured: false };
+            const newComp = { name: competitionName, organizerName: organizerName, startDate: startDate, endDate: endDate, ownerId: currentUser.uid, ownerEmail: currentUser.email, createdAt: serverTimestamp(), allAthletes: [], competitionSettings: settings, competitionState: state, imageUrl: competitionImageBase64, published: publishCompCheckbox.checked, isArchived: false, isFeatured: false };
             
             const newDocRef = await addDoc(collection(db, `/artifacts/${__app_id}/public/data/competitions`), newComp);
             selectCompetition(newDocRef.id);
@@ -3471,18 +3628,30 @@ document.body.addEventListener('click', async (e) => {
     }
 
     // --- Admin Edit TEAM Link Listeners ---
+    const deleteAdminTeamBtn = target.closest('.delete-admin-team-btn');
+    if (deleteAdminTeamBtn) {
+        deleteAdminTeam(deleteAdminTeamBtn.dataset.uid, deleteAdminTeamBtn.dataset.name);
+    }
+
     const adminEditTeamBtn = target.closest('.edit-admin-team-btn');
     if (adminEditTeamBtn) {
         const uid = adminEditTeamBtn.dataset.uid;
         const t = adminTeamsList.find(x => x.uid === uid);
         if (t) {
             document.getElementById('admin-team-edit-title').textContent = `Edit Team: ${t.name}`;
+            document.getElementById('admin-team-edit-name').value = t.name;
             document.getElementById('admin-team-edit-email').value = t.email || '';
             document.getElementById('admin-team-edit-email').dataset.uid = uid;
             
             const rosterUl = document.getElementById('admin-team-edit-roster');
             if (t.roster && t.roster.length > 0) {
-                rosterUl.innerHTML = t.roster.map(r => `<li class="p-2">${r.name} <span class="text-xs text-slate-400 ml-2">${r.dob || ''}</span></li>`).join('');
+                rosterUl.innerHTML = t.roster.map((r, i) => `
+                    <li class="flex items-center gap-2 p-2 border-b border-slate-100">
+                        <input type="text" class="admin-roster-name flex-grow border border-slate-300 rounded p-1 text-sm" value="${r.name}">
+                        <input type="date" class="admin-roster-dob w-32 border border-slate-300 rounded p-1 text-sm text-slate-600" value="${r.dob || ''}">
+                        <button onclick="deleteAdminRosterPlayer('${uid}', ${i})" class="text-red-500 hover:text-red-700 font-bold px-2">&times;</button>
+                    </li>
+                `).join('');
             } else {
                 rosterUl.innerHTML = '<li class="p-2 text-slate-400 italic text-xs">No roster members yet.</li>';
             }
@@ -3496,26 +3665,54 @@ document.body.addEventListener('click', async (e) => {
 
     if (target.closest('#admin-team-edit-save')) {
         const emailInput = document.getElementById('admin-team-edit-email');
+        const nameInput = document.getElementById('admin-team-edit-name');
         const uid = emailInput.dataset.uid;
         const newEmail = emailInput.value.trim().toLowerCase();
+        const newName = nameInput.value.trim();
+
+        // extract roster changes
+        const t = adminTeamsList.find(x => x.uid === uid);
+        const rosterUl = document.getElementById('admin-team-edit-roster');
+        const updatedRoster = [];
+        if(t && t.roster) {
+            const rows = rosterUl.querySelectorAll('li');
+            rows.forEach((row, i) => {
+                const nameInput = row.querySelector('.admin-roster-name');
+                const dobInput = row.querySelector('.admin-roster-dob');
+                if(nameInput && dobInput) {
+                    updatedRoster.push({
+                        ...t.roster[i],
+                        name: nameInput.value.trim(),
+                        dob: dobInput.value
+                    });
+                }
+            });
+        }
 
         try {
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), { email: newEmail }, { merge: true });
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), { email: newEmail, name: newName, roster: updatedRoster }, { merge: true });
             const tIndex = adminTeamsList.findIndex(x => x.uid === uid);
-            if (tIndex > -1) adminTeamsList[tIndex].email = newEmail;
+            if (tIndex > -1) {
+                adminTeamsList[tIndex].email = newEmail;
+                adminTeamsList[tIndex].name = newName;
+                adminTeamsList[tIndex].roster = updatedRoster;
+            }
             
-            document.getElementById('admin-teams-tbody').innerHTML = adminTeamsList.map(t => `
+            document.getElementById('admin-teams-tbody').innerHTML = adminTeamsList.map(team => `
                 <tr>
-                    <td class="px-4 py-3 font-bold">${t.name}</td>
-                    <td class="px-4 py-3 text-slate-500">${t.email || '<span class="italic text-slate-400">None</span>'}</td>
-                    <td class="px-4 py-3 text-center">${(t.roster || []).length}</td>
-                    <td class="px-4 py-3 text-right"><button class="edit-admin-team-btn text-indigo-600 font-bold" data-uid="${t.uid}">Edit</button></td>
+                    <td class="px-4 py-3 font-bold">${team.name}</td>
+                    <td class="px-4 py-3 text-slate-500">${team.email || '<span class="italic text-slate-400">None</span>'}</td>
+                    <td class="px-4 py-3 text-center">${(team.roster || []).length}</td>
+                    <td class="px-4 py-3 text-right">
+                         <button class="edit-admin-team-btn text-indigo-600 font-bold mr-2" data-uid="${team.uid}">Edit</button>
+                         <button class="delete-admin-team-btn text-red-500 hover:text-red-700 font-bold" data-uid="${team.uid}" data-name="${team.name}">&times;</button>
+                    </td>
                 </tr>
             `).join('');
             document.getElementById('admin-team-edit-modal').classList.remove('active');
         } catch(e) {
             console.error(e);
-            alert("Error linking email to team.");
+            alert("Error updating team.");
         }
     }
 
