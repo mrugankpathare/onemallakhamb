@@ -24,6 +24,8 @@
             </div>
 
             <div class="flex items-center gap-2">
+                <button id="admin-inbox-btn" class="admin-only text-[10px] bg-rose-500 text-white px-3 py-1.5 rounded-full hover:bg-rose-600 transition mr-1 uppercase tracking-wider font-bold">Inbox</button>
+                <button id="admin-players-btn" class="admin-only text-[10px] bg-purple-600 text-white px-3 py-1.5 rounded-full hover:bg-purple-700 transition mr-1 uppercase tracking-wider font-bold">All Players</button>
                 <button id="admin-teams-btn" class="admin-only text-[10px] bg-teal-600 text-white px-3 py-1.5 rounded-full hover:bg-teal-700 transition mr-1 uppercase tracking-wider font-bold">Teams</button>
                 <button id="admin-users-btn" class="admin-only text-[10px] bg-indigo-600 text-white px-3 py-1.5 rounded-full hover:bg-indigo-700 transition mr-1 uppercase tracking-wider font-bold">Users</button>
                 <button id="admin-archive-btn" class="admin-only text-[10px] bg-amber-500 text-white px-3 py-1.5 rounded-full hover:bg-amber-600 transition mr-1 uppercase tracking-wider font-bold">Archives</button>
@@ -107,8 +109,11 @@
                                 <select id="prof-team-select" class="w-full border border-slate-300 rounded-lg p-3 bg-slate-50 outline-none focus:ring-2 focus:ring-blue-500 mb-2">
                                     <option value="" disabled selected>Loading teams...</option>
                                 </select>
-                                <input type="text" id="prof-team-custom" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 hidden" placeholder="Enter team name manually">
-                                <p class="text-[10px] text-slate-500 mt-1">If your team isn't listed, please select "Other" and enter manually.</p>
+                                
+                                <div id="prof-other-team-container" class="hidden mt-2 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+                                    <p class="text-xs font-bold text-amber-800 mb-2">Please enter your team name, coach name and coach mobile number and/or email address so that we can contact them to register your team.</p>
+                                    <textarea id="prof-other-team-info" rows="3" class="w-full border border-slate-300 rounded p-2 text-sm outline-none focus:border-amber-400" placeholder="e.g. Team Name: Super Club, Coach: John Doe, Mobile: 9876543210"></textarea>
+                                </div>
                             </div>
                         </div>
 
@@ -536,6 +541,49 @@
         </div>
     </div>
 
+    <div id="admin-inbox-modal" class="modal-overlay z-[60]">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-5xl m-4 p-6 flex flex-col max-h-[90vh]">
+            <div class="flex justify-between items-center mb-6">
+                <div>
+                    <h3 class="text-2xl font-bold text-slate-900">Team Requests Inbox</h3>
+                    <p class="text-sm text-slate-500 mt-1">Messages from players whose teams were not in the system.</p>
+                </div>
+                <button id="close-admin-inbox-btn" class="text-slate-400 hover:text-slate-600 font-bold text-3xl leading-none">&times;</button>
+            </div>
+            <div class="overflow-y-auto flex-grow border border-slate-200 rounded-xl shadow-inner bg-slate-50">
+                <table class="w-full text-sm text-left">
+                    <thead class="text-xs font-bold uppercase bg-white text-slate-500 sticky top-0 border-b border-slate-200 shadow-sm z-10">
+                        <tr><th class="px-4 py-3">Sender Details</th><th class="px-4 py-3">Message / Team Info</th><th class="px-4 py-3 text-right">Actions</th></tr>
+                    </thead>
+                    <tbody id="admin-inbox-tbody" class="divide-y divide-slate-100 bg-white"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div id="admin-players-modal" class="modal-overlay z-[60]">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-5xl m-4 p-6 flex flex-col max-h-[90vh]">
+            <div class="flex justify-between items-center mb-6">
+                <div>
+                    <h3 class="text-2xl font-bold text-slate-900">All Registered Players</h3>
+                    <p class="text-sm text-slate-500 mt-1">Combined list from CSVs, Registrations, and Team Rosters.</p>
+                </div>
+                <button id="close-admin-players-btn" class="text-slate-400 hover:text-slate-600 font-bold text-3xl leading-none">&times;</button>
+            </div>
+            <div class="flex gap-4 mb-4">
+                <input type="text" id="admin-players-search" class="flex-grow border border-slate-300 rounded-lg p-2 text-sm outline-none focus:ring-2 focus:ring-blue-500" placeholder="Search by name, team, or email...">
+            </div>
+            <div class="overflow-y-auto flex-grow border border-slate-200 rounded-xl shadow-inner bg-slate-50">
+                <table class="w-full text-sm text-left">
+                    <thead class="text-xs font-bold uppercase bg-white text-slate-500 sticky top-0 border-b border-slate-200 shadow-sm z-10">
+                        <tr><th class="px-4 py-3">Name</th><th class="px-4 py-3">DOB</th><th class="px-4 py-3">Associated Team</th><th class="px-4 py-3">Email</th><th class="px-4 py-3">Source</th></tr>
+                    </thead>
+                    <tbody id="admin-players-tbody" class="divide-y divide-slate-100 bg-white"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
     <div id="admin-team-edit-modal" class="modal-overlay z-[70]">
         <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl m-4 p-6 flex flex-col max-h-[90vh]">
             <h3 id="admin-team-edit-title" class="text-xl font-bold text-slate-900 mb-4">Edit Team</h3>
@@ -947,7 +995,9 @@
                     </div>
                     <div>
                         <label class="block text-sm font-semibold text-slate-700 mb-1">Team (if coach/player)</label>
-                        <input type="text" id="admin-edit-user-team" class="w-full border border-slate-300 rounded-lg p-2 outline-none">
+                        <select id="admin-edit-user-team" class="w-full border border-slate-300 rounded-lg p-2 outline-none">
+                            <option value="">Select Team...</option>
+                        </select>
                     </div>
                     <div>
                         <label class="block text-sm font-semibold text-slate-700 mb-1">Mumbai ID</label>
