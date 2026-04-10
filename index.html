@@ -24,6 +24,7 @@
             </div>
 
             <div class="flex items-center gap-2">
+                <button id="admin-teams-btn" class="admin-only text-[10px] bg-teal-600 text-white px-3 py-1.5 rounded-full hover:bg-teal-700 transition mr-1 uppercase tracking-wider font-bold">Teams</button>
                 <button id="admin-users-btn" class="admin-only text-[10px] bg-indigo-600 text-white px-3 py-1.5 rounded-full hover:bg-indigo-700 transition mr-1 uppercase tracking-wider font-bold">Users</button>
                 <button id="admin-archive-btn" class="admin-only text-[10px] bg-amber-500 text-white px-3 py-1.5 rounded-full hover:bg-amber-600 transition mr-1 uppercase tracking-wider font-bold">Archives</button>
                 <button id="admin-banner-btn" class="admin-only text-[10px] bg-slate-800 text-white px-3 py-1.5 rounded-full hover:bg-black transition mr-2 uppercase tracking-wider font-bold">Edit Banner</button>
@@ -63,7 +64,7 @@
                 </div>
                 
                 <div id="profile-admin-notice" class="hidden bg-amber-50 border border-amber-200 text-amber-800 text-xs p-3 rounded-lg mb-6">
-                    <strong>Note:</strong> Your account type is locked. To change your role (e.g. from Player to Team), please contact the Admin at <strong>mrugankpatharepersonal@gmail.com</strong>.
+                    <strong>Note:</strong> Your account type is locked. To change your role, please contact the Admin at <strong>mrugankpatharepersonal@gmail.com</strong>.
                 </div>
                 <div id="profile-error" class="text-red-500 text-center mb-4 text-xs font-medium bg-red-50 p-2 rounded hidden"></div>
                 <div id="profile-success" class="text-green-600 text-center mb-4 text-xs font-medium bg-green-50 p-2 rounded hidden">Profile Saved Successfully!</div>
@@ -73,7 +74,6 @@
                         <label class="block text-sm font-semibold text-slate-700 mb-1">Account Type <span class="text-red-500">*</span></label>
                         <select id="profile-role" class="w-full border border-slate-300 rounded-lg p-3 bg-slate-50 outline-none focus:ring-2 focus:ring-blue-500 transition-all">
                             <option value="" disabled selected>Select Role...</option>
-                            <option value="organizer">Organizer</option>
                             <option value="team">Club / Team</option>
                             <option value="coach">Coach</option>
                             <option value="player">Player</option>
@@ -230,10 +230,21 @@
                 
                 <div class="bg-blue-50 border border-blue-100 text-blue-700 text-xs p-4 rounded-xl mb-6 flex gap-2 items-start owner-controls">
                     <span class="text-lg">ℹ️</span> 
-                    <span><strong>Important Note for Organizers:</strong> Ties are ranked automatically. To manually change ranks or edit Finalists, contact <strong>mrugankpatharepersonal@gmail.com</strong>.</span>
+                    <span><strong>Important Note:</strong> Ties are ranked automatically. To manually change ranks or edit Finalists, contact <strong>mrugankpatharepersonal@gmail.com</strong>.</span>
                 </div>
 
                 <div id="setup-error" class="text-red-500 text-center mb-6 text-sm font-bold bg-red-50 p-3 rounded-lg hidden"></div>
+
+                <div class="admin-only bg-teal-50 border border-teal-200 p-6 rounded-2xl mb-8">
+                    <h3 class="text-lg font-bold text-teal-900 mb-2 flex items-center gap-2"><span class="w-2 h-6 bg-teal-500 rounded-full"></span> Admin: Auto-Generate via CSV</h3>
+                    <p class="text-sm text-teal-800 mb-4">Upload a CSV to instantly setup Age Groups, Teams, and Roster entries. Columns exactly required:<br> <b class="font-mono bg-white px-2 py-1 rounded">First Name, Last Name, Date of Birth, Team Name, Age Groups, Apparatus</b>.</p>
+                    <div class="flex flex-col sm:flex-row items-center gap-4">
+                        <input type="file" id="csv-upload-input" accept=".csv" class="block w-full text-sm text-slate-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-teal-100 file:text-teal-800 hover:file:bg-teal-200 transition-colors"/>
+                        <button id="import-csv-btn" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-2.5 px-6 rounded-xl shadow-md hidden whitespace-nowrap w-full sm:w-auto transition-colors">Import & Create</button>
+                    </div>
+                    <div id="csv-upload-error" class="text-red-600 text-xs font-bold mt-3 hidden p-2 bg-red-50 rounded"></div>
+                    <div id="csv-upload-success" class="text-teal-700 text-xs font-bold mt-3 hidden p-2 bg-teal-100 rounded border border-teal-200"></div>
+                </div>
                 
                 <div class="space-y-8">
                      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -480,6 +491,45 @@
         <div id="group-scoring-page" class="page"></div>
         <div id="finals-scoring-page" class="page"></div>
 
+    </div>
+
+    <div id="admin-teams-modal" class="modal-overlay z-[60]">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-5xl m-4 p-6 flex flex-col max-h-[90vh]">
+            <div class="flex justify-between items-center mb-6">
+                <div>
+                    <h3 class="text-2xl font-bold text-slate-900">Manage Teams & Rosters</h3>
+                    <p class="text-sm text-slate-500 mt-1">Connect auto-generated CSV teams to their official Gmail accounts.</p>
+                </div>
+                <button id="close-admin-teams-btn" class="text-slate-400 hover:text-slate-600 font-bold text-3xl leading-none">&times;</button>
+            </div>
+            <div class="overflow-y-auto flex-grow border border-slate-200 rounded-xl shadow-inner bg-slate-50">
+                <table class="w-full text-sm text-left">
+                    <thead class="text-xs font-bold uppercase bg-white text-slate-500 sticky top-0 border-b border-slate-200 shadow-sm z-10">
+                        <tr><th class="px-4 py-3">Team Name</th><th class="px-4 py-3">Connected Email</th><th class="px-4 py-3 text-center">Roster Count</th><th class="px-4 py-3 text-right">Actions</th></tr>
+                    </thead>
+                    <tbody id="admin-teams-tbody" class="divide-y divide-slate-100 bg-white"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div id="admin-team-edit-modal" class="modal-overlay z-[70]">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl m-4 p-6 flex flex-col max-h-[90vh]">
+            <h3 id="admin-team-edit-title" class="text-xl font-bold text-slate-900 mb-4">Edit Team</h3>
+            <div class="mb-4">
+                <label class="block text-sm font-semibold text-slate-700 mb-1">Connect Gmail Account</label>
+                <input type="email" id="admin-team-edit-email" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:border-blue-500" placeholder="official_team@gmail.com">
+                <p class="text-[10px] text-slate-500 mt-1">Setting an email here allows the team to log in and automatically access this roster.</p>
+            </div>
+            <h4 class="font-bold text-slate-700 text-sm mb-2">Current Roster</h4>
+            <div class="overflow-y-auto flex-grow border border-slate-200 rounded-xl bg-slate-50 p-2 max-h-64">
+                <ul id="admin-team-edit-roster" class="divide-y divide-slate-200 bg-white rounded-lg text-sm"></ul>
+            </div>
+            <div class="mt-6 flex justify-end gap-3 pt-4 border-t border-slate-100">
+                <button id="admin-team-edit-cancel" class="text-slate-500 hover:text-slate-700 font-medium px-4">Cancel</button>
+                <button id="admin-team-edit-save" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-2 px-6 rounded-lg transition-colors">Save Details</button>
+            </div>
+        </div>
     </div>
 
     <div id="registration-setup-modal" class="modal-overlay">
@@ -803,7 +853,6 @@
                 <select id="admin-user-role-filter" class="border border-slate-300 rounded-lg p-2 text-sm outline-none">
                     <option value="all">All Roles</option>
                     <option value="team">Teams/Clubs</option>
-                    <option value="organizer">Organizers</option>
                     <option value="coach">Coaches</option>
                     <option value="player">Players</option>
                 </select>
@@ -844,7 +893,6 @@
                     <div>
                         <label class="block text-sm font-semibold text-slate-700 mb-1">Role</label>
                         <select id="admin-edit-user-role" class="w-full border border-slate-300 rounded-lg p-2 outline-none">
-                            <option value="organizer">Organizer</option>
                             <option value="team">Club / Team</option>
                             <option value="coach">Coach</option>
                             <option value="player">Player</option>
