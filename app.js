@@ -37,6 +37,7 @@ let showArchivedAdmin = false;
 let editRanksGroupKey = null;
 let editFinalistsGroupKey = null;
 let allUsersList = []; 
+let adminTeamsList = [];
 
 // --- Location API Variables ---
 let globalLocationData = []; 
@@ -62,6 +63,7 @@ const createCompBtn = document.getElementById('create-comp-btn');
 const adminArchiveBtn = document.getElementById('admin-archive-btn');
 const adminBannerBtn = document.getElementById('admin-banner-btn');
 const adminUsersBtn = document.getElementById('admin-users-btn');
+const adminTeamsBtn = document.getElementById('admin-teams-btn');
 const loginError = document.getElementById('login-error');
 const getFeaturedBanner = document.getElementById('get-featured-banner');
 
@@ -730,8 +732,7 @@ function createCompCard(comp, isFeaturedSection = false) {
             ${comp.isFeatured && !isFeaturedSection ? `<div class="absolute top-4 right-4 bg-yellow-400 text-yellow-900 text-[10px] font-bold px-2 py-1 rounded shadow-sm tracking-widest uppercase">Featured</div>` : ''}
             <div class="relative z-10 w-full">
                 <h3 class="font-bold text-lg md:text-xl mb-1 line-clamp-2 leading-tight break-words">${comp.name}</h3>
-                <p class="text-xs text-slate-200 font-bold tracking-wide mb-1 flex items-center gap-1.5 opacity-90"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg> ${formatDate(comp.startDate || comp.date, comp.endDate)}</p>
-                <p class="text-xs text-slate-300 font-medium tracking-wide mb-4 line-clamp-1">Host: ${comp.ownerEmail}</p>
+                <p class="text-xs text-slate-200 font-bold tracking-wide mb-4 flex items-center gap-1.5 opacity-90"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg> ${formatDate(comp.startDate || comp.date, comp.endDate)}</p>
                 <div class="flex items-center gap-3 w-full">
                     ${toggleFeatureBtn}
                     ${adminButtons}
@@ -807,7 +808,6 @@ function buildLobby() {
                 <div class="p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center hover:bg-slate-50 transition-colors gap-3 cursor-pointer" onclick="document.dispatchEvent(new CustomEvent('comp-card-click', {detail: '${c.id}'}))">
                     <div>
                         <h4 class="font-bold text-slate-800 text-lg">${c.name}</h4>
-                        <p class="text-xs text-slate-500 mt-1">Host: ${c.ownerEmail}</p>
                     </div>
                     <div class="text-right w-full sm:w-auto">
                         <span class="text-sm font-bold text-blue-700 bg-blue-50 px-3 py-1.5 rounded-lg border border-blue-100 flex items-center justify-center sm:justify-start gap-1.5"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg> ${formatDate(c.startDate || c.date, c.endDate)}</span>
@@ -860,7 +860,6 @@ const updateProfileFormVisibility = () => {
 
     if (nameLabel) {
         if (role === 'team') nameLabel.innerHTML = 'Club / Team Name <span class="text-red-500">*</span>';
-        else if (role === 'organizer') nameLabel.innerHTML = 'Organizer Name <span class="text-red-500">*</span>';
         else nameLabel.innerHTML = 'Full Name <span class="text-red-500">*</span>';
     }
 
@@ -1434,7 +1433,7 @@ async function checkRegistrationAccess(compId) {
         return;
     }
 
-    if (userProfile.role !== 'team' && userProfile.role !== 'coach' && userProfile.role !== 'organizer') {
+    if (userProfile.role !== 'team' && userProfile.role !== 'coach') {
         showRegError("Only Teams, Clubs, or Coaches can submit registrations.");
         return;
     }
@@ -1860,7 +1859,7 @@ async function submitRegistration(compId, config, groups) {
 }
 // --- End Registration Logic ---
 
-// --- NEW ADMIN USERS LOGIC ---
+// --- NEW ADMIN USERS & TEAMS LOGIC ---
 async function loadAdminUsers() {
     try {
         const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
@@ -1900,7 +1899,232 @@ function renderAdminUsers() {
 adminUserRoleFilter.addEventListener('change', renderAdminUsers);
 adminUserSearch.addEventListener('input', renderAdminUsers);
 
+
+async function loadAdminTeams() {
+    const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
+    const qT = query(usersRef, where("role", "==", "team"));
+    const snap = await getDocs(qT);
+    adminTeamsList = snap.docs.map(d => ({ uid: d.id, ...d.data() }));
+
+    const tbody = document.getElementById('admin-teams-tbody');
+    tbody.innerHTML = adminTeamsList.map(t => `
+        <tr>
+            <td class="px-4 py-3 font-bold">${t.name}</td>
+            <td class="px-4 py-3 text-slate-500">${t.email || '<span class="italic text-slate-400">None</span>'}</td>
+            <td class="px-4 py-3 text-center">${(t.roster || []).length}</td>
+            <td class="px-4 py-3 text-right"><button class="edit-admin-team-btn text-indigo-600 font-bold" data-uid="${t.uid}">Edit</button></td>
+        </tr>
+    `).join('');
+}
+
 // --- End Admin Users Logic ---
+
+// --- NEW CSV PARSER & GENERATOR LOGIC ---
+function parseAgeGroup(ageGroupStr) {
+    let prefix = 'OPEN', limit = null, gender = 'Both', custom = '';
+    ageGroupStr = ageGroupStr.trim();
+
+    const uMatch = ageGroupStr.match(/([UA])\s*[-]?\s*(\d+)\s*(Boys|Girls|Men|Women|Both)?/i);
+    if (uMatch) {
+        prefix = uMatch[1].toUpperCase();
+        limit = parseInt(uMatch[2], 10);
+        if (uMatch[3]) gender = uMatch[3].charAt(0).toUpperCase() + uMatch[3].slice(1).toLowerCase();
+    } else {
+        const gMatch = ageGroupStr.match(/(Boys|Girls|Men|Women|Both)$/i);
+        if (gMatch) {
+            gender = gMatch[1].charAt(0).toUpperCase() + gMatch[1].slice(1).toLowerCase();
+            custom = ageGroupStr.replace(gMatch[1], '').trim();
+        } else {
+            custom = ageGroupStr;
+        }
+    }
+    return { prefix, limit, gender, custom };
+}
+
+const csvInput = document.getElementById('csv-upload-input');
+const csvImportBtn = document.getElementById('import-csv-btn');
+
+if (csvInput) {
+    csvInput.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if(file) {
+            csvImportBtn.classList.remove('hidden');
+        } else {
+            csvImportBtn.classList.add('hidden');
+        }
+    });
+}
+
+if (csvImportBtn) {
+    csvImportBtn.addEventListener('click', async () => {
+        const file = csvInput.files[0];
+        if (!file) return;
+
+        const text = await file.text();
+        const rowMatcher = /("([^"]*(?:""[^"]*)*)"|[^,]*)(?:,|$)/g;
+        
+        const rows = [];
+        text.split('\n').forEach(line => {
+            if(!line.trim()) return;
+            const cells = [];
+            let match;
+            while ((match = rowMatcher.exec(line)) !== null) {
+                if (match[2]) cells.push(match[2].replace(/""/g, '"'));
+                else cells.push(match[1]);
+                if (match.index === rowMatcher.lastIndex) rowMatcher.lastIndex++;
+            }
+            if(cells.length > 0) rows.push(cells.map(c=>c?c.trim():''));
+        });
+
+        if(rows.length < 2) return;
+
+        const headers = rows[0].map(h => h.toLowerCase());
+
+        const fnIdx = headers.findIndex(h => h.includes('first'));
+        const lnIdx = headers.findIndex(h => h.includes('last'));
+        const dobIdx = headers.findIndex(h => h.includes('dob') || h.includes('birth'));
+        const teamIdx = headers.findIndex(h => h.includes('team') || h.includes('club'));
+        const ageIdx = headers.findIndex(h => h.includes('age') || h.includes('group'));
+        const appIdx = headers.findIndex(h => h.includes('apparatus'));
+
+        if(fnIdx===-1 || dobIdx===-1 || teamIdx===-1 || ageIdx===-1) {
+            document.getElementById('csv-upload-error').textContent = "Missing required columns: First Name, DOB, Team Name, or Age Groups. Please check your CSV format.";
+            document.getElementById('csv-upload-error').classList.remove('hidden');
+            return;
+        }
+
+        const compName = competitionNameInput.value.trim();
+        if(!compName) {
+            document.getElementById('csv-upload-error').textContent = "Please enter a Competition Name above first.";
+            document.getElementById('csv-upload-error').classList.remove('hidden');
+            return;
+        }
+
+        csvImportBtn.disabled = true;
+        csvImportBtn.textContent = "Processing...";
+        document.getElementById('csv-upload-error').classList.add('hidden');
+
+        const uniqueGroupsMap = {};
+        const generatedAthletes = [];
+        const teamRostersToSync = {}; 
+
+        for (let i = 1; i < rows.length; i++) {
+            const r = rows[i];
+            if(r.length < 3 || !r[fnIdx]) continue;
+
+            const fname = r[fnIdx] || '';
+            const lname = lnIdx !== -1 ? r[lnIdx] : '';
+            const name = `${fname} ${lname}`.trim();
+            const dob = r[dobIdx];
+            const team = r[teamIdx];
+            const ageGrpStr = r[ageIdx];
+            const appStr = appIdx !== -1 ? r[appIdx] : '';
+
+            const parsedGrp = parseAgeGroup(ageGrpStr);
+            const agegroup = parsedGrp.prefix === 'OPEN' ? 'OPEN' + (parsedGrp.custom ? ` ${parsedGrp.custom}` : '') : `${parsedGrp.prefix}-${parsedGrp.limit}` + (parsedGrp.custom ? ` ${parsedGrp.custom}` : '');
+
+            const groupKeyStr = `${agegroup}_${parsedGrp.gender}`;
+            if (!uniqueGroupsMap[groupKeyStr]) {
+                uniqueGroupsMap[groupKeyStr] = { ...parsedGrp, p: false, r: false, h: false };
+            }
+
+            let finalApp = '';
+            if(appStr.toLowerCase().includes('pole')) { uniqueGroupsMap[groupKeyStr].p = true; finalApp = 'Pole'; }
+            else if(appStr.toLowerCase().includes('rope')) { uniqueGroupsMap[groupKeyStr].r = true; finalApp = 'Rope'; }
+            else if(appStr.toLowerCase().includes('hanging') || appStr.toLowerCase().includes('hang')) { uniqueGroupsMap[groupKeyStr].h = true; finalApp = 'Hanging'; }
+
+            const athId = generatedAthletes.length;
+            generatedAthletes.push({
+                id: athId,
+                name, team, agegroup, gender: parsedGrp.gender, apparatus: finalApp,
+                scores: { comp1:{}, comp2:{}, comp3:{} }
+            });
+
+            if(!teamRostersToSync[team]) teamRostersToSync[team] = [];
+            teamRostersToSync[team].push({name, dob});
+        }
+
+        try {
+            const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
+            for (const [tName, players] of Object.entries(teamRostersToSync)) {
+                const qT = query(usersRef, where("role", "==", "team"), where("name", "==", tName));
+                const snapT = await getDocs(qT);
+
+                if (snapT.empty) {
+                    await addDoc(usersRef, {
+                        role: 'team',
+                        name: tName,
+                        email: '',
+                        roster: players.map(p => ({...p, addedAt: Date.now()}))
+                    });
+                } else {
+                    await syncPlayersToTeamRoster(tName, players);
+                }
+            }
+        } catch(e) {
+            console.error("Error creating/syncing teams:", e);
+        }
+
+        const groupsToSave = Object.values(uniqueGroupsMap);
+
+        let settings = {
+            teamSize: 6, teamCount: 5, passcode: organizerPasscodeInput.value || '123456',
+            scorers: {}, groups: groupsToSave, type: 'invitational',
+            runComp1: true, runComp2: true, runComp3: false, bestPlayerCount: 1
+        };
+
+        const state = {};
+        groupsToSave.forEach(g => {
+            let agegroupStr = g.prefix === 'OPEN' ? 'OPEN' : `${g.prefix}-${g.limit}`;
+            if (g.custom) agegroupStr += ` ${g.custom}`;
+            const defaultState = { phase: 'comp1_scoring', qualifiers: {}, comp2_declared: false, comp3_declared: false, comp2_locked: false, comp3_locked: false, judgeFormat: 'standard', formatSubmitted: false };
+
+            if (g.p) state[`${agegroupStr} / ${g.gender} / Pole`] = JSON.parse(JSON.stringify(defaultState));
+            if (g.r) state[`${agegroupStr} / ${g.gender} / Rope`] = JSON.parse(JSON.stringify(defaultState));
+            if (g.h) state[`${agegroupStr} / ${g.gender} / Hanging`] = JSON.parse(JSON.stringify(defaultState));
+
+            if(!state[`Best Player - ${g.gender}`]) {
+                state[`Best Player - ${g.gender}`] = { phase: 'finals_scoring', qualifiers: { comp2_all_round: [] }, comp2_declared: true, comp3_declared: true, comp2_locked: false, comp3_locked: false, judgeFormat: 'standard', formatSubmitted: false };
+            }
+        });
+
+        generatedAthletes.forEach(a => a['best-championship'] = 'No');
+
+        const newComp = {
+            name: compName,
+            startDate: document.getElementById('competition-start-date').value || new Date().toISOString().split('T')[0],
+            endDate: document.getElementById('competition-end-date').value || new Date().toISOString().split('T')[0],
+            ownerId: currentUser.uid,
+            ownerEmail: currentUser.email,
+            createdAt: serverTimestamp(),
+            allAthletes: generatedAthletes,
+            competitionSettings: settings,
+            competitionState: state,
+            published: true, isArchived: false, isFeatured: false
+        };
+
+        try {
+            const newDocRef = await addDoc(collection(db, `/artifacts/${__app_id}/public/data/competitions`), newComp);
+            
+            document.getElementById('csv-upload-success').textContent = `Success! Created competition with ${generatedAthletes.length} athletes.`;
+            document.getElementById('csv-upload-success').classList.remove('hidden');
+            
+            setTimeout(() => {
+                selectCompetition(newDocRef.id);
+                csvImportBtn.textContent = "Generate Competition from CSV";
+                csvImportBtn.disabled = false;
+            }, 1000);
+            
+        } catch(e) {
+            document.getElementById('csv-upload-error').textContent = e.message;
+            document.getElementById('csv-upload-error').classList.remove('hidden');
+            csvImportBtn.disabled = false;
+            csvImportBtn.textContent = "Generate Competition from CSV";
+        }
+    });
+}
+// --- END CSV PARSER LOGIC ---
+
 
 function renderManageScorersModal() {
     try {
@@ -2363,6 +2587,7 @@ function updateAuthUI(user) {
     document.body.classList.remove('is-owner', 'is-admin');
     
     if (adminUsersBtn) adminUsersBtn.style.display = 'none';
+    if (adminTeamsBtn) adminTeamsBtn.style.display = 'none';
     if (adminArchiveBtn) adminArchiveBtn.style.display = 'none';
     if (adminBannerBtn) adminBannerBtn.style.display = 'none';
 
@@ -2372,7 +2597,8 @@ function updateAuthUI(user) {
         logoutBtn.classList.remove('hidden');
         profileBtn.classList.remove('hidden');
         
-        if (userProfile && (userProfile.role === 'organizer' || userProfile.role === 'team')) {
+        // Remove Organizer logic, allow Teams to create competitions
+        if (userProfile && userProfile.role === 'team') {
             createCompBtn.classList.remove('hidden');
         } else {
             createCompBtn.classList.add('hidden');
@@ -2383,8 +2609,11 @@ function updateAuthUI(user) {
         if (user.email === ADMIN_EMAIL) {
             document.body.classList.add('is-admin');
             if (adminUsersBtn) adminUsersBtn.style.display = 'inline-block';
+            if (adminTeamsBtn) adminTeamsBtn.style.display = 'inline-block';
             if (adminArchiveBtn) adminArchiveBtn.style.display = 'inline-block';
             if (adminBannerBtn) adminBannerBtn.style.display = 'inline-block';
+            // Admins can always create
+            createCompBtn.classList.remove('hidden');
         }
         
         if (currentCompetitionId) {
@@ -2422,7 +2651,6 @@ async function initializeAppWithAuth() {
         onAuthStateChanged(auth, async user => {
             currentUser = user;
             if (user) {
-                // --- NEW: Pre-Registration Roster Sync ---
                 const emailForSync = user.email ? user.email.toLowerCase() : null;
                 if (emailForSync) {
                     const preRegRef = doc(db, `/artifacts/${__app_id}/public/data/pre_registered_teams`, emailForSync);
@@ -2444,6 +2672,7 @@ async function initializeAppWithAuth() {
                         const updateData = {
                             role: 'team',
                             team: preRegData.teamName,
+                            name: preRegData.teamName, // Default the user name to the team name initially
                             roster: mergedRoster,
                             email: user.email
                         };
@@ -2452,13 +2681,12 @@ async function initializeAppWithAuth() {
                         await deleteDoc(preRegRef); // Clear it after sync
                     }
                 }
-                // -----------------------------------------
 
                 const userDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid));
                 if (userDoc.exists()) {
                     userProfile = userDoc.data();
                     
-                    if (!userProfile.role) {
+                    if (!userProfile.role && user.email !== ADMIN_EMAIL) {
                         updateAuthUI(user);
                         switchPage('profile');
                         loadProfileForEditing();
@@ -2476,9 +2704,15 @@ async function initializeAppWithAuth() {
                     }
                 } else {
                     userProfile = null;
-                    updateAuthUI(user);
-                    switchPage('profile');
-                    loadProfileForEditing();
+                    if (user.email === ADMIN_EMAIL) {
+                        updateAuthUI(user);
+                        listenForCompetitions();
+                        switchPage('lobby');
+                    } else {
+                        updateAuthUI(user);
+                        switchPage('profile');
+                        loadProfileForEditing();
+                    }
                     loadingOverlay.style.display = 'none';
                 }
             } else {
@@ -2527,7 +2761,7 @@ function listenForCompetitions() {
                         if (!registerCompId && !pages.profile.classList.contains('active')) buildLobby();
                         loadingOverlay.style.display = 'none';
                     } catch (err) {
-                        console.error("Error building lobby UI (Scorer view):", err);
+                        console.error("Error building lobby UI:", err);
                     }
                 }).catch(err => {
                     console.error("Error fetching published comps:", err);
@@ -2588,7 +2822,6 @@ function selectCompetition(competitionId) {
                    switchPage('dashboard');
                 }
                 
-                // Fetch rosters in the background for dropdowns
                 fetchAllTeamRosters();
                 
                 refreshAllCalculationsAndDisplays();
@@ -2757,6 +2990,14 @@ document.body.addEventListener('click', async (e) => {
     }
     if (target.closest('#close-admin-users-btn')) {
         adminUsersModal.classList.remove('active');
+    }
+
+    if (target.closest('#admin-teams-btn')) {
+        loadAdminTeams();
+        document.getElementById('admin-teams-modal').classList.add('active');
+    }
+    if (target.closest('#close-admin-teams-btn')) {
+        document.getElementById('admin-teams-modal').classList.remove('active');
     }
 
     if (target.closest('#google-login-btn')) {
@@ -3226,6 +3467,55 @@ document.body.addEventListener('click', async (e) => {
         } finally {
             btn.textContent = 'Save Details';
             btn.disabled = false;
+        }
+    }
+
+    // --- Admin Edit TEAM Link Listeners ---
+    const adminEditTeamBtn = target.closest('.edit-admin-team-btn');
+    if (adminEditTeamBtn) {
+        const uid = adminEditTeamBtn.dataset.uid;
+        const t = adminTeamsList.find(x => x.uid === uid);
+        if (t) {
+            document.getElementById('admin-team-edit-title').textContent = `Edit Team: ${t.name}`;
+            document.getElementById('admin-team-edit-email').value = t.email || '';
+            document.getElementById('admin-team-edit-email').dataset.uid = uid;
+            
+            const rosterUl = document.getElementById('admin-team-edit-roster');
+            if (t.roster && t.roster.length > 0) {
+                rosterUl.innerHTML = t.roster.map(r => `<li class="p-2">${r.name} <span class="text-xs text-slate-400 ml-2">${r.dob || ''}</span></li>`).join('');
+            } else {
+                rosterUl.innerHTML = '<li class="p-2 text-slate-400 italic text-xs">No roster members yet.</li>';
+            }
+            document.getElementById('admin-team-edit-modal').classList.add('active');
+        }
+    }
+
+    if (target.closest('#admin-team-edit-cancel')) {
+        document.getElementById('admin-team-edit-modal').classList.remove('active');
+    }
+
+    if (target.closest('#admin-team-edit-save')) {
+        const emailInput = document.getElementById('admin-team-edit-email');
+        const uid = emailInput.dataset.uid;
+        const newEmail = emailInput.value.trim().toLowerCase();
+
+        try {
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), { email: newEmail }, { merge: true });
+            const tIndex = adminTeamsList.findIndex(x => x.uid === uid);
+            if (tIndex > -1) adminTeamsList[tIndex].email = newEmail;
+            
+            document.getElementById('admin-teams-tbody').innerHTML = adminTeamsList.map(t => `
+                <tr>
+                    <td class="px-4 py-3 font-bold">${t.name}</td>
+                    <td class="px-4 py-3 text-slate-500">${t.email || '<span class="italic text-slate-400">None</span>'}</td>
+                    <td class="px-4 py-3 text-center">${(t.roster || []).length}</td>
+                    <td class="px-4 py-3 text-right"><button class="edit-admin-team-btn text-indigo-600 font-bold" data-uid="${t.uid}">Edit</button></td>
+                </tr>
+            `).join('');
+            document.getElementById('admin-team-edit-modal').classList.remove('active');
+        } catch(e) {
+            console.error(e);
+            alert("Error linking email to team.");
         }
     }
 
@@ -3907,7 +4197,7 @@ document.getElementById('add-team-save-btn').addEventListener('click', async () 
         allAthletes.push(newAthlete);
     });
 
-    // --- NEW: Sync newly typed players back to existing roster dynamically ---
+    // --- Sync newly typed players back to existing roster dynamically ---
     await syncPlayersToTeamRoster(team, athletesToAdd);
     
     // --- Pre-Register Team Email for Auto-Sync ---
