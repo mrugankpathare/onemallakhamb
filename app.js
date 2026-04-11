@@ -1471,8 +1471,24 @@ function renderUserDashboard() {
         content.innerHTML = rosterHtml;
 
     } else if (userProfile.role === 'player') {
-        document.getElementById('user-dash-title').textContent = "My History";
-        content.innerHTML = "<p class='text-slate-500 italic'>Fetching your past competition scores...</p>";
+        document.getElementById('user-dash-title').textContent = "My Dashboard";
+        
+        let activeBanner = '';
+        if (userProfile.team && userProfile.team !== 'No-Team-Selected') {
+            activeBanner = `
+                <div class="bg-emerald-50 border border-emerald-200 p-5 rounded-2xl mb-6 flex items-center gap-4 shadow-sm">
+                    <div class="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center shrink-0 shadow-inner">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    </div>
+                    <div>
+                        <h4 class="text-emerald-800 font-extrabold text-base">Active Player</h4>
+                        <p class="text-emerald-600 text-sm font-medium mt-0.5">You are officially synced as an active player for <strong class="text-emerald-800 uppercase tracking-wide bg-emerald-100/50 px-2 py-0.5 rounded">${userProfile.team}</strong>.</p>
+                    </div>
+                </div>
+            `;
+        }
+
+        content.innerHTML = activeBanner + "<p class='text-slate-500 italic'>Fetching your past competition scores...</p>";
         
         const myComps = [];
         competitions.forEach(c => {
@@ -1484,9 +1500,9 @@ function renderUserDashboard() {
         });
 
         if (myComps.length === 0) {
-            content.innerHTML = "<p class='text-slate-500 italic'>No competition history found yet.</p>";
+            content.innerHTML = activeBanner + "<p class='text-slate-500 italic'>No competition history found yet.</p>";
         } else {
-            content.innerHTML = `
+            content.innerHTML = activeBanner + `
                 <div class="space-y-4">
                     ${myComps.map(mc => {
                         const pScore = mc.entry.scores?.comp1?.P?.averageScore || 0;
