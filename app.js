@@ -258,6 +258,7 @@ window.editRosterPlayer = (index) => {
     document.getElementById('new-roster-fname').value = parts[0] || '';
     document.getElementById('new-roster-lname').value = parts.slice(1).join(' ') || '';
     document.getElementById('new-roster-dob').value = p.dob;
+    document.getElementById('new-roster-gender').value = p.gender || '';
     document.getElementById('new-roster-email').value = p.email || '';
     
     const btn = document.getElementById('add-to-roster-btn');
@@ -653,6 +654,10 @@ function displayFancyResults() {
     const isAdmin = document.body.classList.contains('is-admin');
     
     let html = '';
+    if (competitionSettings.overallChamp && competitionSettings.overallChamp.enabled) {
+        html += getOverallChampionshipHtml(sortedGroupKeys, groupedAthletes);
+    }
+
     if (sortedGroupKeys.length === 0) {
         container.innerHTML = `<div class="bg-slate-50 rounded-xl p-8 text-center text-slate-400 italic">No athletes loaded.</div>`;
         return;
@@ -743,6 +748,85 @@ function displayFancyResults() {
     });
 
     container.innerHTML = html;
+}
+
+function getOverallChampionshipHtml(sortedGroupKeys, groupedAthletes) {
+    if (!competitionSettings.overallChamp || !competitionSettings.overallChamp.enabled) return '';
+    
+    const clubMap = {};
+    const separateGender = competitionSettings.overallChamp.split === 'separated';
+    
+    sortedGroupKeys.forEach(groupKey => {
+         if (groupKey.startsWith('Best Player')) return; 
+         const athletes = groupedAthletes[groupKey];
+         
+         const teamScores = {};
+         athletes.forEach(a => {
+             const t = a.team;
+             if (!t) return;
+             if (!teamScores[t]) teamScores[t] = { scores: [], total: 0 };
+             teamScores[t].scores.push(a.comp1_totalScore || 0); 
+         });
+         
+         const teamSizeCount = competitionSettings.teamCount || 5;
+         Object.keys(teamScores).forEach(t => {
+             teamScores[t].scores.sort((a,b)=>b-a);
+             teamScores[t].total = teamScores[t].scores.slice(0, teamSizeCount).reduce((acc, val)=>acc+val, 0);
+         });
+         
+         const baseClubScores = {}; 
+         Object.keys(teamScores).forEach(t => {
+             let baseClub = t;
+             const m = t.match(/^(.*?)\s+([A-Z])$/i);
+             if (m) baseClub = m[1].trim(); 
+             
+             let finalClubKey = baseClub;
+             if (separateGender) {
+                 const genderMatch = groupKey.match(/ \/ (Boys|Girls|Men|Women)/i);
+                 if (genderMatch) finalClubKey += ` (${genderMatch[1]})`;
+             }
+             
+             if (!baseClubScores[finalClubKey]) baseClubScores[finalClubKey] = [];
+             baseClubScores[finalClubKey].push(teamScores[t].total);
+         });
+         
+         Object.keys(baseClubScores).forEach(finalClubKey => {
+             const maxChildScore = Math.max(...baseClubScores[finalClubKey]);
+             if (maxChildScore > 0) {
+                 if (!clubMap[finalClubKey]) clubMap[finalClubKey] = { totalOverAll: 0, groupBreakdown: {} };
+                 clubMap[finalClubKey].totalOverAll += maxChildScore;
+                 clubMap[finalClubKey].groupBreakdown[groupKey] = maxChildScore;
+             }
+         });
+    });
+    
+    const sortedClubs = Object.keys(clubMap).sort((a,b) => clubMap[b].totalOverAll - clubMap[a].totalOverAll);
+    if (sortedClubs.length === 0) return ''; 
+
+    return `
+      <div class="bg-violet-50 rounded-2xl p-6 border border-violet-200 mb-8 shadow-sm">
+         <h3 class="text-xl font-extrabold text-violet-900 mb-4 flex items-center gap-2">
+             <svg class="w-6 h-6 text-violet-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 4a2 2 0 114 0v1a1 1 0 001 1h3a1 1 0 011 1v3a1 1 0 01-1 1h-1a2 2 0 100 4h1a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-1a2 2 0 10-4 0v1a1 1 0 01-1 1H7a1 1 0 01-1-1v-3a1 1 0 00-1-1H4a2 2 0 110-4h1a1 1 0 001-1V7a1 1 0 00-1-1H4a1 1 0 01-1-1V4a1 1 0 011-1h3a1 1 0 001-1v-1z"></path></svg>
+             Overall Championship Standings
+         </h3>
+         <div class="overflow-x-auto rounded-xl border border-violet-100 shadow-sm bg-white">
+             <table class="w-full text-sm text-left">
+                  <thead class="bg-violet-100 text-violet-800 text-[10px] uppercase font-bold sticky top-0">
+                       <tr><th class="px-4 py-3 w-16">Rank</th><th class="px-4 py-3">Club Name</th><th class="px-4 py-3 text-right">Total Points</th></tr>
+                  </thead>
+                  <tbody class="divide-y divide-violet-100">
+                       ${sortedClubs.map((club, i) => `
+                           <tr class="${i === 0 ? 'bg-amber-50 font-extrabold' : (i < 3 ? 'bg-slate-50 font-bold' : 'hover:bg-slate-50 font-medium')} transition-colors">
+                               <td class="px-4 py-3 text-violet-600">${i === 0 ? '🏆 1' : (i === 1 ? '🥈 2' : (i === 2 ? '🥉 3' : i + 1))}</td>
+                               <td class="px-4 py-3 text-slate-800">${club}</td>
+                               <td class="px-4 py-3 text-right font-mono text-violet-900 text-base">${clubMap[club].totalOverAll.toFixed(3)}</td>
+                           </tr>
+                       `).join('')}
+                  </tbody>
+             </table>
+         </div>
+      </div>
+    `;
 }
 
 function createCompCard(comp, isFeaturedSection = false) {
@@ -1163,13 +1247,23 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
         }
 
         profileData.dob = document.getElementById('prof-dob').value;
+        profileData.gender = document.getElementById('prof-gender').value;
         profileData.mobile = document.getElementById('prof-mobile').value.trim();
         profileData.aadhar = document.getElementById('prof-aadhar').value.trim();
         profileData.team = team;
         profileData.mumbaiId = document.getElementById('prof-mumbai-id').value.trim();
 
-        if (!profileData.dob || !profileData.mobile || !profileData.aadhar || !profileData.team) {
+        if (!profileData.dob || !profileData.mobile || !profileData.aadhar || !profileData.team || !profileData.gender) {
             errEl.textContent = "Please fill in all mandatory fields (*)."; errEl.classList.remove('hidden'); return;
+        }
+
+        if (role === 'player' && team !== 'No-Team-Selected') {
+            syncPlayersToTeamRoster(team, [{ 
+                name: profileData.name, 
+                dob: profileData.dob, 
+                gender: profileData.gender, 
+                email: profileData.email 
+            }]);
         }
     }
 
@@ -1229,8 +1323,15 @@ function renderUserDashboard() {
                     <input type="text" id="new-roster-fname" placeholder="First Name *" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500">
                     <input type="text" id="new-roster-lname" placeholder="Last Name *" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500">
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
                     <input type="date" id="new-roster-dob" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500 text-slate-600" title="Date of Birth *" max="${new Date().toISOString().split('T')[0]}">
+                    <select id="new-roster-gender" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500 text-slate-600">
+                        <option value="" disabled selected>Gender *</option>
+                        <option value="Men">Men</option>
+                        <option value="Women">Women</option>
+                        <option value="Boys">Boys</option>
+                        <option value="Girls">Girls</option>
+                    </select>
                     <input type="email" id="new-roster-email" placeholder="Player Email (Optional)" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500">
                     <button id="add-to-roster-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2.5 rounded-lg transition-colors">Add to Team</button>
                 </div>
@@ -1394,7 +1495,8 @@ function addSetupGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', custo
             <select class="setup-gender w-full border border-slate-300 rounded p-1.5 text-sm font-semibold text-slate-700 bg-white outline-none">
                 <option value="Boys" ${data.gender === 'Boys' ? 'selected' : ''}>Boys</option>
                 <option value="Girls" ${data.gender === 'Girls' ? 'selected' : ''}>Girls</option>
-                <option value="Both" ${data.gender === 'Both' ? 'selected' : ''}>Both</option>
+                <option value="Men" ${data.gender === 'Men' ? 'selected' : ''}>Men</option>
+                <option value="Women" ${data.gender === 'Women' ? 'selected' : ''}>Women</option>
             </select>
         </div>
         <div class="col-span-2">
@@ -1612,11 +1714,14 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
         eligibleRosterOptions += '<option value="" disabled selected>Select from Roster...</option>';
         userProfile.roster.forEach(player => {
             const valRes = validatePlayerAge(player.dob, config.academicYear, groupRule);
-            if (valRes.valid) {
+            const isGenderValid = !groupRule.gender || groupRule.gender === 'Both' || (player.gender && player.gender.toLowerCase() === groupRule.gender.toLowerCase());
+            
+            if (valRes.valid && isGenderValid) {
                 eligibleRosterOptions += `<option value="${player.name}|${player.dob}">${player.name} (Age: ${valRes.age})</option>`;
                 rosterCount++;
             } else {
-                eligibleRosterOptions += `<option value="${player.name}|${player.dob}" disabled>${player.name} (Age: ${valRes.age || '?'}) - Not Eligible</option>`;
+                let reason = !valRes.valid ? 'Age' : 'Gender';
+                eligibleRosterOptions += `<option value="${player.name}|${player.dob}" disabled>${player.name} (${reason} Mismatch)</option>`;
             }
         });
         eligibleRosterOptions += '<option value="custom">+ Add New Player (Manual Entry)</option>';
@@ -2088,7 +2193,7 @@ function renderDuplicateModal(duplicates) {
             </td>
             <td class="p-3 text-right">
                 <select class="dup-action-select border border-slate-300 rounded p-2 text-sm" data-index="${index}">
-                    <option value="use_existing">Use Existing Profile</option>
+                    <option value="merge_existing">Merge with Existing Profile</option>
                     <option value="create_new">Create New Profile</option>
                 </select>
             </td>
@@ -2131,6 +2236,10 @@ async function finalizeCSVImport(validAthletes, uniqueGroupsMap, teamRostersToSy
         teamCount: parseInt(teamCountScoresInput.value) || 5, 
         passcode: organizerPasscodeInput.value || '123456',
         scorers: {}, groups: groupsToSave, type: 'invitational',
+        overallChamp: {
+            enabled: document.getElementById('overall-champ-enable').checked,
+            split: document.querySelector('input[name="overall-champ-split"]:checked').value
+        },
         runComp1: true, runComp2: bestPlayerCheckbox.checked, runComp3: false, 
         bestPlayerCount: parseInt(bestPlayerQualifiersInput.value) || 1
     };
@@ -2247,6 +2356,7 @@ if (csvImportBtn) {
         const teamIdx = headers.findIndex(h => h.includes('team') || h.includes('club'));
         const ageIdx = headers.findIndex(h => h.includes('age') || h.includes('group'));
         const appIdx = headers.findIndex(h => h.includes('apparatus'));
+        const childTeamIdx = headers.findIndex(h => h.includes('child team') || h.includes('sub team') || h.includes('sub'));
 
         if(fnIdx===-1 || dobIdx===-1 || teamIdx===-1 || ageIdx===-1) {
             document.getElementById('csv-upload-error').textContent = "Missing required columns: First Name, DOB, Team Name, or Age Groups. Please check your CSV format.";
@@ -2269,7 +2379,10 @@ if (csvImportBtn) {
             const lname = lnIdx !== -1 ? r[lnIdx] : '';
             const name = `${fname} ${lname}`.trim();
             const dob = r[dobIdx];
-            const team = r[teamIdx];
+            let team = r[teamIdx];
+            if (childTeamIdx !== -1 && r[childTeamIdx]) {
+                team += ' ' + r[childTeamIdx].trim();
+            }
             const ageGrpStr = r[ageIdx];
             const appStr = appIdx !== -1 ? r[appIdx] : '';
 
@@ -3015,6 +3128,14 @@ function selectCompetition(competitionId) {
                 dashboardImage.src = data.imageUrl || '';
                 dashboardImage.classList.toggle('hidden', !data.imageUrl);
 
+                if (isAdmin) {
+                    document.getElementById('dash-org-name').textContent = data.organizerName || 'N/A';
+                    document.getElementById('dash-org-email').textContent = data.ownerEmail || 'N/A';
+                    document.getElementById('dashboard-organizer-info').classList.remove('hidden');
+                } else {
+                    document.getElementById('dashboard-organizer-info').classList.add('hidden');
+                }
+
                 const isPublished = data.published;
                 publishToggleBtn.textContent = isPublished ? 'Unpublish' : 'Publish';
                 publishToggleBtn.className = isPublished 
@@ -3122,7 +3243,7 @@ document.body.addEventListener('click', async (e) => {
         selects.forEach(select => {
             const index = parseInt(select.dataset.index);
             const dup = pendingCSVState.duplicates[index];
-            if(select.value === 'use_existing') {
+            if(select.value === 'merge_existing') {
                 dup.parsedAthlete.name = dup.match.name; 
                 dup.parsedAthlete.dob = dup.match.dob; 
                 if(!dup.parsedAthlete.team && dup.match.teamName) dup.parsedAthlete.team = dup.match.teamName;
@@ -3148,11 +3269,12 @@ document.body.addEventListener('click', async (e) => {
         const lname = document.getElementById('new-roster-lname').value.trim();
         const name = fname || lname ? `${fname} ${lname}`.trim() : '';
         const dob = document.getElementById('new-roster-dob').value;
+        const gender = document.getElementById('new-roster-gender').value;
         const email = document.getElementById('new-roster-email').value.trim().toLowerCase();
         const errEl = document.getElementById('roster-error');
         
-        if (!name || !dob) {
-            errEl.textContent = "First/Last Name and Date of Birth are mandatory.";
+        if (!name || !dob || !gender) {
+            errEl.textContent = "First/Last Name, Date of Birth, and Gender are mandatory.";
             errEl.classList.remove('hidden');
             return;
         }
@@ -3166,7 +3288,7 @@ document.body.addEventListener('click', async (e) => {
                 errEl.classList.remove('hidden');
                 return;
             }
-            updatedRoster.push({ name, dob, email, addedAt: Date.now() });
+            updatedRoster.push({ name, dob, gender, email, addedAt: Date.now() });
             btn.textContent = "Adding...";
         } else {
             const idx = parseInt(btn.dataset.editIndex);
@@ -3405,6 +3527,10 @@ document.body.addEventListener('click', async (e) => {
                  teamCount: parseInt(teamCountScoresInput.value) || 5,
                  passcode: passcode,
                  scorers: {},
+                 overallChamp: {
+                     enabled: document.getElementById('overall-champ-enable').checked,
+                     split: document.querySelector('input[name="overall-champ-split"]:checked').value
+                 },
                  groups: groupsToSave 
             };
 
@@ -3714,8 +3840,10 @@ document.body.addEventListener('click', async (e) => {
             role: document.getElementById('admin-edit-user-role').value,
             mobile: document.getElementById('admin-edit-user-mobile').value.trim(),
             dob: document.getElementById('admin-edit-user-dob').value,
+            gender: document.getElementById('admin-edit-user-gender').value,
             aadhar: document.getElementById('admin-edit-user-aadhar').value.trim(),
             team: document.getElementById('admin-edit-user-team').value.trim(),
+            district: document.getElementById('admin-edit-user-district').value.trim(),
             mumbaiId: document.getElementById('admin-edit-user-mumbaiId').value.trim(),
             address: document.getElementById('admin-edit-user-address').value.trim()
         };
