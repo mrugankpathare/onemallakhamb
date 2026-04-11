@@ -93,6 +93,14 @@
                                 <input type="email" id="prof-email" class="w-full border border-slate-200 rounded-lg p-3 bg-slate-100 text-slate-500 outline-none" readonly>
                             </div>
                             <div class="prof-coach-player-only">
+                                <label class="block text-sm font-semibold text-slate-700 mb-1">Gender <span class="text-red-500">*</span></label>
+                                <select id="prof-gender" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                                    <option value="" disabled selected>Select Gender...</option>
+                                    <option value="Boys">Boys / Male</option>
+                                    <option value="Girls">Girls / Female</option>
+                                </select>
+                            </div>
+                            <div class="prof-coach-player-only">
                                 <label class="block text-sm font-semibold text-slate-700 mb-1">Date of Birth <span class="text-red-500">*</span></label>
                                 <input type="date" id="prof-dob" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 text-slate-700">
                             </div>
@@ -242,7 +250,7 @@
 
                 <div class="admin-only bg-teal-50 border border-teal-200 p-6 rounded-2xl mb-8">
                     <h3 class="text-lg font-bold text-teal-900 mb-2 flex items-center gap-2"><span class="w-2 h-6 bg-teal-500 rounded-full"></span> Admin: Auto-Generate via CSV</h3>
-                    <p class="text-sm text-teal-800 mb-4">Upload a CSV to instantly setup Age Groups, Teams, and Roster entries. Columns exactly required:<br> <b class="font-mono bg-white px-2 py-1 rounded">First Name, Last Name, Date of Birth, Team Name, Age Groups, Apparatus</b>.</p>
+                    <p class="text-sm text-teal-800 mb-4">Upload a CSV to instantly setup Age Groups, Teams, and Roster entries. Columns exactly required:<br> <b class="font-mono bg-white px-2 py-1 rounded">First Name, Last Name, Date of Birth, Team Name, Child Team, Age Groups, Apparatus</b>.</p>
                     <div class="flex flex-col sm:flex-row items-center gap-4">
                         <input type="file" id="csv-upload-input" accept=".csv" class="block w-full text-sm text-slate-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-teal-100 file:text-teal-800 hover:file:bg-teal-200 transition-colors"/>
                         <button id="import-csv-btn" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-2.5 px-6 rounded-xl shadow-md hidden whitespace-nowrap w-full sm:w-auto transition-colors">Import & Create</button>
@@ -321,6 +329,14 @@
                                         </div>
                                     </div>
                                 </div>
+                                
+                                <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 mt-4">
+                                    <h4 class="text-xs font-bold text-slate-500 uppercase mb-3">Overall Championship</h4>
+                                    <label class="flex items-center space-x-3 cursor-pointer">
+                                        <input type="checkbox" id="setup-overall-champ" class="w-5 h-5 text-blue-600 border-slate-300 rounded focus:ring-blue-500">
+                                        <span class="text-sm font-semibold text-slate-700">Calculate Overall Championship (Combines Best Child-Team per Age Group)</span>
+                                    </label>
+                                </div>
                             </div>
                             
                             <div>
@@ -385,7 +401,8 @@
                  <span><strong>Important Note:</strong> Ties are ranked automatically. To manually change ranks or edit Finalists, contact <strong>mrugankpatharepersonal@gmail.com</strong>.</span>
              </div>
 
-             <section class="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100 mb-6">
+             <section class="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100 mb-6 relative">
+                <div id="admin-organizer-info" class="absolute top-6 right-8 text-xs text-rose-600 font-bold mb-2 hidden bg-rose-50 px-3 py-1 rounded-full border border-rose-200"></div>
                 <div class="flex flex-col xl:flex-row justify-between items-start gap-6">
                     <div class="flex gap-6 items-center">
                          <img id="dashboard-image" class="w-24 h-24 object-cover rounded-2xl shadow-md border border-slate-100 hidden" />
@@ -944,6 +961,7 @@
                             <th class="px-4 py-3">Name</th>
                             <th class="px-4 py-3">Email</th>
                             <th class="px-4 py-3">Role</th>
+                            <th class="px-4 py-3">Gender</th>
                             <th class="px-4 py-3">Team/Details</th>
                             <th class="px-4 py-3 text-right">Actions</th>
                         </tr>
@@ -980,6 +998,14 @@
                     <div>
                         <label class="block text-sm font-semibold text-slate-700 mb-1">Email</label>
                         <input type="text" id="admin-edit-user-email" class="w-full border border-slate-200 rounded-lg p-2 bg-slate-100 text-slate-500 outline-none" readonly>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">Gender</label>
+                        <select id="admin-edit-user-gender" class="w-full border border-slate-300 rounded-lg p-2 outline-none bg-white">
+                            <option value="">Unknown / None</option>
+                            <option value="Boys">Boys / Male</option>
+                            <option value="Girls">Girls / Female</option>
+                        </select>
                     </div>
                     <div>
                         <label class="block text-sm font-semibold text-slate-700 mb-1">Mobile</label>
