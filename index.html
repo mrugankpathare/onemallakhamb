@@ -93,6 +93,16 @@
                                 <input type="email" id="prof-email" class="w-full border border-slate-200 rounded-lg p-3 bg-slate-100 text-slate-500 outline-none" readonly>
                             </div>
                             <div class="prof-coach-player-only">
+                                <label class="block text-sm font-semibold text-slate-700 mb-1">Gender <span class="text-red-500">*</span></label>
+                                <select id="prof-gender" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 bg-white text-slate-700">
+                                    <option value="" disabled selected>Select Gender...</option>
+                                    <option value="Men">Men</option>
+                                    <option value="Women">Women</option>
+                                    <option value="Boys">Boys</option>
+                                    <option value="Girls">Girls</option>
+                                </select>
+                            </div>
+                            <div class="prof-coach-player-only">
                                 <label class="block text-sm font-semibold text-slate-700 mb-1">Date of Birth <span class="text-red-500">*</span></label>
                                 <input type="date" id="prof-dob" class="w-full border border-slate-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 text-slate-700">
                             </div>
@@ -337,6 +347,30 @@
                                         </div>
                                     </div>
                                 </div>
+                                <div class="mt-4 p-4 border border-violet-200 bg-violet-50 rounded-xl">
+                                    <h4 class="text-xs font-bold text-violet-700 uppercase mb-1">Overall Championship</h4>
+                                    <p class="text-[10px] text-violet-600 mb-3">Tallies points from the highest scoring sub-team (A,B,C) of a club.</p>
+                                    <label class="flex items-center space-x-2 text-sm text-slate-700 mb-2 cursor-pointer">
+                                        <input type="checkbox" id="overall-champ-enable" class="w-4 h-4 text-violet-600 rounded border-slate-300">
+                                        <span class="font-bold text-violet-900">Enable Overall Championship</span>
+                                    </label>
+                                    <div id="overall-champ-options" class="hidden space-y-2 mt-3 pl-6 border-l-2 border-violet-200">
+                                        <label class="flex items-center space-x-2 text-xs text-slate-700">
+                                            <input type="radio" name="overall-champ-split" value="combined" class="w-3 h-3" checked>
+                                            <span>Combined (All Genders)</span>
+                                        </label>
+                                        <label class="flex items-center space-x-2 text-xs text-slate-700">
+                                            <input type="radio" name="overall-champ-split" value="separated" class="w-3 h-3">
+                                            <span>Separated by Gender</span>
+                                        </label>
+                                        <div class="mt-2">
+                                            <span class="text-[10px] text-slate-500 font-bold uppercase block mb-1">Groups to Include:</span>
+                                            <div id="overall-champ-groups" class="text-xs space-y-1 max-h-32 overflow-y-auto w-full">
+                                                <em class="text-slate-400">Add Age Groups below to select them here.</em>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -393,6 +427,10 @@
                              <button id="back-to-lobby-btn-dash" class="text-xs font-bold text-slate-400 hover:text-slate-600 mb-1 uppercase tracking-wide">← Lobby</button>
                              <h2 id="dashboard-title" class="text-3xl md:text-4xl font-extrabold text-slate-900 tracking-tight"></h2>
                              <p id="competition-summary" class="text-sm font-medium text-blue-600 mt-1"></p>
+                             <div id="dashboard-organizer-info" class="hidden mt-2 p-2 bg-slate-50 border border-slate-200 rounded text-xs font-mono text-slate-600">
+                                 <span class="font-bold mr-1">Organizer:</span> <span id="dash-org-name"></span> &nbsp;|&nbsp; 
+                                 <span class="font-bold mr-1">Email:</span> <span id="dash-org-email"></span>
+                             </div>
                         </div>
                     </div>
                     
@@ -986,6 +1024,16 @@
                         <input type="text" id="admin-edit-user-mobile" class="w-full border border-slate-300 rounded-lg p-2 outline-none">
                     </div>
                     <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">Gender</label>
+                        <select id="admin-edit-user-gender" class="w-full border border-slate-300 rounded-lg p-2 outline-none">
+                            <option value="">Select Gender...</option>
+                            <option value="Men">Men</option>
+                            <option value="Women">Women</option>
+                            <option value="Boys">Boys</option>
+                            <option value="Girls">Girls</option>
+                        </select>
+                    </div>
+                    <div>
                         <label class="block text-sm font-semibold text-slate-700 mb-1">DOB</label>
                         <input type="date" id="admin-edit-user-dob" class="w-full border border-slate-300 rounded-lg p-2 outline-none">
                     </div>
@@ -1002,6 +1050,10 @@
                     <div>
                         <label class="block text-sm font-semibold text-slate-700 mb-1">Mumbai ID</label>
                         <input type="text" id="admin-edit-user-mumbaiId" class="w-full border border-slate-300 rounded-lg p-2 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">District / City</label>
+                        <input type="text" id="admin-edit-user-district" class="w-full border border-slate-300 rounded-lg p-2 outline-none">
                     </div>
                     <div class="col-span-2">
                         <label class="block text-sm font-semibold text-slate-700 mb-1">Address (if team)</label>
