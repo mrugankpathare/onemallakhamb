@@ -263,8 +263,12 @@ async function syncPlayerProfileToRoster(profileData, userEmail) {
     if (!snap.empty) {
         const teamDoc = snap.docs[0];
         let pendingRequests = teamDoc.data().pendingRequests || []; 
+        let roster = teamDoc.data().roster || [];
         
-        if (!pendingRequests.find(p => p.email === userEmail)) {
+        // Prevent duplicate requests and avoid pending if they are already on the roster
+        if (!roster.find(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase()) && 
+            !pendingRequests.find(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase())) {
+            
             pendingRequests.push({
                 name: profileData.name,
                 dob: profileData.dob,
@@ -302,6 +306,14 @@ async function autoLinkPlayerToTeam(userEmail, userUid) {
             userProfile.team = matchedTeam;
             userProfile.teamStatus = 'approved';
         }
+    } else if (userProfile && userProfile.teamStatus === 'approved' && userProfile.team && userProfile.team !== 'No-Team-Selected') {
+        // Demote player if they think they are on a team, but the team's actual roster does not have them
+        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, userUid), { 
+            teamStatus: 'removed',
+            team: 'No-Team-Selected'
+        }, { merge: true });
+        userProfile.teamStatus = 'removed';
+        userProfile.team = 'No-Team-Selected';
     }
 }
 
@@ -358,7 +370,7 @@ window.approvePlayerRequest = async (teamUid, index, playerEmail) => {
     renderUserDashboard();
 };
 
-window.rejectPlayerRequest = async (teamUid, index) => {
+window.rejectPlayerRequest = async (teamUid, index, playerEmail) => {
     if (!userProfile || !userProfile.pendingRequests) return;
     if (!confirm("Are you sure you want to reject this request?")) return;
     
@@ -367,6 +379,15 @@ window.rejectPlayerRequest = async (teamUid, index) => {
     await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { 
         pendingRequests: userProfile.pendingRequests
     }, { merge: true });
+    
+    if (playerEmail) {
+        const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
+        const qU = query(usersRef, where("email", "==", playerEmail));
+        const snapU = await getDocs(qU);
+        if (!snapU.empty) {
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), { teamStatus: 'rejected', team: 'No-Team-Selected' }, { merge: true });
+        }
+    }
     
     renderUserDashboard();
 };
@@ -393,21 +414,43 @@ window.deleteRosterPlayer = async (index) => {
     if (!userProfile || !userProfile.roster) return;
     if (!confirm(`Are you sure you want to remove ${userProfile.roster[index].name} from your roster?`)) return;
     
+    const p = userProfile.roster[index];
     userProfile.roster.splice(index, 1);
     try {
         await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: userProfile.roster }, { merge: true });
+        
+        // Update player doc
+        if (p.email) {
+            const qU = query(collection(db, `/artifacts/${__app_id}/public/data/users`), where("email", "==", p.email));
+            const snapU = await getDocs(qU);
+            if (!snapU.empty) {
+                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), { teamStatus: 'removed', team: 'No-Team-Selected' }, { merge: true });
+            }
+        }
+        
         renderUserDashboard(); 
     } catch(e) {
         alert("Error removing player.");
     }
 };
 
-window.deleteAdminRosterPlayer = (uid, index) => {
+window.deleteAdminRosterPlayer = async (uid, index) => {
     const t = adminTeamsList.find(x => x.uid === uid);
     if (!t || !t.roster) return;
     if (!confirm(`Remove ${t.roster[index].name} from ${t.name}?`)) return;
 
+    const pEmail = t.roster[index].email;
     t.roster.splice(index, 1);
+    
+    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), { roster: t.roster }, { merge: true });
+
+    if (pEmail) {
+        const qU = query(collection(db, `/artifacts/${__app_id}/public/data/users`), where("email", "==", pEmail));
+        const snapU = await getDocs(qU);
+        if (!snapU.empty) {
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), { teamStatus: 'removed', team: 'No-Team-Selected' }, { merge: true });
+        }
+    }
     
     const rosterUl = document.getElementById('admin-team-edit-roster');
     if (t.roster.length > 0) {
@@ -456,7 +499,10 @@ window.deleteAdminPlayer = async (uid, index, source) => {
             const uDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid));
             if (uDoc.exists()) {
                 const data = uDoc.data();
-                if(data.roster) {
+                if(source === 'Pending Request' && data.pendingRequests) {
+                    data.pendingRequests.splice(index, 1);
+                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), {pendingRequests: data.pendingRequests}, {merge: true});
+                } else if(data.roster) {
                     data.roster.splice(index, 1);
                     await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), {roster: data.roster}, {merge: true});
                 }
@@ -490,7 +536,8 @@ window.mergeAdminPlayer = async (uid, index, source) => {
                     team: data.name,
                     name: data.roster[index].name,
                     dob: data.roster[index].dob,
-                    gender: data.roster[index].gender
+                    gender: data.roster[index].gender,
+                    teamStatus: 'approved'
                 }, {merge: true});
             }
             alert("Merged successfully! Both profiles are now synced.");
@@ -1437,11 +1484,20 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
         profileData.team = team;
         profileData.mumbaiId = document.getElementById('prof-mumbai-id').value.trim();
 
-        if (userProfile && userProfile.team !== team) {
-            profileData.teamStatus = 'pending';
-            await removePlayerFromOldTeam(userProfile.team, currentUser.email);
-        } else if (!userProfile || !userProfile.team) {
-            profileData.teamStatus = 'pending';
+        if (team && team !== 'No-Team-Selected' && team !== 'Other') {
+            if (userProfile && userProfile.team !== team) {
+                profileData.teamStatus = 'pending';
+                await removePlayerFromOldTeam(userProfile.team, currentUser.email);
+            } else if (!userProfile || !userProfile.team || !userProfile.teamStatus) {
+                profileData.teamStatus = 'pending';
+            } else {
+                profileData.teamStatus = userProfile.teamStatus; 
+            }
+        } else {
+            profileData.teamStatus = 'none';
+            if (userProfile && userProfile.team) {
+                await removePlayerFromOldTeam(userProfile.team, currentUser.email);
+            }
         }
 
         if (!profileData.dob || !profileData.mobile || !profileData.aadhar || !profileData.team || !profileData.gender) {
@@ -1542,7 +1598,7 @@ function renderUserDashboard() {
                                     <td class="px-4 py-3 text-slate-600">${a.email || '<span class="text-slate-400 italic text-xs">No Email</span>'}</td>
                                     <td class="px-4 py-3 text-right">
                                         <button onclick="approvePlayerRequest('${currentUser.uid}', ${idx}, '${a.email}')" class="text-emerald-600 hover:text-emerald-800 font-bold px-2 text-xs">Approve</button>
-                                        <button onclick="rejectPlayerRequest('${currentUser.uid}', ${idx})" class="text-red-500 hover:text-red-700 font-bold px-2 text-xs">Reject</button>
+                                        <button onclick="rejectPlayerRequest('${currentUser.uid}', ${idx}, '${a.email}')" class="text-red-500 hover:text-red-700 font-bold px-2 text-xs">Reject</button>
                                     </td>
                                 </tr>
                             `).join('')}
@@ -1598,7 +1654,7 @@ function renderUserDashboard() {
                         </div>
                     </div>
                 `;
-            } else {
+            } else if (userProfile.teamStatus === 'pending') {
                 activeBanner = `
                     <div class="bg-amber-50 border border-amber-200 p-5 rounded-2xl mb-6 flex items-center gap-4 shadow-sm">
                         <div class="w-12 h-12 bg-amber-100 text-amber-600 rounded-full flex items-center justify-center shrink-0 shadow-inner">
@@ -1608,6 +1664,20 @@ function renderUserDashboard() {
                             <h4 class="text-amber-800 font-extrabold text-base">Pending Approval</h4>
                             <p class="text-amber-600 text-sm font-medium mt-0.5">Your request to join <strong class="text-amber-800 uppercase tracking-wide bg-amber-100/50 px-2 py-0.5 rounded">${userProfile.team}</strong> is pending. You will not appear on their active roster until the coach approves it.</p>
                         </div>
+                    </div>
+                `;
+            } else if (userProfile.teamStatus === 'rejected') {
+                activeBanner = `
+                    <div class="bg-red-50 border border-red-200 p-5 rounded-2xl mb-6 shadow-sm">
+                        <h4 class="text-red-800 font-extrabold text-base">Request Rejected</h4>
+                        <p class="text-red-600 text-sm mt-0.5">Your request to join <strong>${userProfile.team}</strong> was declined by the coach. Please update your profile to select the correct team.</p>
+                    </div>
+                `;
+            } else if (userProfile.teamStatus === 'removed') {
+                activeBanner = `
+                    <div class="bg-red-50 border border-red-200 p-5 rounded-2xl mb-6 shadow-sm">
+                        <h4 class="text-red-800 font-extrabold text-base">Removed from Team</h4>
+                        <p class="text-red-600 text-sm mt-0.5">You were removed from the active roster of your previous team. Please update your profile.</p>
                     </div>
                 `;
             }
@@ -2453,7 +2523,7 @@ function renderDuplicateModal(duplicates) {
             </td>
             <td class="p-3 text-slate-700 bg-amber-50">
                 <span class="block text-xs text-amber-600 uppercase font-bold">Existing System Match</span>
-                ${d.match.name} <br><span class="text-xs text-slate-500">DOB: ${d.match.dob || 'N/A'} | Team: ${d.match.teamName || 'Unknown'}</span>
+                ${d.match.name} <br><span class="text-xs text-slate-500">DOB: ${d.match.dob || 'N/A'} | Team: ${d.match.teamName || 'Unknown'} ${d.match.isPending ? '(Pending)' : ''}</span>
             </td>
             <td class="p-3 text-right">
                 <select class="dup-action-select border border-slate-300 rounded p-2 text-sm" data-index="${index}">
@@ -2483,7 +2553,8 @@ async function finalizeCSVImport(validAthletes, uniqueGroupsMap, teamRostersToSy
                     role: 'team',
                     name: tName,
                     email: '',
-                    roster: players.map(p => ({...p, addedAt: Date.now()}))
+                    roster: players.map(p => ({...p, addedAt: Date.now()})),
+                    pendingRequests: []
                 });
             } else {
                 await syncPlayersToTeamRoster(tName, players);
@@ -2576,7 +2647,7 @@ if (csvImportBtn) {
         csvImportBtn.textContent = "Checking Duplicates...";
         document.getElementById('csv-upload-error').classList.add('hidden');
 
-        // Fetch Global Players
+        // Fetch Global Players (including the new Pending logic)
         const globalPlayers = [];
         const usersSnap = await getDocs(collection(db, `/artifacts/${__app_id}/public/data/users`));
         usersSnap.forEach(doc => {
