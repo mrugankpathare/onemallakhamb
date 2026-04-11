@@ -261,22 +261,24 @@ async function syncPlayerProfileToRoster(profileData, userEmail) {
     const snap = await getDocs(qT);
     
     if (!snap.empty) {
-        const teamDoc = snap.docs[0];
-        let pendingRequests = teamDoc.data().pendingRequests || []; 
-        let roster = teamDoc.data().roster || [];
-        
-        // Prevent duplicate requests and avoid pending if they are already on the roster
-        if (!roster.find(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase()) && 
-            !pendingRequests.find(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase())) {
+        // Iterate through all matched team documents to ensure the request isn't lost on an orphaned duplicate
+        for (const teamDoc of snap.docs) {
+            let pendingRequests = teamDoc.data().pendingRequests || []; 
+            let roster = teamDoc.data().roster || [];
             
-            pendingRequests.push({
-                name: profileData.name,
-                dob: profileData.dob,
-                gender: profileData.gender,
-                email: userEmail,
-                requestedAt: Date.now()
-            });
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), { pendingRequests }, { merge: true });
+            // Prevent duplicate requests and avoid pending if they are already on the roster
+            if (!roster.find(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase()) && 
+                !pendingRequests.find(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase())) {
+                
+                pendingRequests.push({
+                    name: profileData.name,
+                    dob: profileData.dob,
+                    gender: profileData.gender,
+                    email: userEmail,
+                    requestedAt: Date.now()
+                });
+                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), { pendingRequests }, { merge: true });
+            }
         }
     }
 }
@@ -419,7 +421,7 @@ window.deleteRosterPlayer = async (index) => {
     try {
         await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: userProfile.roster }, { merge: true });
         
-        // Update player doc
+        // Update player doc so their dashboard shows they were removed
         if (p.email) {
             const qU = query(collection(db, `/artifacts/${__app_id}/public/data/users`), where("email", "==", p.email));
             const snapU = await getDocs(qU);
@@ -1347,6 +1349,11 @@ async function loadProfileForEditing() {
     document.getElementById('prof-email').value = currentUser.email;
 
     try {
+        const freshDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid));
+        if (freshDoc.exists()) {
+            userProfile = freshDoc.data();
+        }
+
         const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
         const qTeams = query(usersRef, where("role", "==", "team"));
         const teamSnap = await getDocs(qTeams);
@@ -3344,6 +3351,46 @@ async function initializeAppWithAuth() {
 
                         await setDoc(userDocRef, updateData, { merge: true });
                         await deleteDoc(preRegRef); 
+                    }
+                    
+                    // --- NEW: MIGRATION FOR ORPHANED CSV/ADMIN TEAMS ---
+                    // If the admin created a team via CSV and later assigned an email, 
+                    // it created an orphaned document with a random UID. 
+                    // This pulls that orphaned document over to the coach's REAL Google UID.
+                    const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
+                    const qEmail = query(usersRef, where("email", "==", emailForSync));
+                    const emailSnap = await getDocs(qEmail);
+                    
+                    if (!emailSnap.empty) {
+                        // Find any docs that match the email but aren't the current user's UID
+                        const matchedDocs = emailSnap.docs.filter(d => d.id !== user.uid);
+                        for (const matchedDoc of matchedDocs) {
+                            const dataToMove = matchedDoc.data();
+                            
+                            const realUserDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid));
+                            if (realUserDoc.exists()) {
+                                const realData = realUserDoc.data();
+                                const mergedRoster = [...(realData.roster || []), ...(dataToMove.roster || [])];
+                                const mergedPending = [...(realData.pendingRequests || []), ...(dataToMove.pendingRequests || [])];
+                                
+                                // Deduplicate players by name
+                                const uniqueRoster = Array.from(new Map(mergedRoster.map(item => [item.name.toLowerCase(), item])).values());
+                                const uniquePending = Array.from(new Map(mergedPending.map(item => [item.name.toLowerCase(), item])).values());
+                                
+                                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), {
+                                    ...dataToMove,
+                                    ...realData, 
+                                    roster: uniqueRoster,
+                                    pendingRequests: uniquePending,
+                                    role: 'team' 
+                                }, { merge: true });
+                            } else {
+                                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), dataToMove, { merge: true });
+                            }
+                            
+                            // Delete the orphaned document
+                            await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, matchedDoc.id));
+                        }
                     }
                 }
 
