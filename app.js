@@ -251,6 +251,53 @@ async function syncPlayersToTeamRoster(teamName, playersArray) {
     }
 }
 
+async function syncPlayerProfileToRoster(profileData, userEmail) {
+    if (profileData.role !== 'player' && profileData.role !== 'coach') return;
+    const teamName = profileData.team;
+    if (!teamName || teamName === 'Other' || teamName === 'No-Team-Selected') return;
+
+    const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
+    const qT = query(usersRef, where("role", "==", "team"), where("name", "==", teamName));
+    const snap = await getDocs(qT);
+    
+    if (!snap.empty) {
+        const teamDoc = snap.docs[0];
+        let roster = teamDoc.data().roster || [];
+        let found = false;
+
+        let pIndex = roster.findIndex(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase());
+        if (pIndex === -1) {
+            pIndex = roster.findIndex(p => p.name.toLowerCase() === profileData.name.toLowerCase());
+        }
+
+        if (pIndex > -1) {
+            roster[pIndex] = {
+                ...roster[pIndex],
+                name: profileData.name,
+                dob: profileData.dob,
+                gender: profileData.gender,
+                email: userEmail
+            };
+            found = true;
+        } else {
+            roster.push({
+                name: profileData.name,
+                dob: profileData.dob,
+                gender: profileData.gender,
+                email: userEmail,
+                addedAt: Date.now()
+            });
+            found = true;
+        }
+
+        if (found) {
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), { roster }, { merge: true });
+            // update local cache
+            if(allTeamRosters[teamName]) allTeamRosters[teamName].roster = roster;
+        }
+    }
+}
+
 // --- Roster Management (Global Scope for HTML onClick) ---
 window.editRosterPlayer = (index) => {
     if (!userProfile || !userProfile.roster) return;
@@ -313,6 +360,73 @@ window.deleteAdminTeam = async (uid, teamName) => {
         alert("Error deleting team: " + e.message);
     }
 };
+
+window.viewPlayerDetails = (name, dob, team, email, source, uid) => {
+    const modal = document.getElementById('admin-player-details-modal');
+    const content = document.getElementById('admin-player-details-content');
+    content.innerHTML = `
+        <div class="flex border-b border-slate-100 pb-2"><span class="w-1/3 font-bold">Name:</span> <span class="w-2/3">${name}</span></div>
+        <div class="flex border-b border-slate-100 py-2"><span class="w-1/3 font-bold">DOB:</span> <span class="w-2/3">${dob}</span></div>
+        <div class="flex border-b border-slate-100 py-2"><span class="w-1/3 font-bold">Team:</span> <span class="w-2/3">${team}</span></div>
+        <div class="flex border-b border-slate-100 py-2"><span class="w-1/3 font-bold">Email:</span> <span class="w-2/3">${email}</span></div>
+        <div class="flex border-b border-slate-100 py-2"><span class="w-1/3 font-bold">Source:</span> <span class="w-2/3 bg-slate-100 px-2 rounded w-max">${source}</span></div>
+    `;
+    modal.classList.add('active');
+}
+
+window.deleteAdminPlayer = async (uid, index, source) => {
+    if (!confirm("Are you sure you want to delete this player?")) return;
+    try {
+        if (source === 'User Profile') {
+            await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid));
+        } else {
+            const uDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid));
+            if (uDoc.exists()) {
+                const data = uDoc.data();
+                if(data.roster) {
+                    data.roster.splice(index, 1);
+                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), {roster: data.roster}, {merge: true});
+                }
+            }
+        }
+        loadAdminPlayers();
+    } catch(e) { alert("Error deleting player."); }
+}
+
+window.mergeAdminPlayer = async (uid, index, source) => {
+    const targetEmail = prompt("Enter the exact email of the User Profile to link this player to:");
+    if (!targetEmail) return;
+    
+    if (source === 'User Profile') {
+        alert("This is an actual user profile. If you wish to change their team or details, please use the 'Users' tab directly.");
+        return;
+    }
+    
+    try {
+        const uDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid));
+        if (uDoc.exists()) {
+            const data = uDoc.data();
+            data.roster[index].email = targetEmail;
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), {roster: data.roster}, {merge: true});
+
+            const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
+            const qU = query(usersRef, where("email", "==", targetEmail));
+            const snapU = await getDocs(qU);
+            if (!snapU.empty) {
+                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), {
+                    team: data.name,
+                    name: data.roster[index].name,
+                    dob: data.roster[index].dob,
+                    gender: data.roster[index].gender
+                }, {merge: true});
+            }
+            alert("Merged successfully! Both profiles are now synced.");
+            loadAdminPlayers();
+        }
+    } catch(e) {
+        alert("Error merging players: " + e.message);
+    }
+}
 
 
 // --- Core Functions ---
@@ -1024,12 +1138,10 @@ if (profTeamSelect) {
 
 document.getElementById('profile-role').addEventListener('change', updateProfileFormVisibility);
 
-async function initLocationDropdowns() {
+async function loadLocationData(country, state, district) {
     const countrySel = document.getElementById('prof-country');
     const stateSel = document.getElementById('prof-state');
     const districtSel = document.getElementById('prof-district');
-    
-    if (!countrySel || !stateSel || !districtSel) return;
 
     try {
         const res = await fetch('https://countriesnow.space/api/v0.1/countries/states');
@@ -1041,52 +1153,71 @@ async function initLocationDropdowns() {
             '<option value="Other">Other</option>';
         countrySel.disabled = false;
 
-        countrySel.addEventListener('change', () => {
-            if (countrySel.value === 'Other') return;
-            const countryObj = globalLocationData.find(c => c.name === countrySel.value);
+        if (country) {
+            if (globalLocationData.find(c => c.name === country)) {
+                countrySel.value = country;
+            } else {
+                countrySel.value = 'Other';
+                document.getElementById('prof-country-custom').value = country;
+                document.getElementById('prof-country-custom').classList.remove('hidden');
+            }
+            
+            const countryObj = globalLocationData.find(c => c.name === country);
             if (countryObj && countryObj.states.length > 0) {
                 stateSel.innerHTML = '<option value="" disabled selected>Select State</option>' + 
                     countryObj.states.map(s => `<option value="${s.name}">${s.name}</option>`).join('') +
                     '<option value="Other">Other</option>';
                 stateSel.disabled = false;
-            } else {
-                stateSel.innerHTML = '<option value="Other">Other</option>';
-                stateSel.disabled = false;
             }
-            districtSel.innerHTML = '<option value="" disabled selected>Select State First...</option>';
-            districtSel.disabled = true;
-        });
 
-        stateSel.addEventListener('change', async () => {
-            if (stateSel.value === 'Other') return;
-            districtSel.innerHTML = '<option value="" disabled selected>Loading Cities...</option>';
-            try {
-                const resCity = await fetch('https://countriesnow.space/api/v0.1/countries/state/cities', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ country: countrySel.value, state: stateSel.value })
-                });
-                const cityJson = await resCity.json();
-                if (cityJson.data && cityJson.data.length > 0) {
-                    districtSel.innerHTML = '<option value="" disabled selected>Select District/City</option>' + 
-                        cityJson.data.map(c => `<option value="${c}">${c}</option>`).join('') +
-                        '<option value="Other">Other</option>';
-                    districtSel.disabled = false;
+            if (state) {
+                if (countryObj && countryObj.states.find(s => s.name === state)) {
+                    stateSel.value = state;
                 } else {
+                    stateSel.value = 'Other';
+                    document.getElementById('prof-state-custom').value = state;
+                    document.getElementById('prof-state-custom').classList.remove('hidden');
+                }
+
+                try {
+                    const resCity = await fetch('https://countriesnow.space/api/v0.1/countries/state/cities', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ country: country, state: state })
+                    });
+                    const cityJson = await resCity.json();
+                    
+                    if (cityJson.data && cityJson.data.length > 0) {
+                        districtSel.innerHTML = '<option value="" disabled selected>Select District/City</option>' + 
+                            cityJson.data.map(c => `<option value="${c}">${c}</option>`).join('') +
+                            '<option value="Other">Other</option>';
+                        districtSel.disabled = false;
+                    } else {
+                        districtSel.innerHTML = '<option value="Other">Other</option>';
+                        districtSel.disabled = false;
+                    }
+
+                    if (district) {
+                        if (cityJson.data && cityJson.data.includes(district)) {
+                            districtSel.value = district;
+                        } else {
+                            districtSel.value = 'Other';
+                            document.getElementById('prof-district-custom').value = district;
+                            document.getElementById('prof-district-custom').classList.remove('hidden');
+                        }
+                    }
+                } catch(e) {
                     districtSel.innerHTML = '<option value="Other">Other</option>';
                     districtSel.disabled = false;
                 }
-            } catch(e) {
-                districtSel.innerHTML = '<option value="Other">Other</option>';
-                districtSel.disabled = false;
             }
-        });
-
+        }
     } catch(e) {
         countrySel.innerHTML = '<option value="Other">Other (Offline)</option>';
         stateSel.innerHTML = '<option value="Other">Other</option>';
         districtSel.innerHTML = '<option value="Other">Other</option>';
     }
+    checkMumbaiDistrict();
 }
 
 async function loadProfileForEditing() {
@@ -1094,8 +1225,6 @@ async function loadProfileForEditing() {
     document.getElementById('profile-error').classList.add('hidden');
     document.getElementById('profile-success').classList.add('hidden');
     document.getElementById('prof-email').value = currentUser.email;
-
-    initLocationDropdowns();
 
     try {
         const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
@@ -1144,15 +1273,11 @@ async function loadProfileForEditing() {
             document.getElementById('prof-aadhar').value = userProfile.aadhar || '';
             document.getElementById('prof-gender').value = userProfile.gender || '';
             
-            setTimeout(() => {
-                if (userProfile.country) { document.getElementById('prof-country').value = userProfile.country; document.getElementById('prof-country').dispatchEvent(new Event('change')); }
-                setTimeout(() => {
-                    if (userProfile.state) { document.getElementById('prof-state').value = userProfile.state; document.getElementById('prof-state').dispatchEvent(new Event('change')); }
-                    setTimeout(() => {
-                        if (userProfile.district) document.getElementById('prof-district').value = userProfile.district;
-                    }, 800);
-                }, 800);
-            }, 800);
+            if (userProfile.country) { 
+                await loadLocationData(userProfile.country, userProfile.state, userProfile.district);
+            } else {
+                await loadLocationData();
+            }
             
             if(userProfile.team) {
                 const teamOptExists = Array.from(profTeamSelect.options).some(opt => opt.value === userProfile.team);
@@ -1175,6 +1300,7 @@ async function loadProfileForEditing() {
 
             renderUserDashboard();
         } else {
+            await loadLocationData();
             document.getElementById('profile-header-title').textContent = "Complete Your Profile";
             document.getElementById('profile-role').disabled = false;
             document.getElementById('profile-admin-notice').classList.add('hidden');
@@ -1255,8 +1381,11 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
         document.getElementById('save-profile-btn').disabled = true;
 
         await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), profileData, { merge: true });
-        
         userProfile = userProfile ? { ...userProfile, ...profileData } : profileData;
+        
+        if (role === 'player' || role === 'coach') {
+            await syncPlayerProfileToRoster(profileData, currentUser.email);
+        }
         
         updateAuthUI(currentUser);
         listenForCompetitions(); 
@@ -2051,6 +2180,8 @@ async function loadAdminPlayers() {
         const data = doc.data();
         if (data.role === 'player') {
             allPlayers.push({
+                uid: doc.id,
+                index: null,
                 name: data.name,
                 dob: data.dob || 'N/A',
                 team: data.team || 'No-Team-Selected',
@@ -2059,8 +2190,10 @@ async function loadAdminPlayers() {
             });
         }
         if (data.role === 'team' && data.roster) {
-            data.roster.forEach(r => {
+            data.roster.forEach((r, i) => {
                 allPlayers.push({
+                    uid: doc.id,
+                    index: i,
                     name: r.name,
                     dob: r.dob || 'N/A',
                     team: data.name,
@@ -2084,6 +2217,11 @@ async function loadAdminPlayers() {
                 <td class="p-3">${p.team}</td>
                 <td class="p-3 text-xs text-slate-500">${p.email}</td>
                 <td class="p-3 text-xs text-slate-500"><span class="bg-slate-100 px-2 py-1 rounded">${p.source}</span></td>
+                <td class="p-3 text-right whitespace-nowrap">
+                    <button class="text-blue-500 hover:text-blue-700 font-bold px-1.5 py-1 text-xs" onclick="viewPlayerDetails('${p.name}', '${p.dob}', '${p.team}', '${p.email}', '${p.source}', '${p.uid}')">Details</button>
+                    ${p.source === 'Team Roster' ? `<button class="text-indigo-500 hover:text-indigo-700 font-bold px-1.5 py-1 text-xs" onclick="mergeAdminPlayer('${p.uid}', ${p.index}, '${p.source}')">Merge</button>` : ''}
+                    <button class="text-red-500 hover:text-red-700 font-bold px-1.5 py-1 text-xs" onclick="deleteAdminPlayer('${p.uid}', ${p.index}, '${p.source}')">Delete</button>
+                </td>
             </tr>
         `).join('');
     };
