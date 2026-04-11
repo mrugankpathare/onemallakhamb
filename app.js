@@ -262,41 +262,114 @@ async function syncPlayerProfileToRoster(profileData, userEmail) {
     
     if (!snap.empty) {
         const teamDoc = snap.docs[0];
-        let roster = teamDoc.data().roster || [];
-        let found = false;
-
-        let pIndex = roster.findIndex(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase());
-        if (pIndex === -1) {
-            pIndex = roster.findIndex(p => p.name.toLowerCase() === profileData.name.toLowerCase());
-        }
-
-        if (pIndex > -1) {
-            roster[pIndex] = {
-                ...roster[pIndex],
-                name: profileData.name,
-                dob: profileData.dob,
-                gender: profileData.gender,
-                email: userEmail
-            };
-            found = true;
-        } else {
-            roster.push({
+        let pendingRequests = teamDoc.data().pendingRequests || []; 
+        
+        if (!pendingRequests.find(p => p.email === userEmail)) {
+            pendingRequests.push({
                 name: profileData.name,
                 dob: profileData.dob,
                 gender: profileData.gender,
                 email: userEmail,
-                addedAt: Date.now()
+                requestedAt: Date.now()
             });
-            found = true;
-        }
-
-        if (found) {
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), { roster }, { merge: true });
-            // update local cache
-            if(allTeamRosters[teamName]) allTeamRosters[teamName].roster = roster;
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), { pendingRequests }, { merge: true });
         }
     }
 }
+
+async function autoLinkPlayerToTeam(userEmail, userUid) {
+    const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
+    const qTeams = query(usersRef, where("role", "==", "team"));
+    const teamSnap = await getDocs(qTeams);
+    
+    let matchedTeam = null;
+
+    teamSnap.docs.forEach(doc => {
+        const roster = doc.data().roster || [];
+        const found = roster.find(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase());
+        if (found) {
+            matchedTeam = doc.data().name;
+        }
+    });
+
+    if (matchedTeam) {
+        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, userUid), { 
+            team: matchedTeam,
+            teamStatus: 'approved'
+        }, { merge: true });
+        
+        if (userProfile) {
+            userProfile.team = matchedTeam;
+            userProfile.teamStatus = 'approved';
+        }
+    }
+}
+
+async function removePlayerFromOldTeam(oldTeamName, userEmail) {
+    if (!oldTeamName || oldTeamName === 'Other' || oldTeamName === 'No-Team-Selected') return;
+    
+    const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
+    const qT = query(usersRef, where("role", "==", "team"), where("name", "==", oldTeamName));
+    const snap = await getDocs(qT);
+    
+    if (!snap.empty) {
+        const teamDoc = snap.docs[0];
+        let roster = teamDoc.data().roster || [];
+        let pending = teamDoc.data().pendingRequests || [];
+        
+        roster = roster.filter(p => p.email !== userEmail);
+        pending = pending.filter(p => p.email !== userEmail);
+        
+        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), { roster, pendingRequests: pending }, { merge: true });
+        
+        if(allTeamRosters[oldTeamName]) allTeamRosters[oldTeamName].roster = roster;
+    }
+}
+
+window.approvePlayerRequest = async (teamUid, index, playerEmail) => {
+    if (!userProfile || !userProfile.pendingRequests) return;
+    const p = userProfile.pendingRequests[index];
+    
+    const roster = userProfile.roster || [];
+    roster.push({
+        name: p.name,
+        dob: p.dob,
+        gender: p.gender,
+        email: p.email,
+        addedAt: Date.now()
+    });
+    
+    userProfile.pendingRequests.splice(index, 1);
+    
+    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { 
+        roster: roster,
+        pendingRequests: userProfile.pendingRequests
+    }, { merge: true });
+    
+    userProfile.roster = roster;
+    
+    const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
+    const qU = query(usersRef, where("email", "==", playerEmail));
+    const snapU = await getDocs(qU);
+    if (!snapU.empty) {
+        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), { teamStatus: 'approved' }, { merge: true });
+    }
+    
+    renderUserDashboard();
+};
+
+window.rejectPlayerRequest = async (teamUid, index) => {
+    if (!userProfile || !userProfile.pendingRequests) return;
+    if (!confirm("Are you sure you want to reject this request?")) return;
+    
+    userProfile.pendingRequests.splice(index, 1);
+    
+    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { 
+        pendingRequests: userProfile.pendingRequests
+    }, { merge: true });
+    
+    renderUserDashboard();
+};
 
 // --- Roster Management (Global Scope for HTML onClick) ---
 window.editRosterPlayer = (index) => {
@@ -1364,6 +1437,13 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
         profileData.team = team;
         profileData.mumbaiId = document.getElementById('prof-mumbai-id').value.trim();
 
+        if (userProfile && userProfile.team !== team) {
+            profileData.teamStatus = 'pending';
+            await removePlayerFromOldTeam(userProfile.team, currentUser.email);
+        } else if (!userProfile || !userProfile.team) {
+            profileData.teamStatus = 'pending';
+        }
+
         if (!profileData.dob || !profileData.mobile || !profileData.aadhar || !profileData.team || !profileData.gender) {
             errEl.textContent = "Please fill in all mandatory fields (*)."; errEl.classList.remove('hidden'); return;
         }
@@ -1441,6 +1521,37 @@ function renderUserDashboard() {
             </div>
         `;
 
+        const pending = userProfile.pendingRequests || [];
+        if (pending.length > 0) {
+            rosterHtml += `
+                <div class="mb-8 border border-amber-200 rounded-xl shadow-sm bg-white overflow-hidden">
+                    <div class="bg-amber-50 px-5 py-3 border-b border-amber-200 flex justify-between items-center">
+                        <h4 class="font-bold text-amber-900">Pending Player Approvals</h4>
+                        <span class="bg-amber-100 text-amber-800 text-xs font-black px-2 py-1 rounded-full">${pending.length}</span>
+                    </div>
+                    <table class="w-full text-sm text-left">
+                        <thead class="text-xs font-bold uppercase bg-amber-50/50 text-amber-800 border-b border-amber-100">
+                            <tr><th class="px-4 py-3">Name</th><th class="px-4 py-3">Gender</th><th class="px-4 py-3">DOB</th><th class="px-4 py-3">Email</th><th class="px-4 py-3 text-right">Actions</th></tr>
+                        </thead>
+                        <tbody class="divide-y divide-amber-100/50">
+                            ${pending.map((a, idx) => `
+                                <tr class="hover:bg-amber-50/30 transition-colors">
+                                    <td class="px-4 py-3 font-bold text-slate-800">${a.name}</td>
+                                    <td class="px-4 py-3 text-slate-600">${a.gender || 'Boys'}</td>
+                                    <td class="px-4 py-3 text-slate-600">${a.dob}</td>
+                                    <td class="px-4 py-3 text-slate-600">${a.email || '<span class="text-slate-400 italic text-xs">No Email</span>'}</td>
+                                    <td class="px-4 py-3 text-right">
+                                        <button onclick="approvePlayerRequest('${currentUser.uid}', ${idx}, '${a.email}')" class="text-emerald-600 hover:text-emerald-800 font-bold px-2 text-xs">Approve</button>
+                                        <button onclick="rejectPlayerRequest('${currentUser.uid}', ${idx})" class="text-red-500 hover:text-red-700 font-bold px-2 text-xs">Reject</button>
+                                    </td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+        }
+
         if (roster.length === 0) {
             rosterHtml += "<p class='text-slate-500 italic'>No athletes in roster yet. Add them above.</p>";
         } else {
@@ -1475,17 +1586,31 @@ function renderUserDashboard() {
         
         let activeBanner = '';
         if (userProfile.team && userProfile.team !== 'No-Team-Selected') {
-            activeBanner = `
-                <div class="bg-emerald-50 border border-emerald-200 p-5 rounded-2xl mb-6 flex items-center gap-4 shadow-sm">
-                    <div class="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center shrink-0 shadow-inner">
-                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+            if (userProfile.teamStatus === 'approved') {
+                activeBanner = `
+                    <div class="bg-emerald-50 border border-emerald-200 p-5 rounded-2xl mb-6 flex items-center gap-4 shadow-sm">
+                        <div class="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center shrink-0 shadow-inner">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        </div>
+                        <div>
+                            <h4 class="text-emerald-800 font-extrabold text-base">Active Player</h4>
+                            <p class="text-emerald-600 text-sm font-medium mt-0.5">You are officially synced as an active player for <strong class="text-emerald-800 uppercase tracking-wide bg-emerald-100/50 px-2 py-0.5 rounded">${userProfile.team}</strong>.</p>
+                        </div>
                     </div>
-                    <div>
-                        <h4 class="text-emerald-800 font-extrabold text-base">Active Player</h4>
-                        <p class="text-emerald-600 text-sm font-medium mt-0.5">You are officially synced as an active player for <strong class="text-emerald-800 uppercase tracking-wide bg-emerald-100/50 px-2 py-0.5 rounded">${userProfile.team}</strong>.</p>
+                `;
+            } else {
+                activeBanner = `
+                    <div class="bg-amber-50 border border-amber-200 p-5 rounded-2xl mb-6 flex items-center gap-4 shadow-sm">
+                        <div class="w-12 h-12 bg-amber-100 text-amber-600 rounded-full flex items-center justify-center shrink-0 shadow-inner">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        </div>
+                        <div>
+                            <h4 class="text-amber-800 font-extrabold text-base">Pending Approval</h4>
+                            <p class="text-amber-600 text-sm font-medium mt-0.5">Your request to join <strong class="text-amber-800 uppercase tracking-wide bg-amber-100/50 px-2 py-0.5 rounded">${userProfile.team}</strong> is pending. You will not appear on their active roster until the coach approves it.</p>
+                        </div>
                     </div>
-                </div>
-            `;
+                `;
+            }
         }
 
         content.innerHTML = activeBanner + "<p class='text-slate-500 italic'>Fetching your past competition scores...</p>";
@@ -2205,18 +2330,33 @@ async function loadAdminPlayers() {
                 email: data.email || 'N/A'
             });
         }
-        if (data.role === 'team' && data.roster) {
-            data.roster.forEach((r, i) => {
-                allPlayers.push({
-                    uid: doc.id,
-                    index: i,
-                    name: r.name,
-                    dob: r.dob || 'N/A',
-                    team: data.name,
-                    source: 'Team Roster',
-                    email: r.email || 'N/A'
+        if (data.role === 'team') {
+            if (data.roster) {
+                data.roster.forEach((r, i) => {
+                    allPlayers.push({
+                        uid: doc.id,
+                        index: i,
+                        name: r.name,
+                        dob: r.dob || 'N/A',
+                        team: data.name,
+                        source: 'Team Roster',
+                        email: r.email || 'N/A'
+                    });
                 });
-            });
+            }
+            if (data.pendingRequests) {
+                data.pendingRequests.forEach((r, i) => {
+                    allPlayers.push({
+                        uid: doc.id,
+                        index: i,
+                        name: r.name,
+                        dob: r.dob || 'N/A',
+                        team: data.name,
+                        source: 'Pending Request',
+                        email: r.email || 'N/A'
+                    });
+                });
+            }
         }
     });
 
@@ -2441,8 +2581,13 @@ if (csvImportBtn) {
         const usersSnap = await getDocs(collection(db, `/artifacts/${__app_id}/public/data/users`));
         usersSnap.forEach(doc => {
             const d = doc.data();
-            if (d.role === 'team' && d.roster) {
-                d.roster.forEach(r => globalPlayers.push({...r, uid: doc.id, isRoster: true, teamName: d.name}));
+            if (d.role === 'team') {
+                if (d.roster) {
+                    d.roster.forEach(r => globalPlayers.push({...r, uid: doc.id, isRoster: true, teamName: d.name}));
+                }
+                if (d.pendingRequests) {
+                    d.pendingRequests.forEach(r => globalPlayers.push({...r, uid: doc.id, isRoster: true, teamName: d.name, isPending: true}));
+                }
             } else if (d.role === 'player') {
                 globalPlayers.push({...d, uid: doc.id, isRoster: false});
             }
@@ -3141,6 +3286,9 @@ async function initializeAppWithAuth() {
                         loadProfileForEditing();
                         loadingOverlay.style.display = 'none';
                     } else {
+                        if (userProfile.role === 'player' || userProfile.role === 'coach') {
+                            await autoLinkPlayerToTeam(user.email, user.uid);
+                        }
                         updateAuthUI(user);
                         listenForCompetitions(); 
                         
