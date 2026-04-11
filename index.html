@@ -402,12 +402,13 @@
              </div>
 
              <section class="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100 mb-6 relative">
-                <div id="admin-organizer-info" class="absolute top-6 right-8 text-xs text-rose-600 font-bold mb-2 hidden bg-rose-50 px-3 py-1 rounded-full border border-rose-200"></div>
+                
                 <div class="flex flex-col xl:flex-row justify-between items-start gap-6">
                     <div class="flex gap-6 items-center">
                          <img id="dashboard-image" class="w-24 h-24 object-cover rounded-2xl shadow-md border border-slate-100 hidden" />
                          <div>
                              <button id="back-to-lobby-btn-dash" class="text-xs font-bold text-slate-400 hover:text-slate-600 mb-1 uppercase tracking-wide">← Lobby</button>
+                             <div id="admin-organizer-info" class="text-xs text-rose-600 font-bold mb-1 hidden inline-block bg-rose-50 px-3 py-1 rounded-full border border-rose-200 w-max"></div>
                              <h2 id="dashboard-title" class="text-3xl md:text-4xl font-extrabold text-slate-900 tracking-tight"></h2>
                              <p id="competition-summary" class="text-sm font-medium text-blue-600 mt-1"></p>
                         </div>
@@ -579,7 +580,7 @@
     </div>
 
     <div id="admin-players-modal" class="modal-overlay z-[60]">
-        <div class="bg-white rounded-2xl shadow-xl w-full max-w-5xl m-4 p-6 flex flex-col max-h-[90vh]">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-6xl m-4 p-6 flex flex-col max-h-[90vh]">
             <div class="flex justify-between items-center mb-6">
                 <div>
                     <h3 class="text-2xl font-bold text-slate-900">All Registered Players</h3>
@@ -593,7 +594,7 @@
             <div class="overflow-y-auto flex-grow border border-slate-200 rounded-xl shadow-inner bg-slate-50">
                 <table class="w-full text-sm text-left">
                     <thead class="text-xs font-bold uppercase bg-white text-slate-500 sticky top-0 border-b border-slate-200 shadow-sm z-10">
-                        <tr><th class="px-4 py-3">Name</th><th class="px-4 py-3">DOB</th><th class="px-4 py-3">Associated Team</th><th class="px-4 py-3">Email</th><th class="px-4 py-3">Source</th></tr>
+                        <tr><th class="px-4 py-3">Name</th><th class="px-4 py-3">DOB</th><th class="px-4 py-3">Associated Team</th><th class="px-4 py-3">Email</th><th class="px-4 py-3">Source</th><th class="px-4 py-3 text-right">Actions</th></tr>
                     </thead>
                     <tbody id="admin-players-tbody" class="divide-y divide-slate-100 bg-white"></tbody>
                 </table>
@@ -624,6 +625,17 @@
             <div class="mt-6 flex justify-end gap-3 pt-4 border-t border-slate-100">
                 <button id="admin-team-edit-cancel" class="text-slate-500 hover:text-slate-700 font-medium px-4">Cancel</button>
                 <button id="admin-team-edit-save" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-2 px-6 rounded-lg transition-colors">Save Details</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="admin-player-details-modal" class="modal-overlay z-[80]">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm m-4 p-6">
+            <h3 class="text-xl font-bold text-slate-900 mb-4">Player Details</h3>
+            <div id="admin-player-details-content" class="space-y-2 text-sm text-slate-700 mb-6">
+            </div>
+            <div class="flex justify-end gap-3">
+                <button onclick="document.getElementById('admin-player-details-modal').classList.remove('active')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 px-6 rounded-lg transition-colors">Close</button>
             </div>
         </div>
     </div>
