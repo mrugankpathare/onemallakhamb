@@ -22,7 +22,7 @@ let allTeamRosters = {};
 let currentGroupKey = null, currentCompetitionId = null;
 let confirmAction = null, db, auth, currentUser = null, userProfile = null;
 let competitions = [];
-let unsubscribeCompetition, unsubscribeLobby, unsubscribeBanner;
+let unsubscribeCompetition, unsubscribeLobby, unsubscribeBanner, unsubscribeUser;
 let competitionImageBase64 = null;
 let editingAthleteId = null;
 let editingCompImageBase64 = null;
@@ -261,29 +261,40 @@ async function syncPlayerProfileToRoster(profileData, userEmail) {
     const snap = await getDocs(qT);
     
     if (!snap.empty) {
-        // Iterate through all matched team documents to ensure the request isn't lost on an orphaned duplicate
         for (const teamDoc of snap.docs) {
             let pendingRequests = teamDoc.data().pendingRequests || []; 
             let roster = teamDoc.data().roster || [];
             
-            // Prevent duplicate requests and avoid pending if they are already on the roster
-            if (!roster.find(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase()) && 
-                !pendingRequests.find(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase())) {
-                
-                pendingRequests.push({
-                    name: profileData.name,
-                    dob: profileData.dob,
-                    gender: profileData.gender,
-                    email: userEmail,
-                    requestedAt: Date.now()
-                });
-                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), { pendingRequests }, { merge: true });
+            // Prevent duplicate requests and Auto-Approve if they are already in the roster (e.g. CSV import)
+            const existingInRoster = roster.find(p => 
+                (p.email && p.email.toLowerCase() === userEmail.toLowerCase()) || 
+                (p.name.toLowerCase() === profileData.name.toLowerCase())
+            );
+
+            if (existingInRoster) {
+                existingInRoster.email = userEmail;
+                existingInRoster.dob = profileData.dob;
+                existingInRoster.gender = profileData.gender;
+                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), { roster }, { merge: true });
+                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { teamStatus: 'approved' }, { merge: true });
+                if(userProfile) userProfile.teamStatus = 'approved';
+            } else {
+                if (!pendingRequests.find(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase())) {
+                    pendingRequests.push({
+                        name: profileData.name,
+                        dob: profileData.dob,
+                        gender: profileData.gender,
+                        email: userEmail,
+                        requestedAt: Date.now()
+                    });
+                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), { pendingRequests }, { merge: true });
+                }
             }
         }
     }
 }
 
-async function autoLinkPlayerToTeam(userEmail, userUid) {
+async function autoLinkPlayerToTeam(userEmail, userUid, currentSelectedTeam) {
     const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
     const qTeams = query(usersRef, where("role", "==", "team"));
     const teamSnap = await getDocs(qTeams);
@@ -293,29 +304,27 @@ async function autoLinkPlayerToTeam(userEmail, userUid) {
     teamSnap.docs.forEach(doc => {
         const roster = doc.data().roster || [];
         const found = roster.find(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase());
-        if (found) {
+        if (found && doc.data().name === currentSelectedTeam) {
             matchedTeam = doc.data().name;
         }
     });
 
     if (matchedTeam) {
-        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, userUid), { 
-            team: matchedTeam,
-            teamStatus: 'approved'
-        }, { merge: true });
-        
-        if (userProfile) {
-            userProfile.team = matchedTeam;
-            userProfile.teamStatus = 'approved';
+        if (userProfile && userProfile.teamStatus !== 'approved') {
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, userUid), { 
+                team: matchedTeam,
+                teamStatus: 'approved'
+            }, { merge: true });
         }
     } else if (userProfile && userProfile.teamStatus === 'approved' && userProfile.team && userProfile.team !== 'No-Team-Selected') {
-        // Demote player if they think they are on a team, but the team's actual roster does not have them
-        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, userUid), { 
-            teamStatus: 'removed',
-            team: 'No-Team-Selected'
-        }, { merge: true });
-        userProfile.teamStatus = 'removed';
-        userProfile.team = 'No-Team-Selected';
+        const qT = query(usersRef, where("role", "==", "team"), where("name", "==", userProfile.team));
+        const snap = await getDocs(qT);
+        if (!snap.empty) {
+             await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, userUid), { 
+                teamStatus: 'removed',
+                team: 'No-Team-Selected'
+            }, { merge: true });
+        }
     }
 }
 
@@ -368,8 +377,6 @@ window.approvePlayerRequest = async (teamUid, index, playerEmail) => {
     if (!snapU.empty) {
         await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), { teamStatus: 'approved' }, { merge: true });
     }
-    
-    renderUserDashboard();
 };
 
 window.rejectPlayerRequest = async (teamUid, index, playerEmail) => {
@@ -390,8 +397,6 @@ window.rejectPlayerRequest = async (teamUid, index, playerEmail) => {
             await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), { teamStatus: 'rejected', team: 'No-Team-Selected' }, { merge: true });
         }
     }
-    
-    renderUserDashboard();
 };
 
 // --- Roster Management (Global Scope for HTML onClick) ---
@@ -421,7 +426,6 @@ window.deleteRosterPlayer = async (index) => {
     try {
         await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: userProfile.roster }, { merge: true });
         
-        // Update player doc so their dashboard shows they were removed
         if (p.email) {
             const qU = query(collection(db, `/artifacts/${__app_id}/public/data/users`), where("email", "==", p.email));
             const snapU = await getDocs(qU);
@@ -429,8 +433,6 @@ window.deleteRosterPlayer = async (index) => {
                 await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), { teamStatus: 'removed', team: 'No-Team-Selected' }, { merge: true });
             }
         }
-        
-        renderUserDashboard(); 
     } catch(e) {
         alert("Error removing player.");
     }
@@ -3322,6 +3324,11 @@ async function initializeAppWithAuth() {
 
         onAuthStateChanged(auth, async user => {
             currentUser = user;
+            if (unsubscribeUser) {
+                unsubscribeUser();
+                unsubscribeUser = null;
+            }
+
             if (user) {
                 const emailForSync = user.email ? user.email.toLowerCase() : null;
                 if (emailForSync) {
@@ -3394,42 +3401,50 @@ async function initializeAppWithAuth() {
                     }
                 }
 
-                const userDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid));
-                if (userDoc.exists()) {
-                    userProfile = userDoc.data();
-                    
-                    if (!userProfile.role && user.email !== ADMIN_EMAIL) {
-                        updateAuthUI(user);
-                        switchPage('profile');
-                        loadProfileForEditing();
-                        loadingOverlay.style.display = 'none';
-                    } else {
-                        if (userProfile.role === 'player' || userProfile.role === 'coach') {
-                            await autoLinkPlayerToTeam(user.email, user.uid);
-                        }
-                        updateAuthUI(user);
-                        listenForCompetitions(); 
+                unsubscribeUser = onSnapshot(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), (userDocSnap) => {
+                    if (userDocSnap.exists()) {
+                        userProfile = userDocSnap.data();
                         
-                        if (registerCompId) {
-                            checkRegistrationAccess(registerCompId);
-                        } else if (pages.login.classList.contains('active') || pages.profile.classList.contains('active')) {
+                        if (!userProfile.role && user.email !== ADMIN_EMAIL) {
+                            updateAuthUI(user);
+                            if (!pages.profile.classList.contains('active')) {
+                                switchPage('profile');
+                                loadProfileForEditing();
+                            }
+                            loadingOverlay.style.display = 'none';
+                        } else {
+                            if (userProfile.role === 'player' || userProfile.role === 'coach') {
+                                autoLinkPlayerToTeam(user.email, user.uid, userProfile.team);
+                            }
+                            updateAuthUI(user);
+                            listenForCompetitions(); 
+                            
+                            if (pages.profile.classList.contains('active')) {
+                                renderUserDashboard();
+                            } else if (registerCompId) {
+                                checkRegistrationAccess(registerCompId);
+                            } else if (pages.login.classList.contains('active')) {
+                                switchPage('lobby');
+                            }
+                            loadingOverlay.style.display = 'none';
+                        }
+                    } else {
+                        userProfile = null;
+                        if (user.email === ADMIN_EMAIL) {
+                            updateAuthUI(user);
+                            listenForCompetitions();
                             switchPage('lobby');
+                        } else {
+                            updateAuthUI(user);
+                            if (!pages.profile.classList.contains('active')) {
+                                switchPage('profile');
+                                loadProfileForEditing();
+                            }
                         }
                         loadingOverlay.style.display = 'none';
                     }
-                } else {
-                    userProfile = null;
-                    if (user.email === ADMIN_EMAIL) {
-                        updateAuthUI(user);
-                        listenForCompetitions();
-                        switchPage('lobby');
-                    } else {
-                        updateAuthUI(user);
-                        switchPage('profile');
-                        loadProfileForEditing();
-                    }
-                    loadingOverlay.style.display = 'none';
-                }
+                });
+
             } else {
                 userProfile = null;
                 updateAuthUI(null);
@@ -3693,7 +3708,6 @@ document.body.addEventListener('click', async (e) => {
         
         try {
             await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: updatedRoster }, { merge: true });
-            userProfile.roster = updatedRoster;
             
             document.getElementById('new-roster-fname').value = '';
             document.getElementById('new-roster-lname').value = '';
@@ -3701,7 +3715,7 @@ document.body.addEventListener('click', async (e) => {
             document.getElementById('new-roster-email').value = '';
             document.getElementById('new-roster-gender').value = 'Boys';
             
-            renderUserDashboard(); 
+            // Re-render happens via onSnapshot in background
         } catch(e) {
             errEl.textContent = "Error saving player.";
             errEl.classList.remove('hidden');
