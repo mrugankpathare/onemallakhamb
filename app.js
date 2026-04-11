@@ -235,6 +235,8 @@ async function syncPlayersToTeamRoster(teamName, playersArray) {
             roster.push({
                 name: p.name,
                 dob: p.dob || '', 
+                gender: p.gender || 'Boys',
+                district: p.district || '',
                 addedAt: Date.now()
             });
             changed = true;
@@ -259,6 +261,7 @@ window.editRosterPlayer = (index) => {
     document.getElementById('new-roster-lname').value = parts.slice(1).join(' ') || '';
     document.getElementById('new-roster-dob').value = p.dob;
     document.getElementById('new-roster-email').value = p.email || '';
+    document.getElementById('new-roster-gender').value = p.gender || 'Boys';
     
     const btn = document.getElementById('add-to-roster-btn');
     btn.textContent = "Update Player";
@@ -627,8 +630,73 @@ function displayFancyResults() {
     const container = document.getElementById('fancy-results-content');
     if(!container) return;
 
+    let overallChampHtml = '';
+    if (competitionSettings.overallChampionship) {
+        const clubs = {};
+        const ageGroups = [...new Set(allAthletes.map(a => a.agegroup))];
+
+        allAthletes.forEach(a => {
+            if (a.comp1_totalScore > 0) {
+                const match = a.team.match(/^(.*?)(?:\s+([A-Z]))?$/);
+                const baseTeam = match ? match[1].trim() : a.team.trim();
+                const childTeam = match && match[2] ? match[2] : 'A';
+
+                if (!clubs[baseTeam]) clubs[baseTeam] = {};
+                if (!clubs[baseTeam][a.agegroup]) clubs[baseTeam][a.agegroup] = {};
+                if (!clubs[baseTeam][a.agegroup][childTeam]) clubs[baseTeam][a.agegroup][childTeam] = [];
+
+                clubs[baseTeam][a.agegroup][childTeam].push(a);
+            }
+        });
+
+        const clubTotals = [];
+        for (const clubName in clubs) {
+            let totalPoints = 0;
+            for (const age in clubs[clubName]) {
+                let bestChildScore = 0;
+                for (const child in clubs[clubName][age]) {
+                    const aths = clubs[clubName][age][child].sort((x,y) => y.comp1_totalScore - x.comp1_totalScore);
+                    const teamCount = competitionSettings.teamCount || 5;
+                    const childTotal = aths.slice(0, teamCount).reduce((s, x) => s + x.comp1_totalScore, 0);
+                    if (childTotal > bestChildScore) bestChildScore = childTotal;
+                }
+                totalPoints += bestChildScore;
+            }
+            if (totalPoints > 0) {
+                clubTotals.push({ club: clubName, total: totalPoints });
+            }
+        }
+
+        clubTotals.sort((a,b) => b.total - a.total);
+
+        if (clubTotals.length > 0) {
+            overallChampHtml = `
+            <div class="bg-gradient-to-r from-amber-100 to-yellow-100 border border-amber-300 rounded-2xl shadow-md overflow-hidden mb-8">
+                <div class="p-4 border-b border-amber-200 bg-amber-200/50">
+                    <h3 class="font-black text-amber-900 text-xl text-center uppercase tracking-widest">🏆 Overall Championship 🏆</h3>
+                </div>
+                <div class="p-0">
+                    <table class="w-full text-sm text-left">
+                        <thead class="text-xs font-bold uppercase text-amber-800 bg-amber-200/30">
+                            <tr><th class="px-6 py-3 text-center w-16">Rank</th><th class="px-6 py-3">Club / Base Team</th><th class="px-6 py-3 text-right">Total Score</th></tr>
+                        </thead>
+                        <tbody class="divide-y divide-amber-200/50">
+                            ${clubTotals.map((c, i) => `
+                                <tr class="hover:bg-amber-50/50 transition-colors ${i===0?'bg-white/60':''}">
+                                    <td class="px-6 py-3 font-black text-center text-amber-900 text-lg">${i+1}</td>
+                                    <td class="px-6 py-3 font-bold text-slate-800 text-lg">${c.club}</td>
+                                    <td class="px-6 py-3 text-right font-mono font-black text-lg text-amber-700">${c.total.toFixed(3)}</td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            `;
+        }
+    }
+
     const groupedAthletes = {};
-    
     allAthletes.forEach(a => {
         const keys = [];
         if (competitionSettings.type === 'invitational') {
@@ -742,7 +810,7 @@ function displayFancyResults() {
         </div>`;
     });
 
-    container.innerHTML = html;
+    container.innerHTML = overallChampHtml + html;
 }
 
 function createCompCard(comp, isFeaturedSection = false) {
@@ -1074,6 +1142,7 @@ async function loadProfileForEditing() {
             document.getElementById('prof-dob').value = userProfile.dob || '';
             document.getElementById('prof-mobile').value = userProfile.mobile || '';
             document.getElementById('prof-aadhar').value = userProfile.aadhar || '';
+            document.getElementById('prof-gender').value = userProfile.gender || '';
             
             setTimeout(() => {
                 if (userProfile.country) { document.getElementById('prof-country').value = userProfile.country; document.getElementById('prof-country').dispatchEvent(new Event('change')); }
@@ -1163,12 +1232,13 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
         }
 
         profileData.dob = document.getElementById('prof-dob').value;
+        profileData.gender = document.getElementById('prof-gender').value;
         profileData.mobile = document.getElementById('prof-mobile').value.trim();
         profileData.aadhar = document.getElementById('prof-aadhar').value.trim();
         profileData.team = team;
         profileData.mumbaiId = document.getElementById('prof-mumbai-id').value.trim();
 
-        if (!profileData.dob || !profileData.mobile || !profileData.aadhar || !profileData.team) {
+        if (!profileData.dob || !profileData.mobile || !profileData.aadhar || !profileData.team || !profileData.gender) {
             errEl.textContent = "Please fill in all mandatory fields (*)."; errEl.classList.remove('hidden'); return;
         }
     }
@@ -1229,7 +1299,11 @@ function renderUserDashboard() {
                     <input type="text" id="new-roster-fname" placeholder="First Name *" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500">
                     <input type="text" id="new-roster-lname" placeholder="Last Name *" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500">
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <select id="new-roster-gender" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500 bg-white">
+                        <option value="Boys">Boys</option>
+                        <option value="Girls">Girls</option>
+                    </select>
                     <input type="date" id="new-roster-dob" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500 text-slate-600" title="Date of Birth *" max="${new Date().toISOString().split('T')[0]}">
                     <input type="email" id="new-roster-email" placeholder="Player Email (Optional)" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500">
                     <button id="add-to-roster-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2.5 rounded-lg transition-colors">Add to Team</button>
@@ -1245,12 +1319,13 @@ function renderUserDashboard() {
                 <div class="overflow-x-auto border border-slate-200 rounded-xl shadow-sm bg-white">
                     <table class="w-full text-sm text-left">
                         <thead class="text-xs font-bold uppercase bg-slate-50 text-slate-500 border-b border-slate-200">
-                            <tr><th class="px-4 py-3">Name</th><th class="px-4 py-3">DOB</th><th class="px-4 py-3">Email Account</th><th class="px-4 py-3 text-right">Actions</th></tr>
+                            <tr><th class="px-4 py-3">Name</th><th class="px-4 py-3">Gender</th><th class="px-4 py-3">DOB</th><th class="px-4 py-3">Email Account</th><th class="px-4 py-3 text-right">Actions</th></tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100">
                             ${roster.map((a, idx) => `
                                 <tr class="hover:bg-slate-50 transition-colors">
                                     <td class="px-4 py-3 font-bold text-slate-800">${a.name}</td>
+                                    <td class="px-4 py-3 text-slate-600">${a.gender || 'Boys'}</td>
                                     <td class="px-4 py-3 text-slate-600">${a.dob}</td>
                                     <td class="px-4 py-3 text-slate-600">${a.email || '<span class="text-slate-400 italic text-xs">No Email</span>'}</td>
                                     <td class="px-4 py-3 text-right">
@@ -1394,7 +1469,6 @@ function addSetupGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', custo
             <select class="setup-gender w-full border border-slate-300 rounded p-1.5 text-sm font-semibold text-slate-700 bg-white outline-none">
                 <option value="Boys" ${data.gender === 'Boys' ? 'selected' : ''}>Boys</option>
                 <option value="Girls" ${data.gender === 'Girls' ? 'selected' : ''}>Girls</option>
-                <option value="Both" ${data.gender === 'Both' ? 'selected' : ''}>Both</option>
             </select>
         </div>
         <div class="col-span-2">
@@ -1612,7 +1686,9 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
         eligibleRosterOptions += '<option value="" disabled selected>Select from Roster...</option>';
         userProfile.roster.forEach(player => {
             const valRes = validatePlayerAge(player.dob, config.academicYear, groupRule);
-            if (valRes.valid) {
+            const isGenderMatch = !groupRule.gender || player.gender === groupRule.gender || !player.gender;
+
+            if (valRes.valid && isGenderMatch) {
                 eligibleRosterOptions += `<option value="${player.name}|${player.dob}">${player.name} (Age: ${valRes.age})</option>`;
                 rosterCount++;
             } else {
@@ -1628,7 +1704,7 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
     const todayStr = new Date().toISOString().split('T')[0];
 
     let html = `
-        <div class="team-block border border-blue-100 bg-blue-50/20 rounded-xl p-4 mt-6" data-team-suffix="${count === 0 ? '' : ` - ${String.fromCharCode(65 + count)}`}">
+        <div class="team-block border border-blue-100 bg-blue-50/20 rounded-xl p-4 mt-6" data-team-suffix="${count === 0 ? '' : ` ${String.fromCharCode(65 + count)}`}">
             <h5 class="font-bold text-blue-800 text-sm mb-4 border-b border-blue-100 pb-2">${letterLabel}</h5>
             <div class="space-y-4">
     `;
@@ -1883,9 +1959,7 @@ async function submitRegistration(compId, config, groups) {
                     updatedRoster.push({
                         name: ath.name,
                         dob: ath.dob,
-                        agegroup: ath.agegroup,
                         gender: ath.gender,
-                        apparatus: ath.apparatus,
                         addedAt: Date.now()
                     });
                 }
@@ -1936,6 +2010,7 @@ function renderAdminUsers() {
             <td class="px-4 py-3 font-bold text-slate-800">${u.name || '-'}</td>
             <td class="px-4 py-3 text-slate-500">${u.email || '-'}</td>
             <td class="px-4 py-3 uppercase text-xs font-bold text-slate-500">${u.role || '-'}</td>
+            <td class="px-4 py-3 text-slate-600">${u.gender || '-'}</td>
             <td class="px-4 py-3 text-slate-600 truncate max-w-[200px]">${u.team || u.address || '-'}</td>
             <td class="px-4 py-3 text-right">
                 <button class="admin-edit-user-btn text-indigo-600 hover:text-indigo-800 font-bold text-xs bg-indigo-50 px-3 py-1 rounded" data-uid="${u.uid}">Edit</button>
@@ -2088,7 +2163,7 @@ function renderDuplicateModal(duplicates) {
             </td>
             <td class="p-3 text-right">
                 <select class="dup-action-select border border-slate-300 rounded p-2 text-sm" data-index="${index}">
-                    <option value="use_existing">Use Existing Profile</option>
+                    <option value="use_existing">Merge with Existing Profile</option>
                     <option value="create_new">Create New Profile</option>
                 </select>
             </td>
@@ -2131,6 +2206,7 @@ async function finalizeCSVImport(validAthletes, uniqueGroupsMap, teamRostersToSy
         teamCount: parseInt(teamCountScoresInput.value) || 5, 
         passcode: organizerPasscodeInput.value || '123456',
         scorers: {}, groups: groupsToSave, type: 'invitational',
+        overallChampionship: document.getElementById('setup-overall-champ').checked,
         runComp1: true, runComp2: bestPlayerCheckbox.checked, runComp3: false, 
         bestPlayerCount: parseInt(bestPlayerQualifiersInput.value) || 1
     };
@@ -2244,7 +2320,8 @@ if (csvImportBtn) {
         const fnIdx = headers.findIndex(h => h.includes('first'));
         const lnIdx = headers.findIndex(h => h.includes('last'));
         const dobIdx = headers.findIndex(h => h.includes('dob') || h.includes('birth'));
-        const teamIdx = headers.findIndex(h => h.includes('team') || h.includes('club'));
+        const teamIdx = headers.findIndex(h => h.includes('team') || h.includes('club') && !h.includes('child'));
+        const childTeamIdx = headers.findIndex(h => h.includes('child team'));
         const ageIdx = headers.findIndex(h => h.includes('age') || h.includes('group'));
         const appIdx = headers.findIndex(h => h.includes('apparatus'));
 
@@ -2269,7 +2346,11 @@ if (csvImportBtn) {
             const lname = lnIdx !== -1 ? r[lnIdx] : '';
             const name = `${fname} ${lname}`.trim();
             const dob = r[dobIdx];
-            const team = r[teamIdx];
+            
+            const childTeamVal = childTeamIdx !== -1 ? r[childTeamIdx] : '';
+            const baseTeam = r[teamIdx];
+            const team = childTeamVal ? `${baseTeam} ${childTeamVal}` : baseTeam;
+
             const ageGrpStr = r[ageIdx];
             const appStr = appIdx !== -1 ? r[appIdx] : '';
 
@@ -2320,8 +2401,8 @@ if (csvImportBtn) {
                 });
             } else {
                 validAthletes.push(parsedAthlete);
-                if(!teamRostersToSync[team]) teamRostersToSync[team] = [];
-                teamRostersToSync[team].push({name, dob});
+                if(!teamRostersToSync[baseTeam]) teamRostersToSync[baseTeam] = [];
+                teamRostersToSync[baseTeam].push({name, dob, gender: parsedGrp.gender});
             }
         }
 
@@ -3035,6 +3116,17 @@ function selectCompetition(competitionId) {
                 if (!['dashboard-page', 'group-scoring-page', 'finals-scoring-page'].includes(activePageId)) {
                    switchPage('dashboard');
                 }
+
+                if (document.body.classList.contains('is-admin')) {
+                    const infoBox = document.getElementById('admin-organizer-info');
+                    if (infoBox) {
+                        infoBox.textContent = `Org: ${data.organizerName || 'N/A'} | Owner: ${data.ownerEmail || data.ownerId}`;
+                        infoBox.classList.remove('hidden');
+                    }
+                } else {
+                    const infoBox = document.getElementById('admin-organizer-info');
+                    if (infoBox) infoBox.classList.add('hidden');
+                }
                 
                 fetchAllTeamRosters();
                 
@@ -3149,6 +3241,7 @@ document.body.addEventListener('click', async (e) => {
         const name = fname || lname ? `${fname} ${lname}`.trim() : '';
         const dob = document.getElementById('new-roster-dob').value;
         const email = document.getElementById('new-roster-email').value.trim().toLowerCase();
+        const gender = document.getElementById('new-roster-gender').value;
         const errEl = document.getElementById('roster-error');
         
         if (!name || !dob) {
@@ -3166,12 +3259,13 @@ document.body.addEventListener('click', async (e) => {
                 errEl.classList.remove('hidden');
                 return;
             }
-            updatedRoster.push({ name, dob, email, addedAt: Date.now() });
+            updatedRoster.push({ name, dob, gender, email, addedAt: Date.now() });
             btn.textContent = "Adding...";
         } else {
             const idx = parseInt(btn.dataset.editIndex);
             updatedRoster[idx].name = name;
             updatedRoster[idx].dob = dob;
+            updatedRoster[idx].gender = gender;
             updatedRoster[idx].email = email;
             btn.textContent = "Updating...";
             delete btn.dataset.editIndex;
@@ -3185,6 +3279,7 @@ document.body.addEventListener('click', async (e) => {
             document.getElementById('new-roster-lname').value = '';
             document.getElementById('new-roster-dob').value = '';
             document.getElementById('new-roster-email').value = '';
+            document.getElementById('new-roster-gender').value = 'Boys';
             
             renderUserDashboard(); 
         } catch(e) {
@@ -3404,6 +3499,7 @@ document.body.addEventListener('click', async (e) => {
                  teamSize: parseInt(teamMaxSizeInput.value) || 6,
                  teamCount: parseInt(teamCountScoresInput.value) || 5,
                  passcode: passcode,
+                 overallChampionship: document.getElementById('setup-overall-champ').checked,
                  scorers: {},
                  groups: groupsToSave 
             };
@@ -3684,6 +3780,7 @@ document.body.addEventListener('click', async (e) => {
             document.getElementById('admin-edit-user-lname').value = parts.slice(1).join(' ') || '';
             document.getElementById('admin-edit-user-role').value = u.role || 'player';
             document.getElementById('admin-edit-user-email').value = u.email || '';
+            document.getElementById('admin-edit-user-gender').value = u.gender || '';
             document.getElementById('admin-edit-user-mobile').value = u.mobile || '';
             document.getElementById('admin-edit-user-dob').value = u.dob || '';
             document.getElementById('admin-edit-user-aadhar').value = u.aadhar || '';
@@ -3712,6 +3809,7 @@ document.body.addEventListener('click', async (e) => {
         const updatedData = {
             name: name,
             role: document.getElementById('admin-edit-user-role').value,
+            gender: document.getElementById('admin-edit-user-gender').value,
             mobile: document.getElementById('admin-edit-user-mobile').value.trim(),
             dob: document.getElementById('admin-edit-user-dob').value,
             aadhar: document.getElementById('admin-edit-user-aadhar').value.trim(),
