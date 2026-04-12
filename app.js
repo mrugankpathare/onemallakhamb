@@ -1477,6 +1477,22 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
     if (state === 'Other') state = document.getElementById('prof-state-custom').value.trim();
     let district = document.getElementById('prof-district').value;
     if (district === 'Other') district = document.getElementById('prof-district-custom').value.trim();
+    // Inside the save-profile-btn click listener...
+
+    if (role === 'team') {
+        profileData.name = document.getElementById('prof-team-name').value.trim();
+    } else {
+        profileData.fname = document.getElementById('prof-fname').value.trim();
+        profileData.fathername = document.getElementById('prof-fathername').value.trim();
+        profileData.mothername = document.getElementById('prof-mothername').value.trim();
+        profileData.lname = document.getElementById('prof-lname').value.trim();
+        
+        // FIX: Combine names but filter out the blank ones to prevent double spaces
+        profileData.name = [profileData.fname, profileData.fathername, profileData.lname]
+            .filter(Boolean)
+            .join(' ')
+            .trim();
+    }
 
     const profileData = {
         role: role,
@@ -1725,12 +1741,30 @@ function renderUserDashboard() {
             }
         }
 
+        // ... (keep the activeBanner code above this)
+
         content.innerHTML = activeBanner + "<p class='text-slate-500 italic'>Fetching your past competition scores...</p>";
         
         const myComps = [];
+        
+        // Helper function to remove extra spaces for a fair comparison
+        const normalizeString = (str) => (str || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
         competitions.forEach(c => {
             if(!c.allAthletes) return;
-            const myEntry = c.allAthletes.find(a => a.name.toLowerCase() === userProfile.name.toLowerCase() && a.team === userProfile.team);
+            
+            const myEntry = c.allAthletes.find(a => {
+                // 1. Check if names match (ignoring extra spaces and casing)
+                const nameMatch = normalizeString(a.name) === normalizeString(userProfile.name);
+                
+                // 2. Strip " A", " B", " C" from the end of the competition team name
+                const athBaseTeam = a.team.replace(/\s+[A-Z]$/, '').trim();
+                const profBaseTeam = userProfile.team.trim();
+                const teamMatch = (athBaseTeam === profBaseTeam);
+                
+                return nameMatch && teamMatch;
+            });
+
             if(myEntry && myEntry.scores) {
                 myComps.push({ comp: c, entry: myEntry });
             }
@@ -1739,6 +1773,7 @@ function renderUserDashboard() {
         if (myComps.length === 0) {
             content.innerHTML = activeBanner + "<p class='text-slate-500 italic'>No competition history found yet.</p>";
         } else {
+            // ... (keep the rendering logic below this)
             content.innerHTML = activeBanner + `
                 <div class="space-y-4">
                     ${myComps.map(mc => {
