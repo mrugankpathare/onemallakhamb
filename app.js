@@ -265,7 +265,6 @@ async function syncPlayerProfileToRoster(profileData, userEmail) {
             let pendingRequests = teamDoc.data().pendingRequests || []; 
             let roster = teamDoc.data().roster || [];
             
-            // Prevent duplicate requests and Auto-Approve if they are already in the roster (e.g. CSV import)
             const existingInRoster = roster.find(p => 
                 (p.email && p.email.toLowerCase() === userEmail.toLowerCase()) || 
                 (p.name.toLowerCase() === profileData.name.toLowerCase())
@@ -399,7 +398,6 @@ window.rejectPlayerRequest = async (teamUid, index, playerEmail) => {
     }
 };
 
-// --- Roster Management (Global Scope for HTML onClick) ---
 window.editRosterPlayer = (index) => {
     if (!userProfile || !userProfile.roster) return;
     const p = userProfile.roster[index];
@@ -1477,22 +1475,6 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
     if (state === 'Other') state = document.getElementById('prof-state-custom').value.trim();
     let district = document.getElementById('prof-district').value;
     if (district === 'Other') district = document.getElementById('prof-district-custom').value.trim();
-    // Inside the save-profile-btn click listener...
-
-    if (role === 'team') {
-        profileData.name = document.getElementById('prof-team-name').value.trim();
-    } else {
-        profileData.fname = document.getElementById('prof-fname').value.trim();
-        profileData.fathername = document.getElementById('prof-fathername').value.trim();
-        profileData.mothername = document.getElementById('prof-mothername').value.trim();
-        profileData.lname = document.getElementById('prof-lname').value.trim();
-        
-        // FIX: Combine names but filter out the blank ones to prevent double spaces
-        profileData.name = [profileData.fname, profileData.fathername, profileData.lname]
-            .filter(Boolean)
-            .join(' ')
-            .trim();
-    }
 
     const profileData = {
         role: role,
@@ -1509,7 +1491,12 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
         profileData.fathername = document.getElementById('prof-fathername').value.trim();
         profileData.mothername = document.getElementById('prof-mothername').value.trim();
         profileData.lname = document.getElementById('prof-lname').value.trim();
-        profileData.name = `${profileData.fname} ${profileData.fathername} ${profileData.lname}`.trim();
+        
+        // FIX: Combine names but filter out the blank ones to prevent double spaces
+        profileData.name = [profileData.fname, profileData.fathername, profileData.lname]
+            .filter(Boolean)
+            .join(' ')
+            .trim();
     }
 
     if (!profileData.name || !profileData.country || !profileData.state || !profileData.district) {
@@ -1741,8 +1728,6 @@ function renderUserDashboard() {
             }
         }
 
-        // ... (keep the activeBanner code above this)
-
         content.innerHTML = activeBanner + "<p class='text-slate-500 italic'>Fetching your past competition scores...</p>";
         
         const myComps = [];
@@ -1773,7 +1758,6 @@ function renderUserDashboard() {
         if (myComps.length === 0) {
             content.innerHTML = activeBanner + "<p class='text-slate-500 italic'>No competition history found yet.</p>";
         } else {
-            // ... (keep the rendering logic below this)
             content.innerHTML = activeBanner + `
                 <div class="space-y-4">
                     ${myComps.map(mc => {
@@ -4694,7 +4678,7 @@ document.body.addEventListener('click', async (e) => {
                     const qualIds = competitionState[groupKey].qualifiers?.comp2_all_round || [];
                     athletesInGroup = allAthletes.filter(a => qualIds.includes(a.id));
                 } else if (competitionSettings.type === 'invitational') {
-                    athletesInGroup = allAthletes.filter(a => {
+                    athletesInGroup =allAthletes.filter(a => {
                         const app = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
                         return `${a.agegroup} / ${a.gender} / ${app}` === groupKey;
                     });
