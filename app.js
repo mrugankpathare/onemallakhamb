@@ -1191,7 +1191,6 @@ function buildLobby() {
 const updateProfileFormVisibility = () => {
     const role = document.getElementById('profile-role').value;
     const container = document.getElementById('profile-fields-container');
-    const nameLabel = document.getElementById('prof-name-label');
 
     if (!role) {
         container.classList.add('hidden');
@@ -1201,13 +1200,11 @@ const updateProfileFormVisibility = () => {
     container.classList.remove('hidden');
     document.getElementById('save-profile-btn').classList.remove('hidden');
 
-    if (nameLabel) {
-        if (role === 'team') nameLabel.innerHTML = 'Club / Team Name <span class="text-red-500">*</span>';
-        else nameLabel.innerHTML = 'Full Name <span class="text-red-500">*</span>';
-    }
-
     const isCoachOrPlayer = role === 'coach' || role === 'player';
     const isTeam = role === 'team';
+
+    document.getElementById('prof-team-name-wrapper').classList.toggle('hidden', !isTeam);
+    document.getElementById('prof-person-name-wrapper').classList.toggle('hidden', isTeam);
 
     document.querySelectorAll('.prof-coach-player-only').forEach(el => el.classList.toggle('hidden', !isCoachOrPlayer));
     document.querySelectorAll('.prof-team-only').forEach(el => el.classList.toggle('hidden', !isTeam));
@@ -1234,14 +1231,22 @@ const checkMumbaiDistrict = () => {
     const select = document.getElementById(`prof-${field}`);
     const custom = document.getElementById(`prof-${field}-custom`);
     if(select && custom) {
-        select.addEventListener('change', () => {
+        select.addEventListener('change', async () => {
             if (select.value === 'Other') {
                 custom.classList.remove('hidden');
                 custom.focus();
             } else {
                 custom.classList.add('hidden');
             }
-            if (field === 'district') checkMumbaiDistrict();
+            
+            if (field === 'country' && select.value !== 'Other') {
+                await loadLocationData(select.value, null, null);
+            } else if (field === 'state' && select.value !== 'Other') {
+                const country = document.getElementById('prof-country').value;
+                await loadLocationData(country, select.value, null);
+            } else if (field === 'district') {
+                checkMumbaiDistrict();
+            }
         });
         custom.addEventListener('input', () => {
             if (field === 'district') checkMumbaiDistrict();
@@ -1382,7 +1387,8 @@ async function loadProfileForEditing() {
 
             if (matchedPlayer) {
                 document.getElementById('profile-role').value = 'player';
-                document.getElementById('prof-name').value = matchedPlayer.name;
+                document.getElementById('prof-fname').value = matchedPlayer.fname || matchedPlayer.name.split(' ')[0] || '';
+                document.getElementById('prof-lname').value = matchedPlayer.lname || matchedPlayer.name.split(' ').slice(1).join(' ') || '';
                 document.getElementById('prof-dob').value = matchedPlayer.dob;
                 profTeamSelect.value = matchedTeam;
                 profTeamSelect.disabled = true; 
@@ -1396,7 +1402,21 @@ async function loadProfileForEditing() {
             document.getElementById('profile-admin-notice').classList.remove('hidden');
             document.getElementById('profile-to-lobby-btn').classList.remove('hidden');
 
-            document.getElementById('prof-name').value = userProfile.name || '';
+            if (userProfile.role === 'team') {
+                document.getElementById('prof-team-name').value = userProfile.name || '';
+            } else {
+                document.getElementById('prof-fname').value = userProfile.fname || '';
+                document.getElementById('prof-fathername').value = userProfile.fathername || '';
+                document.getElementById('prof-mothername').value = userProfile.mothername || '';
+                document.getElementById('prof-lname').value = userProfile.lname || '';
+                
+                if (!userProfile.fname && userProfile.name) {
+                    const parts = userProfile.name.split(' ');
+                    document.getElementById('prof-fname').value = parts[0] || '';
+                    document.getElementById('prof-lname').value = parts.slice(1).join(' ') || '';
+                }
+            }
+
             document.getElementById('prof-dob').value = userProfile.dob || '';
             document.getElementById('prof-mobile').value = userProfile.mobile || '';
             document.getElementById('prof-aadhar').value = userProfile.aadhar || '';
@@ -1461,17 +1481,30 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
     const profileData = {
         role: role,
         email: currentUser.email,
-        name: document.getElementById('prof-name').value.trim(),
         country: country,
         state: state,
         district: district
     };
+
+    if (role === 'team') {
+        profileData.name = document.getElementById('prof-team-name').value.trim();
+    } else {
+        profileData.fname = document.getElementById('prof-fname').value.trim();
+        profileData.fathername = document.getElementById('prof-fathername').value.trim();
+        profileData.mothername = document.getElementById('prof-mothername').value.trim();
+        profileData.lname = document.getElementById('prof-lname').value.trim();
+        profileData.name = `${profileData.fname} ${profileData.fathername} ${profileData.lname}`.trim();
+    }
 
     if (!profileData.name || !profileData.country || !profileData.state || !profileData.district) {
         errEl.textContent = "Please fill in all mandatory fields (*)."; errEl.classList.remove('hidden'); return;
     }
 
     if (role === 'coach' || role === 'player') {
+        if(!profileData.fname || !profileData.fathername || !profileData.mothername || !profileData.lname) {
+             errEl.textContent = "Please enter your First, Father, Mother, and Last names."; errEl.classList.remove('hidden'); return;
+        }
+
         let team = document.getElementById('prof-team-select').value;
         if (team === 'Other') {
             team = 'No-Team-Selected';
@@ -2942,6 +2975,7 @@ function buildGroupSelectionDashboard() {
         
         if (groupData.count === 0 && !groupKey.startsWith('Best Player')) {
             if (competitionSettings.groups) {
+                // Keep if defined in settings
             } else {
                 delete competitionState[groupKey];
                 dbStateChanged = true;
@@ -3360,16 +3394,12 @@ async function initializeAppWithAuth() {
                         await deleteDoc(preRegRef); 
                     }
                     
-                    // --- NEW: MIGRATION FOR ORPHANED CSV/ADMIN TEAMS ---
-                    // If the admin created a team via CSV and later assigned an email, 
-                    // it created an orphaned document with a random UID. 
-                    // This pulls that orphaned document over to the coach's REAL Google UID.
+                    // --- MIGRATION FOR ORPHANED CSV/ADMIN TEAMS ---
                     const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
                     const qEmail = query(usersRef, where("email", "==", emailForSync));
                     const emailSnap = await getDocs(qEmail);
                     
                     if (!emailSnap.empty) {
-                        // Find any docs that match the email but aren't the current user's UID
                         const matchedDocs = emailSnap.docs.filter(d => d.id !== user.uid);
                         for (const matchedDoc of matchedDocs) {
                             const dataToMove = matchedDoc.data();
@@ -3380,7 +3410,6 @@ async function initializeAppWithAuth() {
                                 const mergedRoster = [...(realData.roster || []), ...(dataToMove.roster || [])];
                                 const mergedPending = [...(realData.pendingRequests || []), ...(dataToMove.pendingRequests || [])];
                                 
-                                // Deduplicate players by name
                                 const uniqueRoster = Array.from(new Map(mergedRoster.map(item => [item.name.toLowerCase(), item])).values());
                                 const uniquePending = Array.from(new Map(mergedPending.map(item => [item.name.toLowerCase(), item])).values());
                                 
@@ -3395,7 +3424,6 @@ async function initializeAppWithAuth() {
                                 await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), dataToMove, { merge: true });
                             }
                             
-                            // Delete the orphaned document
                             await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, matchedDoc.id));
                         }
                     }
