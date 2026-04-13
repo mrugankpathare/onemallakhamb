@@ -220,7 +220,7 @@ window.autoSyncPlayerGlobals = async (email, name, teamName) => {
     email = email.toLowerCase();
     
     try {
-        // 1. Ensure user profile is linked (if they've signed up)
+        // 1. Ensure user profile is properly linked to the team (if they've signed up)
         const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
         const qU = query(usersRef, where("email", "==", email));
         const snapU = await getDocs(qU);
@@ -232,7 +232,7 @@ window.autoSyncPlayerGlobals = async (email, name, teamName) => {
             }
         }
 
-        // 2. Update competitions globally
+        // 2. Hunt down every competition and actively merge the email into matching athlete profiles
         const compsRef = collection(db, `/artifacts/${__app_id}/public/data/competitions`);
         const compsSnap = await getDocs(compsRef);
         
@@ -245,10 +245,13 @@ window.autoSyncPlayerGlobals = async (email, name, teamName) => {
             if (cData.allAthletes && cData.allAthletes.length > 0) {
                 let changed = false;
                 cData.allAthletes.forEach(a => {
+                    // Check if athlete lacks the email, but perfectly matches the name & team
                     if (!a.email || a.email.toLowerCase() !== email) {
                         const athBaseTeam = normalizeString(a.team.replace(/\s+[A-Z]$/, ''));
                         const athName = normalizeString(a.name);
-                        if (athName === profName && athBaseTeam === profBaseTeam) {
+                        
+                        // Strict but fair matching condition
+                        if (athName === profName && (athBaseTeam === profBaseTeam || a.team === teamName)) {
                             a.email = email;
                             changed = true;
                         }
@@ -260,7 +263,7 @@ window.autoSyncPlayerGlobals = async (email, name, teamName) => {
             }
         }
     } catch (e) {
-        console.error("Auto-sync failed:", e);
+        console.error("Auto-sync background task failed:", e);
     }
 };
 
@@ -277,7 +280,7 @@ window.syncTeamRosterEmailsToCompetitions = async (teamName, roster) => {
                 let changed = false;
                 cData.allAthletes.forEach(a => {
                     const athBaseTeam = normalizeString(a.team.replace(/\s+[A-Z]$/, ''));
-                    if (athBaseTeam === profBaseTeam) {
+                    if (athBaseTeam === profBaseTeam || a.team === teamName) {
                         const athName = normalizeString(a.name);
                         const rosterPlayer = roster.find(r => normalizeString(r.name) === athName);
                         if (rosterPlayer && rosterPlayer.email) {
@@ -609,32 +612,6 @@ window.deleteAdminPlayer = async (uid, index, source) => {
         }
         loadAdminPlayers();
     } catch(e) { alert("Error deleting player."); }
-}
-
-window.mergeAdminPlayer = async (uid, index, source) => {
-    const targetEmail = prompt("Enter the exact email of the User Profile to link this player to:");
-    if (!targetEmail) return;
-    
-    if (source === 'User Profile') {
-        alert("This is an actual user profile. If you wish to change their team or details, please use the 'Users' tab directly.");
-        return;
-    }
-    
-    try {
-        const uDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid));
-        if (uDoc.exists()) {
-            const data = uDoc.data();
-            data.roster[index].email = targetEmail;
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), {roster: data.roster}, {merge: true});
-
-            await window.autoSyncPlayerGlobals(targetEmail, data.roster[index].name, data.name);
-
-            alert("Merged successfully! Both profiles and competition entries are now synced.");
-            loadAdminPlayers();
-        }
-    } catch(e) {
-        alert("Error merging players: " + e.message);
-    }
 }
 
 
@@ -1690,8 +1667,14 @@ async function renderUserDashboard() {
         
         let registeredEmails = [];
         try {
-            const usersSnap = await getDocs(query(collection(db, `/artifacts/${__app_id}/public/data/users`), where("role", "in", ["player", "coach"])));
-            registeredEmails = usersSnap.docs.map(d => d.data().email?.toLowerCase()).filter(Boolean);
+            const usersSnap = await getDocs(collection(db, `/artifacts/${__app_id}/public/data/users`));
+            registeredEmails = usersSnap.docs.map(d => {
+                const data = d.data();
+                if (d.id.length > 20 && data.email) {
+                    return data.email.toLowerCase();
+                }
+                return null;
+            }).filter(Boolean);
         } catch(e) {}
         
         let rosterHtml = `
@@ -1835,14 +1818,18 @@ async function renderUserDashboard() {
             if(!c.allAthletes) return;
             
             const myEntry = c.allAthletes.find(a => {
-                if (a.email && a.email.toLowerCase() === userProfile.email.toLowerCase()) return true;
-
-                const nameMatch = normalizeString(a.name) === normalizeString(userProfile.name);
+                const emailMatch = a.email && currentUser && a.email.toLowerCase() === currentUser.email.toLowerCase();
+                const profEmailMatch = a.email && userProfile.email && a.email.toLowerCase() === userProfile.email.toLowerCase();
+                
+                const athName = normalizeString(a.name);
+                const profName = normalizeString(userProfile.name);
+                const nameMatch = athName === profName || athName.includes(profName) || profName.includes(athName);
+                
                 const athBaseTeam = normalizeString(a.team.replace(/\s+[A-Z]$/, ''));
                 const profBaseTeam = normalizeString(userProfile.team);
-                const teamMatch = (athBaseTeam === profBaseTeam);
+                const teamMatch = (athBaseTeam === profBaseTeam) || athBaseTeam.includes(profBaseTeam) || profBaseTeam.includes(athBaseTeam);
                 
-                return nameMatch && teamMatch;
+                return emailMatch || profEmailMatch || (nameMatch && teamMatch);
             });
 
             if(myEntry && myEntry.scores) {
@@ -2595,7 +2582,16 @@ async function loadAdminPlayers() {
         }
     });
 
-    const registeredEmails = allPlayers.filter(p => p.source === 'User Profile').map(p => p.email.toLowerCase());
+    let registeredEmails = [];
+    try {
+        registeredEmails = snap.docs.map(d => {
+            const data = d.data();
+            if (d.id.length > 20 && data.email) {
+                return data.email.toLowerCase();
+            }
+            return null;
+        }).filter(Boolean);
+    } catch(e) {}
 
     const searchEl = document.getElementById('admin-players-search');
     const renderTable = () => {
@@ -2620,7 +2616,6 @@ async function loadAdminPlayers() {
                 <td class="p-3 text-xs text-slate-500"><span class="bg-slate-100 px-2 py-1 rounded">${p.source}</span></td>
                 <td class="p-3 text-right whitespace-nowrap">
                     <button class="text-blue-500 hover:text-blue-700 font-bold px-1.5 py-1 text-xs" onclick="viewPlayerDetails('${p.name}', '${p.dob}', '${p.team}', '${p.email}', '${p.source}', '${p.uid}')">Details</button>
-                    ${p.source === 'Team Roster' ? `<button class="text-indigo-500 hover:text-indigo-700 font-bold px-1.5 py-1 text-xs" onclick="mergeAdminPlayer('${p.uid}', ${p.index}, '${p.source}')">Merge</button>` : ''}
                     <button class="text-red-500 hover:text-red-700 font-bold px-1.5 py-1 text-xs" onclick="deleteAdminPlayer('${p.uid}', ${p.index}, '${p.source}')">Delete</button>
                 </td>
             </tr>
@@ -3579,6 +3574,8 @@ async function initializeAppWithAuth() {
                     }
                 } catch(e) {
                     console.error("Auth Migration Error:", e);
+                } finally {
+                    loadingOverlay.style.display = 'none'; // Failsafe to ensure it always turns off
                 }
 
                 unsubscribeUser = onSnapshot(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), (userDocSnap) => {
@@ -3645,7 +3642,7 @@ function listenForCompetitions() {
     
     if (currentUser) {
         if (currentUser.email === ADMIN_EMAIL) {
-            q = query(compsRef);
+            q= query(compsRef);
         } else {
             q = query(compsRef, where("ownerId", "==", currentUser.uid));
         }
