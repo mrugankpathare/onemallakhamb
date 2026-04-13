@@ -212,13 +212,15 @@ window.handleExport = (isDetailed) => {
     downloadCSV(csvContent, filename);
 };
 
+const normalizeString = (str) => (str || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
 // --- Auto-Sync Player Globals ---
 window.autoSyncPlayerGlobals = async (email, name, teamName) => {
     if(!email || !name || !teamName) return;
     email = email.toLowerCase();
     
     try {
-        // 1. Ensure user profile is linked
+        // 1. Ensure user profile is linked (if they've signed up)
         const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
         const qU = query(usersRef, where("email", "==", email));
         const snapU = await getDocs(qU);
@@ -230,11 +232,10 @@ window.autoSyncPlayerGlobals = async (email, name, teamName) => {
             }
         }
 
-        // 2. Update competitions where name & team match, but email is missing
+        // 2. Update competitions globally
         const compsRef = collection(db, `/artifacts/${__app_id}/public/data/competitions`);
         const compsSnap = await getDocs(compsRef);
         
-        const normalizeString = (str) => (str || '').replace(/\s+/g, ' ').trim().toLowerCase();
         const profBaseTeam = normalizeString(teamName);
         const profName = normalizeString(name);
 
@@ -261,6 +262,38 @@ window.autoSyncPlayerGlobals = async (email, name, teamName) => {
     } catch (e) {
         console.error("Auto-sync failed:", e);
     }
+};
+
+window.syncTeamRosterEmailsToCompetitions = async (teamName, roster) => {
+    try {
+        const compsRef = collection(db, `/artifacts/${__app_id}/public/data/competitions`);
+        const compsSnap = await getDocs(compsRef);
+        const profBaseTeam = normalizeString(teamName);
+
+        for (const cDoc of compsSnap.docs) {
+            if (cDoc.id === 'global_settings') continue;
+            const cData = cDoc.data();
+            if (cData.allAthletes && cData.allAthletes.length > 0) {
+                let changed = false;
+                cData.allAthletes.forEach(a => {
+                    const athBaseTeam = normalizeString(a.team.replace(/\s+[A-Z]$/, ''));
+                    if (athBaseTeam === profBaseTeam) {
+                        const athName = normalizeString(a.name);
+                        const rosterPlayer = roster.find(r => normalizeString(r.name) === athName);
+                        if (rosterPlayer && rosterPlayer.email) {
+                            if (!a.email || a.email.toLowerCase() !== rosterPlayer.email.toLowerCase()) {
+                                a.email = rosterPlayer.email.toLowerCase();
+                                changed = true;
+                            }
+                        }
+                    }
+                });
+                if (changed) {
+                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, cDoc.id), { allAthletes: cData.allAthletes }, { merge: true });
+                }
+            }
+        }
+    } catch(e) { console.error("Deep roster sync failed:", e); }
 };
 
 // --- Roster Auto-Sync Utility ---
@@ -298,6 +331,7 @@ async function syncPlayersToTeamRoster(teamName, playersArray) {
         try {
             await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamUid), { roster }, { merge: true });
             allTeamRosters[teamName].roster = roster; 
+            await window.syncTeamRosterEmailsToCompetitions(teamName, roster);
         } catch(e) { console.error("Roster sync failed", e); }
     }
 }
@@ -348,36 +382,40 @@ async function syncPlayerProfileToRoster(profileData, userEmail) {
 }
 
 async function autoLinkPlayerToTeam(userEmail, userUid, currentSelectedTeam) {
-    const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
-    const qTeams = query(usersRef, where("role", "==", "team"));
-    const teamSnap = await getDocs(qTeams);
-    
-    let matchedTeam = null;
+    try {
+        const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
+        const qTeams = query(usersRef, where("role", "==", "team"));
+        const teamSnap = await getDocs(qTeams);
+        
+        let matchedTeam = null;
 
-    teamSnap.docs.forEach(doc => {
-        const roster = doc.data().roster || [];
-        const found = roster.find(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase());
-        if (found && doc.data().name === currentSelectedTeam) {
-            matchedTeam = doc.data().name;
-        }
-    });
+        teamSnap.docs.forEach(doc => {
+            const roster = doc.data().roster || [];
+            const found = roster.find(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase());
+            if (found && doc.data().name === currentSelectedTeam) {
+                matchedTeam = doc.data().name;
+            }
+        });
 
-    if (matchedTeam) {
-        if (userProfile && userProfile.teamStatus !== 'approved') {
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, userUid), { 
-                team: matchedTeam,
-                teamStatus: 'approved'
-            }, { merge: true });
+        if (matchedTeam) {
+            if (userProfile && userProfile.teamStatus !== 'approved') {
+                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, userUid), { 
+                    team: matchedTeam,
+                    teamStatus: 'approved'
+                }, { merge: true });
+            }
+        } else if (userProfile && userProfile.teamStatus === 'approved' && userProfile.team && userProfile.team !== 'No-Team-Selected') {
+            const qT = query(usersRef, where("role", "==", "team"), where("name", "==", userProfile.team));
+            const snap = await getDocs(qT);
+            if (!snap.empty) {
+                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, userUid), { 
+                    teamStatus: 'removed',
+                    team: 'No-Team-Selected'
+                }, { merge: true });
+            }
         }
-    } else if (userProfile && userProfile.teamStatus === 'approved' && userProfile.team && userProfile.team !== 'No-Team-Selected') {
-        const qT = query(usersRef, where("role", "==", "team"), where("name", "==", userProfile.team));
-        const snap = await getDocs(qT);
-        if (!snap.empty) {
-             await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, userUid), { 
-                teamStatus: 'removed',
-                team: 'No-Team-Selected'
-            }, { merge: true });
-        }
+    } catch(e) {
+        console.error("AutoLink error:", e);
     }
 }
 
@@ -431,7 +469,6 @@ window.approvePlayerRequest = async (teamUid, index, playerEmail) => {
         await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), { teamStatus: 'approved' }, { merge: true });
     }
 
-    // Apply auto sync
     if(playerEmail) {
         window.autoSyncPlayerGlobals(playerEmail, p.name, userProfile.name);
     }
@@ -590,7 +627,6 @@ window.mergeAdminPlayer = async (uid, index, source) => {
             data.roster[index].email = targetEmail;
             await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), {roster: data.roster}, {merge: true});
 
-            // Make sure the entire ecosystem syncs the data across comp tables!
             await window.autoSyncPlayerGlobals(targetEmail, data.roster[index].name, data.name);
 
             alert("Merged successfully! Both profiles and competition entries are now synced.");
@@ -1496,7 +1532,7 @@ async function loadProfileForEditing() {
             document.getElementById('prof-pincode').value = userProfile.pinCode || '';
             document.getElementById('prof-mumbai-id').value = userProfile.mumbaiId || '';
 
-            renderUserDashboard();
+            await renderUserDashboard();
         } else {
             await loadLocationData();
             document.getElementById('profile-header-title').textContent = "Complete Your Profile";
@@ -1642,7 +1678,7 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
 
 document.getElementById('profile-to-lobby-btn').addEventListener('click', () => switchPage('lobby'));
 
-function renderUserDashboard() {
+async function renderUserDashboard() {
     if (!userProfile) return;
     const area = document.getElementById('user-dashboard-area');
     const content = document.getElementById('user-dash-content');
@@ -1651,6 +1687,12 @@ function renderUserDashboard() {
     if (userProfile.role === 'team') {
         const roster = userProfile.roster || [];
         document.getElementById('user-dash-title').textContent = "My Team Roster";
+        
+        let registeredEmails = [];
+        try {
+            const usersSnap = await getDocs(query(collection(db, `/artifacts/${__app_id}/public/data/users`), where("role", "in", ["player", "coach"])));
+            registeredEmails = usersSnap.docs.map(d => d.data().email?.toLowerCase()).filter(Boolean);
+        } catch(e) {}
         
         let rosterHtml = `
             <div class="mb-8 bg-blue-50 border border-blue-200 p-5 rounded-2xl">
@@ -1713,11 +1755,15 @@ function renderUserDashboard() {
                             <tr><th class="px-4 py-3">Name</th><th class="px-4 py-3">Gender</th><th class="px-4 py-3">DOB</th><th class="px-4 py-3">Email Account</th><th class="px-4 py-3 text-right">Actions</th></tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100">
-                            ${roster.map((a, idx) => `
+                            ${roster.map((a, idx) => {
+                                const isSynced = a.email && registeredEmails.includes(a.email.toLowerCase());
+                                const syncBadge = isSynced 
+                                    ? '<span class="ml-2 bg-emerald-100 text-emerald-700 border border-emerald-200 text-[9px] font-black px-1.5 py-0.5 rounded uppercase tracking-wider">Synced</span>' 
+                                    : '<span class="ml-2 bg-slate-100 text-slate-500 border border-slate-200 text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider">Unsynced</span>';
+                                return `
                                 <tr class="hover:bg-slate-50 transition-colors">
                                     <td class="px-4 py-3 font-bold text-slate-800 flex items-center">
-                                        ${a.name}
-                                        ${a.email ? '<span class="ml-2 bg-emerald-100 text-emerald-700 border border-emerald-200 text-[9px] font-black px-1.5 py-0.5 rounded uppercase tracking-wider">Synced</span>' : '<span class="ml-2 bg-slate-100 text-slate-500 border border-slate-200 text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider">Unsynced</span>'}
+                                        ${a.name} ${syncBadge}
                                     </td>
                                     <td class="px-4 py-3 text-slate-600">${a.gender || 'Boys'}</td>
                                     <td class="px-4 py-3 text-slate-600">${a.dob}</td>
@@ -1727,7 +1773,7 @@ function renderUserDashboard() {
                                         <button onclick="deleteRosterPlayer(${idx})" class="text-red-500 hover:text-red-700 font-bold px-2 text-xs">Delete</button>
                                     </td>
                                 </tr>
-                            `).join('')}
+                            `}).join('')}
                         </tbody>
                     </table>
                 </div>
@@ -1784,8 +1830,6 @@ function renderUserDashboard() {
         content.innerHTML = activeBanner + "<p class='text-slate-500 italic'>Fetching your past competition scores...</p>";
         
         const myComps = [];
-        
-        const normalizeString = (str) => (str || '').replace(/\s+/g, ' ').trim().toLowerCase();
 
         competitions.forEach(c => {
             if(!c.allAthletes) return;
@@ -2551,17 +2595,24 @@ async function loadAdminPlayers() {
         }
     });
 
+    const registeredEmails = allPlayers.filter(p => p.source === 'User Profile').map(p => p.email.toLowerCase());
+
     const searchEl = document.getElementById('admin-players-search');
     const renderTable = () => {
         const q = searchEl.value.toLowerCase();
         const filtered = allPlayers.filter(p => {
             return p.name?.toLowerCase().includes(q) || p.team?.toLowerCase().includes(q) || p.email?.toLowerCase().includes(q);
         });
-        document.getElementById('admin-players-tbody').innerHTML = filtered.map(p => `
+        document.getElementById('admin-players-tbody').innerHTML = filtered.map(p => {
+            const isSynced = p.email && p.email !== 'N/A' && registeredEmails.includes(p.email.toLowerCase());
+            const syncBadge = isSynced 
+                ? '<span class="ml-2 bg-emerald-100 text-emerald-700 border border-emerald-200 text-[9px] font-black px-1.5 py-0.5 rounded uppercase tracking-wider">Synced</span>' 
+                : '<span class="ml-2 bg-slate-100 text-slate-500 border border-slate-200 text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider">Unsynced</span>';
+
+            return `
             <tr class="hover:bg-slate-50 border-b border-slate-100">
                 <td class="p-3 font-bold flex items-center">
-                    ${p.name}
-                    ${p.email && p.email !== 'N/A' ? '<span class="ml-2 bg-emerald-100 text-emerald-700 border border-emerald-200 text-[9px] font-black px-1.5 py-0.5 rounded uppercase tracking-wider">Synced</span>' : '<span class="ml-2 bg-slate-100 text-slate-500 border border-slate-200 text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider">Unsynced</span>'}
+                    ${p.name} ${syncBadge}
                 </td>
                 <td class="p-3 text-slate-600">${p.dob}</td>
                 <td class="p-3">${p.team}</td>
@@ -2573,7 +2624,7 @@ async function loadAdminPlayers() {
                     <button class="text-red-500 hover:text-red-700 font-bold px-1.5 py-1 text-xs" onclick="deleteAdminPlayer('${p.uid}', ${p.index}, '${p.source}')">Delete</button>
                 </td>
             </tr>
-        `).join('');
+        `}).join('');
     };
 
     searchEl.addEventListener('input', renderTable);
@@ -3461,69 +3512,73 @@ async function initializeAppWithAuth() {
             }
 
             if (user) {
-                const emailForSync = user.email ? user.email.toLowerCase() : null;
-                if (emailForSync) {
-                    const preRegRef = doc(db, `/artifacts/${__app_id}/public/data/pre_registered_teams`, emailForSync);
-                    const preRegSnap = await getDoc(preRegRef);
-                    
-                    if (preRegSnap.exists()) {
-                        const preRegData = preRegSnap.data();
-                        const userDocRef = doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid);
-                        const userDocSnap = await getDoc(userDocRef);
+                try {
+                    const emailForSync = user.email ? user.email.toLowerCase() : null;
+                    if (emailForSync) {
+                        const preRegRef = doc(db, `/artifacts/${__app_id}/public/data/pre_registered_teams`, emailForSync);
+                        const preRegSnap = await getDoc(preRegRef);
                         
-                        let mergedRoster = userDocSnap.exists() ? (userDocSnap.data().roster || []) : [];
+                        if (preRegSnap.exists()) {
+                            const preRegData = preRegSnap.data();
+                            const userDocRef = doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid);
+                            const userDocSnap = await getDoc(userDocRef);
+                            
+                            let mergedRoster = userDocSnap.exists() ? (userDocSnap.data().roster || []) : [];
+                            
+                            preRegData.roster.forEach(newPlayer => {
+                                if (!mergedRoster.find(p => p.name.toLowerCase() === newPlayer.name.toLowerCase())) {
+                                    mergedRoster.push(newPlayer);
+                                }
+                            });
+
+                            const updateData = {
+                                role: 'team',
+                                team: preRegData.teamName,
+                                name: preRegData.teamName, 
+                                roster: mergedRoster,
+                                email: user.email
+                            };
+
+                            await setDoc(userDocRef, updateData, { merge: true });
+                            await deleteDoc(preRegRef); 
+                        }
                         
-                        preRegData.roster.forEach(newPlayer => {
-                            if (!mergedRoster.find(p => p.name.toLowerCase() === newPlayer.name.toLowerCase())) {
-                                mergedRoster.push(newPlayer);
-                            }
-                        });
-
-                        const updateData = {
-                            role: 'team',
-                            team: preRegData.teamName,
-                            name: preRegData.teamName, 
-                            roster: mergedRoster,
-                            email: user.email
-                        };
-
-                        await setDoc(userDocRef, updateData, { merge: true });
-                        await deleteDoc(preRegRef); 
-                    }
-                    
-                    // --- MIGRATION FOR ORPHANED CSV/ADMIN TEAMS ---
-                    const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
-                    const qEmail = query(usersRef, where("email", "==", emailForSync));
-                    const emailSnap = await getDocs(qEmail);
-                    
-                    if (!emailSnap.empty) {
-                        const matchedDocs = emailSnap.docs.filter(d => d.id !== user.uid);
-                        for (const matchedDoc of matchedDocs) {
-                            const dataToMove = matchedDoc.data();
-                            
-                            const realUserDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid));
-                            if (realUserDoc.exists()) {
-                                const realData = realUserDoc.data();
-                                const mergedRoster = [...(realData.roster || []), ...(dataToMove.roster || [])];
-                                const mergedPending = [...(realData.pendingRequests || []), ...(dataToMove.pendingRequests || [])];
+                        // --- MIGRATION FOR ORPHANED CSV/ADMIN TEAMS ---
+                        const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
+                        const qEmail = query(usersRef, where("email", "==", emailForSync));
+                        const emailSnap = await getDocs(qEmail);
+                        
+                        if (!emailSnap.empty) {
+                            const matchedDocs = emailSnap.docs.filter(d => d.id !== user.uid);
+                            for (const matchedDoc of matchedDocs) {
+                                const dataToMove = matchedDoc.data();
                                 
-                                const uniqueRoster = Array.from(new Map(mergedRoster.map(item => [(item.name || '').toLowerCase(), item])).values());
-                                const uniquePending = Array.from(new Map(mergedPending.map(item => [(item.name || '').toLowerCase(), item])).values());
+                                const realUserDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid));
+                                if (realUserDoc.exists()) {
+                                    const realData = realUserDoc.data();
+                                    const mergedRoster = [...(realData.roster || []), ...(dataToMove.roster || [])];
+                                    const mergedPending = [...(realData.pendingRequests || []), ...(dataToMove.pendingRequests || [])];
+                                    
+                                    const uniqueRoster = Array.from(new Map(mergedRoster.map(item => [(item.name || '').toLowerCase(), item])).values());
+                                    const uniquePending = Array.from(new Map(mergedPending.map(item => [(item.name || '').toLowerCase(), item])).values());
+                                    
+                                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), {
+                                        ...realData, 
+                                        ...dataToMove,
+                                        roster: uniqueRoster,
+                                        pendingRequests: uniquePending,
+                                        role: 'team' 
+                                    }, { merge: true });
+                                } else {
+                                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), dataToMove, { merge: true });
+                                }
                                 
-                                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), {
-                                    ...realData, 
-                                    ...dataToMove,
-                                    roster: uniqueRoster,
-                                    pendingRequests: uniquePending,
-                                    role: 'team' 
-                                }, { merge: true });
-                            } else {
-                                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), dataToMove, { merge: true });
+                                await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, matchedDoc.id));
                             }
-                            
-                            await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, matchedDoc.id));
                         }
                     }
+                } catch(e) {
+                    console.error("Auth Migration Error:", e);
                 }
 
                 unsubscribeUser = onSnapshot(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), (userDocSnap) => {
@@ -3545,7 +3600,7 @@ async function initializeAppWithAuth() {
                             listenForCompetitions(); 
                             
                             if (pages.profile.classList.contains('active')) {
-                                renderUserDashboard();
+                                renderUserDashboard().catch(console.error);
                             } else if (registerCompId) {
                                 checkRegistrationAccess(registerCompId);
                             } else if (pages.login.classList.contains('active')) {
@@ -3833,6 +3888,7 @@ document.body.addEventListener('click', async (e) => {
         
         try {
             await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: updatedRoster }, { merge: true });
+            await window.syncTeamRosterEmailsToCompetitions(userProfile.name, updatedRoster);
             
             document.getElementById('new-roster-fname').value = '';
             document.getElementById('new-roster-lname').value = '';
