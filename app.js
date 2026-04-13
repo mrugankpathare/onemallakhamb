@@ -220,7 +220,7 @@ window.autoSyncPlayerGlobals = async (email, name, teamName) => {
     email = email.toLowerCase();
     
     try {
-        // 1. Ensure user profile is properly linked to the team (if they've signed up)
+        // 1. Ensure user profile is properly linked to the team
         const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
         const qU = query(usersRef, where("email", "==", email));
         const snapU = await getDocs(qU);
@@ -245,13 +245,14 @@ window.autoSyncPlayerGlobals = async (email, name, teamName) => {
             if (cData.allAthletes && cData.allAthletes.length > 0) {
                 let changed = false;
                 cData.allAthletes.forEach(a => {
-                    // Check if athlete lacks the email, but perfectly matches the name & team
                     if (!a.email || a.email.toLowerCase() !== email) {
-                        const athBaseTeam = normalizeString(a.team.replace(/\s+[A-Z]$/, ''));
                         const athName = normalizeString(a.name);
+                        const athTeam = normalizeString(a.team);
                         
-                        // Strict but fair matching condition
-                        if (athName === profName && (athBaseTeam === profBaseTeam || a.team === teamName)) {
+                        const nameMatch = athName === profName || athName.includes(profName) || profName.includes(athName);
+                        const teamMatch = athTeam === profBaseTeam || athTeam.startsWith(profBaseTeam) || profBaseTeam.startsWith(athTeam);
+                        
+                        if (nameMatch && teamMatch) {
                             a.email = email;
                             changed = true;
                         }
@@ -279,8 +280,8 @@ window.syncTeamRosterEmailsToCompetitions = async (teamName, roster) => {
             if (cData.allAthletes && cData.allAthletes.length > 0) {
                 let changed = false;
                 cData.allAthletes.forEach(a => {
-                    const athBaseTeam = normalizeString(a.team.replace(/\s+[A-Z]$/, ''));
-                    if (athBaseTeam === profBaseTeam || a.team === teamName) {
+                    const athTeam = normalizeString(a.team);
+                    if (athTeam === profBaseTeam || athTeam.startsWith(profBaseTeam) || profBaseTeam.startsWith(athTeam)) {
                         const athName = normalizeString(a.name);
                         const rosterPlayer = roster.find(r => normalizeString(r.name) === athName);
                         if (rosterPlayer && rosterPlayer.email) {
@@ -1629,6 +1630,8 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
         
         if (role === 'player' || role === 'coach') {
             await syncPlayerProfileToRoster(profileData, currentUser.email);
+            // Fallback Global Push in case roster sync failed/was pending
+            await window.autoSyncPlayerGlobals(currentUser.email, profileData.name, profileData.team);
         }
         
         updateAuthUI(currentUser);
@@ -1667,14 +1670,8 @@ async function renderUserDashboard() {
         
         let registeredEmails = [];
         try {
-            const usersSnap = await getDocs(collection(db, `/artifacts/${__app_id}/public/data/users`));
-            registeredEmails = usersSnap.docs.map(d => {
-                const data = d.data();
-                if (d.id.length > 20 && data.email) {
-                    return data.email.toLowerCase();
-                }
-                return null;
-            }).filter(Boolean);
+            const usersSnap = await getDocs(query(collection(db, `/artifacts/${__app_id}/public/data/users`), where("role", "in", ["player", "coach"])));
+            registeredEmails = usersSnap.docs.map(d => d.data().email?.toLowerCase()).filter(Boolean);
         } catch(e) {}
         
         let rosterHtml = `
@@ -1814,23 +1811,42 @@ async function renderUserDashboard() {
         
         const myComps = [];
 
+        // SELF HEALING DASHBOARD LOGIC
         competitions.forEach(c => {
             if(!c.allAthletes) return;
             
+            let selfHealingTriggered = false;
+
             const myEntry = c.allAthletes.find(a => {
+                // 1. Direct Email Match
                 const emailMatch = a.email && currentUser && a.email.toLowerCase() === currentUser.email.toLowerCase();
-                const profEmailMatch = a.email && userProfile.email && a.email.toLowerCase() === userProfile.email.toLowerCase();
                 
+                // 2. Strict Name & Flexible Team Match
                 const athName = normalizeString(a.name);
                 const profName = normalizeString(userProfile.name);
-                const nameMatch = athName === profName || athName.includes(profName) || profName.includes(athName);
+                const nameMatch = athName === profName; // Must be identical name
                 
-                const athBaseTeam = normalizeString(a.team.replace(/\s+[A-Z]$/, ''));
-                const profBaseTeam = normalizeString(userProfile.team);
-                const teamMatch = (athBaseTeam === profBaseTeam) || athBaseTeam.includes(profBaseTeam) || profBaseTeam.includes(athBaseTeam);
+                const athTeam = normalizeString(a.team);
+                const profTeam = normalizeString(userProfile.team);
+                const teamMatch = athTeam === profTeam || athTeam.startsWith(profTeam) || profTeam.startsWith(athTeam);
                 
-                return emailMatch || profEmailMatch || (nameMatch && teamMatch);
+                if (emailMatch) return true;
+                
+                if (nameMatch && teamMatch) {
+                    // Claim this athlete natively
+                    if (!a.email || a.email.toLowerCase() !== currentUser.email.toLowerCase()) {
+                        a.email = currentUser.email.toLowerCase();
+                        selfHealingTriggered = true;
+                    }
+                    return true;
+                }
+                return false;
             });
+
+            if (selfHealingTriggered && !document.body.classList.contains('is-admin')) {
+                 // Push the self-healed email back to the database safely
+                 setDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, c.id), { allAthletes: c.allAthletes }, { merge: true }).catch(console.error);
+            }
 
             if(myEntry && myEntry.scores) {
                 myComps.push({ comp: c, entry: myEntry });
@@ -3575,7 +3591,7 @@ async function initializeAppWithAuth() {
                 } catch(e) {
                     console.error("Auth Migration Error:", e);
                 } finally {
-                    loadingOverlay.style.display = 'none'; // Failsafe to ensure it always turns off
+                    loadingOverlay.style.display = 'none'; 
                 }
 
                 unsubscribeUser = onSnapshot(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), (userDocSnap) => {
@@ -3642,7 +3658,7 @@ function listenForCompetitions() {
     
     if (currentUser) {
         if (currentUser.email === ADMIN_EMAIL) {
-            q= query(compsRef);
+            q = query(compsRef);
         } else {
             q = query(compsRef, where("ownerId", "==", currentUser.uid));
         }
