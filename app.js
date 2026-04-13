@@ -1732,7 +1732,7 @@ function renderUserDashboard() {
         
         const myComps = [];
         
-        // Helper function to remove extra spaces for a fair comparison
+        // Helper function to remove extra spaces and lowercase for a fair comparison
         const normalizeString = (str) => (str || '').replace(/\s+/g, ' ').trim().toLowerCase();
 
         competitions.forEach(c => {
@@ -1742,9 +1742,9 @@ function renderUserDashboard() {
                 // 1. Check if names match (ignoring extra spaces and casing)
                 const nameMatch = normalizeString(a.name) === normalizeString(userProfile.name);
                 
-                // 2. Strip " A", " B", " C" from the end of the competition team name
-                const athBaseTeam = a.team.replace(/\s+[A-Z]$/, '').trim();
-                const profBaseTeam = userProfile.team.trim();
+                // 2. Strip " A", " B", " C" from the end of the competition team name & normalize both
+                const athBaseTeam = normalizeString(a.team.replace(/\s+[A-Z]$/, ''));
+                const profBaseTeam = normalizeString(userProfile.team);
                 const teamMatch = (athBaseTeam === profBaseTeam);
                 
                 return nameMatch && teamMatch;
@@ -2618,7 +2618,21 @@ async function finalizeCSVImport(validAthletes, uniqueGroupsMap, teamRostersToSy
                     pendingRequests: []
                 });
             } else {
-                await syncPlayersToTeamRoster(tName, players);
+                // UPDATE: Safely update existing team roster by pulling direct from the DB snapshot
+                const teamDoc = snapT.docs[0];
+                let existingRoster = teamDoc.data().roster || [];
+                let changed = false;
+                
+                players.forEach(p => {
+                    if (!existingRoster.find(r => r.name.toLowerCase() === p.name.toLowerCase())) {
+                        existingRoster.push({ ...p, addedAt: Date.now() });
+                        changed = true;
+                    }
+                });
+                
+                if (changed) {
+                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), { roster: existingRoster }, { merge: true });
+                }
             }
         }
     } catch(e) {
@@ -3429,12 +3443,13 @@ async function initializeAppWithAuth() {
                                 const mergedRoster = [...(realData.roster || []), ...(dataToMove.roster || [])];
                                 const mergedPending = [...(realData.pendingRequests || []), ...(dataToMove.pendingRequests || [])];
                                 
-                                const uniqueRoster = Array.from(new Map(mergedRoster.map(item => [item.name.toLowerCase(), item])).values());
-                                const uniquePending = Array.from(new Map(mergedPending.map(item => [item.name.toLowerCase(), item])).values());
+                                // UPDATE: Safely handle undefined names and ensure orphaned team data overwrites profile defaults
+                                const uniqueRoster = Array.from(new Map(mergedRoster.map(item => [(item.name || '').toLowerCase(), item])).values());
+                                const uniquePending = Array.from(new Map(mergedPending.map(item => [(item.name || '').toLowerCase(), item])).values());
                                 
                                 await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), {
-                                    ...dataToMove,
                                     ...realData, 
+                                    ...dataToMove, // Let orphaned CSV data win so team name and role are preserved
                                     roster: uniqueRoster,
                                     pendingRequests: uniquePending,
                                     role: 'team' 
@@ -4624,8 +4639,7 @@ document.body.addEventListener('click', async (e) => {
                         
                         if (allowsBestChamp) {
                             const app = sampleAthlete.apparatus ? sampleAthlete.apparatus.charAt(0).toUpperCase() : 'P';
-                            const count = competitionSettings.bestPlayerCount || 1;
-                            const qualifiers = getQualifiers(athletesInGroup, a => a.scores.comp1[app]?.averageScore || 0, a => eventTieBreakerFn(a, app), count);
+                            const count = competitionSettings.bestPlayerCount || 1;const qualifiers = getQualifiers(athletesInGroup, a => a.scores.comp1[app]?.averageScore || 0, a => eventTieBreakerFn(a, app), count);
                             
                             const bpKey = `Best Player - ${sampleAthlete.gender}`;
                             
