@@ -572,7 +572,12 @@ window.deleteAdminRosterPlayer = async (uid, index) => {
 window.deleteAdminTeam = async (uid, teamName) => {
     if (!confirm(`Are you sure you want to permanently delete the team "${teamName}" and its entire roster? This cannot be undone.`)) return;
     try {
-        await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid));
+        if (!uid.startsWith('comp_')) {
+            await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid));
+        } else {
+            alert("This team was generated from a CSV and doesn't have a dedicated user profile yet. It will disappear when the competition is deleted.");
+            return;
+        }
         adminTeamsList = adminTeamsList.filter(t => t.uid !== uid);
         loadAdminTeams();
     } catch(e) {
@@ -595,6 +600,10 @@ window.viewPlayerDetails = (name, dob, team, email, source, uid) => {
 
 window.deleteAdminPlayer = async (uid, index, source) => {
     if (!confirm("Are you sure you want to delete this player?")) return;
+    if (uid.startsWith('comp_') || String(source).startsWith('CSV')) {
+         alert("This player was generated from a CSV and doesn't have a dedicated profile. They can only be deleted from the competition dashboard directly.");
+         return;
+    }
     try {
         if (source === 'User Profile') {
             await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid));
@@ -2891,7 +2900,6 @@ if (csvImportBtn) {
         const ageIdx = headers.findIndex(h => h.includes('age') || h.includes('group'));
         const appIdx = headers.findIndex(h => h.includes('apparatus'));
 
-        // Removed strict DOB check from missing column error
         if(fnIdx===-1 || teamIdx===-1 || ageIdx===-1) {
             document.getElementById('csv-upload-error').textContent = "Missing required columns: First Name, Team Name, or Age Groups. Please check your CSV format.";
             document.getElementById('csv-upload-error').classList.remove('hidden');
@@ -2912,7 +2920,7 @@ if (csvImportBtn) {
             const fname = r[fnIdx] || '';
             const lname = lnIdx !== -1 ? r[lnIdx] : '';
             const name = `${fname} ${lname}`.trim();
-            const dob = dobIdx !== -1 ? r[dobIdx] : ''; // Make DOB optional
+            const dob = dobIdx !== -1 ? r[dobIdx] : ''; 
             
             const childTeamVal = childTeamIdx !== -1 ? r[childTeamIdx] : '';
             const baseTeam = r[teamIdx];
@@ -3740,7 +3748,7 @@ function selectCompetition(competitionId) {
 
                 const activePageId = document.querySelector('.page.active')?.id;
                 if (!['dashboard-page', 'group-scoring-page', 'finals-scoring-page'].includes(activePageId)) {
-                   switchPage('dashboard');
+                    switchPage('dashboard');
                 }
 
                 if (document.body.classList.contains('is-admin')) {
