@@ -4740,7 +4740,7 @@ document.body.addEventListener('click', async (e) => {
             
             modalEl.classList.add('active');
         };
-    }
+    )}
 
     const addTeamBtn = target.closest('.add-team-btn');
     if (addTeamBtn) {
