@@ -2893,8 +2893,8 @@ if (csvImportBtn) {
         const ageIdx = headers.findIndex(h => h.includes('age') || h.includes('group'));
         const appIdx = headers.findIndex(h => h.includes('apparatus'));
 
-        if(fnIdx===-1 || dobIdx===-1 || teamIdx===-1 || ageIdx===-1) {
-            document.getElementById('csv-upload-error').textContent = "Missing required columns: First Name, DOB, Team Name, or Age Groups. Please check your CSV format.";
+        if(fnIdx===-1 || teamIdx===-1 || ageIdx===-1) {
+            document.getElementById('csv-upload-error').textContent = "Missing required columns: First Name, Team Name, or Age Groups. Please check your CSV format.";
             document.getElementById('csv-upload-error').classList.remove('hidden');
             csvImportBtn.disabled = false;
             csvImportBtn.textContent = "Import & Create";
@@ -2913,7 +2913,7 @@ if (csvImportBtn) {
             const fname = r[fnIdx] || '';
             const lname = lnIdx !== -1 ? r[lnIdx] : '';
             const name = `${fname} ${lname}`.trim();
-            const dob = r[dobIdx];
+            const dob = dobIdx !== -1 ? r[dobIdx] : ''; // Now optional!
             
             const childTeamVal = childTeamIdx !== -1 ? r[childTeamIdx] : '';
             const baseTeam = r[teamIdx];
