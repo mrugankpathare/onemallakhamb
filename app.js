@@ -1820,20 +1820,17 @@ async function renderUserDashboard() {
         
         const myComps = [];
 
-        // SELF HEALING DASHBOARD LOGIC
         competitions.forEach(c => {
             if(!c.allAthletes) return;
             
             let selfHealingTriggered = false;
 
             const myEntry = c.allAthletes.find(a => {
-                // 1. Direct Email Match
                 const emailMatch = a.email && currentUser && a.email.toLowerCase() === currentUser.email.toLowerCase();
                 
-                // 2. Strict Name & Flexible Team Match
                 const athName = normalizeString(a.name);
                 const profName = normalizeString(userProfile.name);
-                const nameMatch = athName === profName; // Must be identical name
+                const nameMatch = athName === profName; 
                 
                 const athTeam = normalizeString(a.team);
                 const profTeam = normalizeString(userProfile.team);
@@ -1842,7 +1839,6 @@ async function renderUserDashboard() {
                 if (emailMatch) return true;
                 
                 if (nameMatch && teamMatch) {
-                    // Claim this athlete natively
                     if (!a.email || a.email.toLowerCase() !== currentUser.email.toLowerCase()) {
                         a.email = currentUser.email.toLowerCase();
                         selfHealingTriggered = true;
@@ -1853,7 +1849,6 @@ async function renderUserDashboard() {
             });
 
             if (selfHealingTriggered && !document.body.classList.contains('is-admin')) {
-                 // Push the self-healed email back to the database safely
                  setDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, c.id), { allAthletes: c.allAthletes }, { merge: true }).catch(console.error);
             }
 
@@ -2544,10 +2539,41 @@ async function loadAdminTeams() {
     const snap = await getDocs(qT);
     adminTeamsList = snap.docs.map(d => ({ uid: d.id, ...d.data() }));
 
+    // NEW: Fetch teams embedded in competitions (CSVs uploaded by non-admins)
+    try {
+        const compsSnap = await getDocs(collection(db, `/artifacts/${__app_id}/public/data/competitions`));
+        compsSnap.forEach(cDoc => {
+            if (cDoc.id === 'global_settings') return;
+            const cData = cDoc.data();
+            if (cData.allAthletes) {
+                cData.allAthletes.forEach(a => {
+                    if (!a.team) return;
+                    let existingTeam = adminTeamsList.find(t => t.name.toLowerCase() === a.team.toLowerCase());
+                    if (!existingTeam) {
+                        // Create a virtual team for the admin table
+                        existingTeam = { 
+                            uid: `comp_${cDoc.id}_${a.team.replace(/\s+/g, '')}`, 
+                            name: a.team, 
+                            email: '', 
+                            roster: [], 
+                            isVirtual: true 
+                        };
+                        adminTeamsList.push(existingTeam);
+                    }
+                    if (!existingTeam.roster.find(r => r.name.toLowerCase() === a.name.toLowerCase())) {
+                        existingTeam.roster.push({ name: a.name, dob: a.dob || '', gender: a.gender || 'Boys', email: a.email || '' });
+                    }
+                });
+            }
+        });
+    } catch(e) {
+        console.error("Error loading virtual teams from comps:", e);
+    }
+
     const tbody = document.getElementById('admin-teams-tbody');
     tbody.innerHTML = adminTeamsList.map(t => `
         <tr>
-            <td class="px-4 py-3 font-bold">${t.name}</td>
+            <td class="px-4 py-3 font-bold">${t.name} ${t.isVirtual ? '<span class="ml-2 bg-slate-100 text-slate-500 text-[9px] px-1.5 py-0.5 rounded uppercase font-bold border border-slate-200">CSV Only</span>' : ''}</td>
             <td class="px-4 py-3 text-slate-500">${t.email || '<span class="italic text-slate-400">None</span>'}</td>
             <td class="px-4 py-3 text-center">${(t.roster || []).length}</td>
             <td class="px-4 py-3 text-right">
@@ -2562,48 +2588,54 @@ async function loadAdminPlayers() {
     const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
     const snap = await getDocs(usersRef);
     const allPlayers = [];
+    
     snap.docs.forEach(doc => {
         const data = doc.data();
         if (data.role === 'player') {
             allPlayers.push({
-                uid: doc.id,
-                index: null,
-                name: data.name,
-                dob: data.dob || 'N/A',
-                team: data.team || 'No-Team-Selected',
-                source: 'User Profile',
-                email: data.email || 'N/A'
+                uid: doc.id, index: null, name: data.name, dob: data.dob || 'N/A', team: data.team || 'No-Team-Selected', source: 'User Profile', email: data.email || 'N/A'
             });
         }
         if (data.role === 'team') {
             if (data.roster) {
                 data.roster.forEach((r, i) => {
-                    allPlayers.push({
-                        uid: doc.id,
-                        index: i,
-                        name: r.name,
-                        dob: r.dob || 'N/A',
-                        team: data.name,
-                        source: 'Team Roster',
-                        email: r.email || 'N/A'
-                    });
+                    allPlayers.push({ uid: doc.id, index: i, name: r.name, dob: r.dob || 'N/A', team: data.name, source: 'Team Roster', email: r.email || 'N/A' });
                 });
             }
             if (data.pendingRequests) {
                 data.pendingRequests.forEach((r, i) => {
-                    allPlayers.push({
-                        uid: doc.id,
-                        index: i,
-                        name: r.name,
-                        dob: r.dob || 'N/A',
-                        team: data.name,
-                        source: 'Pending Request',
-                        email: r.email || 'N/A'
-                    });
+                    allPlayers.push({ uid: doc.id, index: i, name: r.name, dob: r.dob || 'N/A', team: data.name, source: 'Pending Request', email: r.email || 'N/A' });
                 });
             }
         }
     });
+
+    // NEW: Fetch players embedded in competitions
+    try {
+        const compsSnap = await getDocs(collection(db, `/artifacts/${__app_id}/public/data/competitions`));
+        compsSnap.forEach(cDoc => {
+            if (cDoc.id === 'global_settings') return;
+            const cData = cDoc.data();
+            if (cData.allAthletes) {
+                cData.allAthletes.forEach((a, i) => {
+                    const exists = allPlayers.find(p => p.name.toLowerCase() === a.name.toLowerCase() && p.team.toLowerCase() === a.team.toLowerCase());
+                    if (!exists) {
+                        allPlayers.push({
+                            uid: `comp_${cDoc.id}`,
+                            index: i,
+                            name: a.name,
+                            dob: a.dob || 'N/A',
+                            team: a.team,
+                            source: `CSV (${cData.name})`,
+                            email: a.email || 'N/A'
+                        });
+                    }
+                });
+            }
+        });
+    } catch(e) {
+         console.error("Error loading virtual players from comps:", e);
+    }
 
     let registeredEmails = [];
     try {
@@ -2868,6 +2900,27 @@ if (csvImportBtn) {
                 globalPlayers.push({...d, uid: doc.id, isRoster: false});
             }
         });
+
+        // NEW: Pull players from other competitions for global duplicate checking
+        try {
+            const compsSnap = await getDocs(collection(db, `/artifacts/${__app_id}/public/data/competitions`));
+            compsSnap.forEach(cDoc => {
+                if(cDoc.id === 'global_settings') return;
+                const cData = cDoc.data();
+                if(cData.allAthletes) {
+                    cData.allAthletes.forEach(a => {
+                        if (!globalPlayers.find(gp => gp.name.toLowerCase() === a.name.toLowerCase() && gp.teamName?.toLowerCase() === a.team.toLowerCase())) {
+                            globalPlayers.push({
+                                ...a,
+                                uid: `comp_${cDoc.id}`,
+                                isRoster: true,
+                                teamName: a.team
+                            });
+                        }
+                    });
+                }
+            });
+        } catch(e) {}
 
         const text = await file.text();
         const rowMatcher = /("([^"]*(?:""[^"]*)*)"|[^,]*)(?:,|$)/g;
@@ -4545,7 +4598,7 @@ document.body.addEventListener('click', async (e) => {
             
             document.getElementById('admin-teams-tbody').innerHTML = adminTeamsList.map(team => `
                 <tr>
-                    <td class="px-4 py-3 font-bold">${team.name}</td>
+                    <td class="px-4 py-3 font-bold">${team.name} ${team.isVirtual ? '<span class="ml-2 bg-slate-100 text-slate-500 text-[9px] px-1.5 py-0.5 rounded uppercase font-bold border border-slate-200">CSV Only</span>' : ''}</td>
                     <td class="px-4 py-3 text-slate-500">${team.email || '<span class="italic text-slate-400">None</span>'}</td>
                     <td class="px-4 py-3 text-center">${(team.roster || []).length}</td>
                     <td class="px-4 py-3 text-right">
@@ -4682,10 +4735,7 @@ document.body.addEventListener('click', async (e) => {
                 rosterWrap.classList.remove('hidden');
             } else {
                 rosterWrap.classList.add('hidden');
-                rosterSel.innerHTML = '';
-            }
-            
-            addAthleteError.textContent = '';
+                rosterSel.innerHTML = '';addAthleteError.textContent = '';
             addAthleteError.classList.add('hidden');
             
             modalEl.classList.add('active');
