@@ -16,7 +16,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChang
 import { getFirestore, doc, onSnapshot, setDoc, deleteDoc, addDoc, collection, query, serverTimestamp, where, getDocs, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // --- State ---
-const ADMIN_EMAIL = "mrugankpatharepersonal@gmail.com, shindehardika15@gmail.com";
+const ADMIN_EMAIL = "mrugankpatharepersonal@gmail.com";
 let allAthletes = [], competitionSettings = {}, competitionState = {};
 let allTeamRosters = {}; 
 let currentGroupKey = null, currentCompetitionId = null;
