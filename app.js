@@ -4739,7 +4739,7 @@ document.body.addEventListener('click', async (e) => {
             addAthleteError.classList.add('hidden');
             
             modalEl.classList.add('active');
-        });
+        };
     }
 
     const addTeamBtn = target.closest('.add-team-btn');
