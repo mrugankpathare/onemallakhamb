@@ -3799,7 +3799,7 @@ function selectCompetition(competitionId) {
                 publishToggleBtn.textContent = isPublished ? 'Unpublish' : 'Publish';
                 publishToggleBtn.className = isPublished 
                     ? 'bg-slate-100 text-slate-600 hover:bg-slate-200 border-slate-200 font-bold py-2 px-4 rounded-lg shadow-sm text-xs'
-                    : 'bg-amber-100 hover:bg-amber-200 text: 'bg-amber-100 hover:bg-amber-200 text-amber-700 border-amber-200 font-bold py-2 px-4 rounded-lg shadow-sm text-xs';
+                    : 'bg-amber-100 hover:bg-amber-200 text-amber-700 border-amber-200 font-bold py-2 px-4 rounded-lg shadow-sm text-xs';
                 
                 let formatName = 'Federation Format';
                  if (competitionSettings.type === 'invitational') formatName = 'Invitational Format';
