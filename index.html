@@ -270,7 +270,7 @@
 
                 <div class="bg-teal-50 border border-teal-200 p-6 rounded-2xl mb-8">
                     <h3 class="text-lg font-bold text-teal-900 mb-2 flex items-center gap-2"><span class="w-2 h-6 bg-teal-500 rounded-full"></span> Auto-Generate via CSV</h3>
-                    <p class="text-sm text-teal-800 mb-4">Upload a CSV to instantly setup Age Groups, Teams, and Roster entries. Required columns:<br> <b class="font-mono bg-white px-2 py-1 rounded">First Name, Last Name, Team Name, Child Team, Age Groups, Apparatus</b>.</p>
+                    <p class="text-sm text-teal-800 mb-4">Upload a CSV to instantly setup Age Groups, Teams, and Roster entries. Columns exactly required:<br> <b class="font-mono bg-white px-2 py-1 rounded">First Name, Last Name, Team Name, Child Team, Age Groups, Apparatus</b>. (Date of Birth is optional)</p>
                     <div class="flex flex-col sm:flex-row items-center gap-4">
                         <input type="file" id="csv-upload-input" accept=".csv" class="block w-full text-sm text-slate-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-teal-100 file:text-teal-800 hover:file:bg-teal-200 transition-colors"/>
                         <button id="import-csv-btn" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-2.5 px-6 rounded-xl shadow-md hidden whitespace-nowrap w-full sm:w-auto transition-colors">Import & Create</button>
