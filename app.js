@@ -4734,15 +4734,18 @@ document.body.addEventListener('click', async (e) => {
                     allTeamRosters[teamVal].roster.map(r => `<option value="${r.name}">${r.name}</option>`).join('');
                 rosterWrap.classList.remove('hidden');
             } else {
-                rosterWrap.classList.add('hidden');
-                rosterSel.innerHTML = '';addAthleteError.textContent = '';
-            addAthleteError.classList.add('hidden');
-            
-            modalEl.classList.add('active');
-        };
-    
-    })
-    const addTeamBtn = target.closest('.add-team-btn');
+                rosterWrap.classList.add('hidden');
+                rosterSel.innerHTML = '';
+            }
+
+            addAthleteError.textContent = '';
+            addAthleteError.classList.add('hidden');
+            
+            modalEl.classList.add('active');
+        });
+    }
+
+    const addTeamBtn = target.closest('.add-team-btn');
     if (addTeamBtn) {
         promptSecurityCode(() => {
             addingAthleteGroupKey = addTeamBtn.dataset.groupKey;
