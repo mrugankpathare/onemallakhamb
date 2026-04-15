@@ -166,14 +166,6 @@ const adminEditUserModal = document.getElementById('admin-edit-user-modal');
 
 let currentScoring = {};
 
-// --- Strip Undefined Utility for Firestore ---
-// (Firestore rejects undefined completely, this converts them to nulls or strips them)
-const stripUndefined = (obj) => {
-    if (obj === undefined) return null;
-    if (obj === null || typeof obj !== 'object') return obj;
-    return JSON.parse(JSON.stringify(obj, (k, v) => v === undefined ? null : v));
-};
-
 // --- Globals functions exposure ---
 window.toggleAccordion = function(id) {
     const el = document.getElementById(id);
@@ -236,7 +228,7 @@ window.autoSyncPlayerGlobals = async (email, name, teamName) => {
             const uDoc = snapU.docs[0];
             const uData = uDoc.data();
             if (uData.team !== teamName || uData.teamStatus !== 'approved') {
-                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uDoc.id), stripUndefined({ team: teamName, teamStatus: 'approved' }), { merge: true });
+                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uDoc.id), { team: teamName, teamStatus: 'approved' }, { merge: true });
             }
         }
 
@@ -267,7 +259,7 @@ window.autoSyncPlayerGlobals = async (email, name, teamName) => {
                     }
                 });
                 if (changed) {
-                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, cDoc.id), stripUndefined({ allAthletes: cData.allAthletes }), { merge: true });
+                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, cDoc.id), { allAthletes: cData.allAthletes }, { merge: true });
                 }
             }
         }
@@ -301,7 +293,7 @@ window.syncTeamRosterEmailsToCompetitions = async (teamName, roster) => {
                     }
                 });
                 if (changed) {
-                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, cDoc.id), stripUndefined({ allAthletes: cData.allAthletes }), { merge: true });
+                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, cDoc.id), { allAthletes: cData.allAthletes }, { merge: true });
                 }
             }
         }
@@ -341,7 +333,7 @@ async function syncPlayersToTeamRoster(teamName, playersArray) {
 
     if (changed) {
         try {
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamUid), stripUndefined({ roster }), { merge: true });
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamUid), { roster }, { merge: true });
             allTeamRosters[teamName].roster = roster; 
             await window.syncTeamRosterEmailsToCompetitions(teamName, roster);
         } catch(e) { console.error("Roster sync failed", e); }
@@ -371,8 +363,8 @@ async function syncPlayerProfileToRoster(profileData, userEmail) {
                 existingInRoster.email = userEmail;
                 existingInRoster.dob = profileData.dob;
                 existingInRoster.gender = profileData.gender;
-                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), stripUndefined({ roster }), { merge: true });
-                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), stripUndefined({ teamStatus: 'approved' }), { merge: true });
+                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), { roster }, { merge: true });
+                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { teamStatus: 'approved' }, { merge: true });
                 if(userProfile) userProfile.teamStatus = 'approved';
 
                 // Automatically Link and Sync with Active Competitions
@@ -386,7 +378,7 @@ async function syncPlayerProfileToRoster(profileData, userEmail) {
                         email: userEmail,
                         requestedAt: Date.now()
                     });
-                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), stripUndefined({ pendingRequests }), { merge: true });
+                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), { pendingRequests }, { merge: true });
                 }
             }
         }
@@ -411,19 +403,19 @@ async function autoLinkPlayerToTeam(userEmail, userUid, currentSelectedTeam) {
 
         if (matchedTeam) {
             if (userProfile && userProfile.teamStatus !== 'approved') {
-                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, userUid), stripUndefined({ 
+                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, userUid), { 
                     team: matchedTeam,
                     teamStatus: 'approved'
-                }), { merge: true });
+                }, { merge: true });
             }
         } else if (userProfile && userProfile.teamStatus === 'approved' && userProfile.team && userProfile.team !== 'No-Team-Selected') {
             const qT = query(usersRef, where("role", "==", "team"), where("name", "==", userProfile.team));
             const snap = await getDocs(qT);
             if (!snap.empty) {
-                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, userUid), stripUndefined({ 
+                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, userUid), { 
                     teamStatus: 'removed',
                     team: 'No-Team-Selected'
-                }), { merge: true });
+                }, { merge: true });
             }
         }
     } catch(e) {
@@ -446,7 +438,7 @@ async function removePlayerFromOldTeam(oldTeamName, userEmail) {
         roster = roster.filter(p => p.email !== userEmail);
         pending = pending.filter(p => p.email !== userEmail);
         
-        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), stripUndefined({ roster, pendingRequests: pending }), { merge: true });
+        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), { roster, pendingRequests: pending }, { merge: true });
         
         if(allTeamRosters[oldTeamName]) allTeamRosters[oldTeamName].roster = roster;
     }
@@ -467,10 +459,10 @@ window.approvePlayerRequest = async (teamUid, index, playerEmail) => {
     
     userProfile.pendingRequests.splice(index, 1);
     
-    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), stripUndefined({ 
+    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { 
         roster: roster,
         pendingRequests: userProfile.pendingRequests
-    }), { merge: true });
+    }, { merge: true });
     
     userProfile.roster = roster;
     
@@ -478,7 +470,7 @@ window.approvePlayerRequest = async (teamUid, index, playerEmail) => {
     const qU = query(usersRef, where("email", "==", playerEmail));
     const snapU = await getDocs(qU);
     if (!snapU.empty) {
-        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), stripUndefined({ teamStatus: 'approved' }), { merge: true });
+        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), { teamStatus: 'approved' }, { merge: true });
     }
 
     if(playerEmail) {
@@ -492,16 +484,16 @@ window.rejectPlayerRequest = async (teamUid, index, playerEmail) => {
     
     userProfile.pendingRequests.splice(index, 1);
     
-    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), stripUndefined({ 
+    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { 
         pendingRequests: userProfile.pendingRequests
-    }), { merge: true });
+    }, { merge: true });
     
     if (playerEmail) {
         const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
         const qU = query(usersRef, where("email", "==", playerEmail));
         const snapU = await getDocs(qU);
         if (!snapU.empty) {
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), stripUndefined({ teamStatus: 'rejected', team: 'No-Team-Selected' }), { merge: true });
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), { teamStatus: 'rejected', team: 'No-Team-Selected' }, { merge: true });
         }
     }
 };
@@ -530,13 +522,13 @@ window.deleteRosterPlayer = async (index) => {
     const p = userProfile.roster[index];
     userProfile.roster.splice(index, 1);
     try {
-        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), stripUndefined({ roster: userProfile.roster }), { merge: true });
+        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: userProfile.roster }, { merge: true });
         
         if (p.email) {
             const qU = query(collection(db, `/artifacts/${__app_id}/public/data/users`), where("email", "==", p.email));
             const snapU = await getDocs(qU);
             if (!snapU.empty) {
-                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), stripUndefined({ teamStatus: 'removed', team: 'No-Team-Selected' }), { merge: true });
+                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), { teamStatus: 'removed', team: 'No-Team-Selected' }, { merge: true });
             }
         }
     } catch(e) {
@@ -552,13 +544,13 @@ window.deleteAdminRosterPlayer = async (uid, index) => {
     const pEmail = t.roster[index].email;
     t.roster.splice(index, 1);
     
-    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), stripUndefined({ roster: t.roster }), { merge: true });
+    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), { roster: t.roster }, { merge: true });
 
     if (pEmail) {
         const qU = query(collection(db, `/artifacts/${__app_id}/public/data/users`), where("email", "==", pEmail));
         const snapU = await getDocs(qU);
         if (!snapU.empty) {
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), stripUndefined({ teamStatus: 'removed', team: 'No-Team-Selected' }), { merge: true });
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), { teamStatus: 'removed', team: 'No-Team-Selected' }, { merge: true });
         }
     }
     
@@ -621,10 +613,10 @@ window.deleteAdminPlayer = async (uid, index, source) => {
                 const data = uDoc.data();
                 if(source === 'Pending Request' && data.pendingRequests) {
                     data.pendingRequests.splice(index, 1);
-                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), stripUndefined({pendingRequests: data.pendingRequests}), {merge: true});
+                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), {pendingRequests: data.pendingRequests}, {merge: true});
                 } else if(data.roster) {
                     data.roster.splice(index, 1);
-                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), stripUndefined({roster: data.roster}), {merge: true});
+                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), {roster: data.roster}, {merge: true});
                 }
             }
         }
@@ -662,8 +654,7 @@ const saveStateToFirestore = async (dataToSave) => {
 
     const competitionDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, currentCompetitionId);
     try {
-        const cleanData = stripUndefined(dataToSave);
-        await setDoc(competitionDocRef, cleanData, { merge: true });
+        await setDoc(competitionDocRef, dataToSave, { merge: true });
     } catch (error) {
         console.error("Error saving state to Firestore:", error);
     }
@@ -721,7 +712,7 @@ function startBannerRotation() {
 async function saveBannerSettings() {
      const bannerDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, 'global_settings');
      try {
-        await setDoc(bannerDocRef, stripUndefined({ bannerTexts: bannerTexts }), { merge: true });
+        await setDoc(bannerDocRef, { bannerTexts: bannerTexts }, { merge: true });
     } catch (error) {
         console.error("Error saving banner settings", error);
     }
@@ -1643,7 +1634,7 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
         document.getElementById('save-profile-btn').textContent = "Saving...";
         document.getElementById('save-profile-btn').disabled = true;
 
-        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), stripUndefined(profileData), { merge: true });
+        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), profileData, { merge: true });
         userProfile = userProfile ? { ...userProfile, ...profileData } : profileData;
         
         if (role === 'player' || role === 'coach') {
@@ -1858,7 +1849,7 @@ async function renderUserDashboard() {
             });
 
             if (selfHealingTriggered && !document.body.classList.contains('is-admin')) {
-                 setDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, c.id), stripUndefined({ allAthletes: c.allAthletes }), { merge: true }).catch(console.error);
+                 setDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, c.id), { allAthletes: c.allAthletes }, { merge: true }).catch(console.error);
             }
 
             if(myEntry && myEntry.scores) {
@@ -2395,12 +2386,12 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
                                 hasValidationErrors = true;
                             } else {
                                 athletesToSubmit.push({
-                                    name: name || '',
-                                    team: specificTeamName || '',
-                                    agegroup: agegroupStr || '',
-                                    gender: groupRule.gender || '',
-                                    dob: dob || '',
-                                    apparatus: mainApparatus || '' 
+                                    name: name,
+                                    team: specificTeamName,
+                                    agegroup: agegroupStr,
+                                    gender: groupRule.gender,
+                                    dob: dob,
+                                    apparatus: mainApparatus 
                                 });
                             }
                         }
@@ -2429,7 +2420,7 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
                 competitionId: compId,
                 clubName: clubName,
                 academicYear: config.academicYear,
-                athletes: stripUndefined(athletesToSubmit),
+                athletes: athletesToSubmit,
                 submittedAt: serverTimestamp(),
                 submittedBy: currentUser.uid
             });
@@ -2446,10 +2437,10 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
                     currentMaxId++;
                     const newLiveAthlete = {
                         id: currentMaxId,
-                        name: a.name || '',
-                        team: a.team || '',
-                        agegroup: a.agegroup || '',
-                        gender: a.gender || '',
+                        name: a.name,
+                        team: a.team,
+                        agegroup: a.agegroup,
+                        gender: a.gender,
                         scores: { comp1:{}, comp2:{}, comp3:{} }
                     };
                     
@@ -2467,7 +2458,7 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
                     currentAthletes.push(newLiveAthlete);
                 });
 
-                await setDoc(compRef, stripUndefined({ allAthletes: currentAthletes }), { merge: true });
+                await setDoc(compRef, { allAthletes: currentAthletes }, { merge: true });
             }
 
             if (userProfile && userProfile.role === 'team') {
@@ -2476,14 +2467,14 @@ window.addTeamBlock = function(btn, teamSize, configIndex) {
                     const exists = updatedRoster.find(a => a.name.toLowerCase() === ath.name.toLowerCase() && a.dob === ath.dob);
                     if (!exists) {
                         updatedRoster.push({
-                            name: ath.name || '',
-                            dob: ath.dob || '',
-                            gender: ath.gender || '',
+                            name: ath.name,
+                            dob: ath.dob,
+                            gender: ath.gender,
                             addedAt: Date.now()
                         });
                     }
                 });
-                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), stripUndefined({ roster: updatedRoster }), { merge: true });
+                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: updatedRoster }, { merge: true });
                 userProfile.roster = updatedRoster;
             }
 
@@ -2712,7 +2703,7 @@ async function loadAdminInbox() {
 // --- NEW CSV PARSER & GENERATOR LOGIC ---
 function parseAgeGroup(ageGroupStr) {
     let prefix = 'OPEN', limit = null, gender = 'Both', custom = '';
-    ageGroupStr = (ageGroupStr || '').trim();
+    ageGroupStr = ageGroupStr.trim();
 
     const uMatch = ageGroupStr.match(/([UA])\s*[-]?\s*(\d+)\s*(Boys|Girls|Men|Women|Both)?/i);
     if (uMatch) {
@@ -2803,7 +2794,7 @@ async function finalizeCSVImport(validAthletes, uniqueGroupsMap, teamRostersToSy
                 });
                 
                 if (changed) {
-                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), stripUndefined({ roster: existingRoster }), { merge: true });
+                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), { roster: existingRoster }, { merge: true });
                 }
             }
         }
@@ -2825,7 +2816,7 @@ async function finalizeCSVImport(validAthletes, uniqueGroupsMap, teamRostersToSy
 
     const state = {};
     groupsToSave.forEach(g => {
-        let agegroupStr = g.prefix === 'OPEN' ? 'OPEN' : `${g.prefix}-${g.limit}`;
+        let agegroupStr = g.prefix === 'OPEN' ? 'OPEN' : `${g.prefix}-${g.limit || 0}`;
         if (g.custom) agegroupStr += ` ${g.custom}`;
         const defaultState = { phase: 'comp1_scoring', qualifiers: {}, comp2_declared: false, comp3_declared: false, comp2_locked: false, comp3_locked: false, judgeFormat: 'standard', formatSubmitted: false };
 
@@ -2845,16 +2836,23 @@ async function finalizeCSVImport(validAthletes, uniqueGroupsMap, teamRostersToSy
         a['best-championship'] = 'No';
     });
 
+    // IMPORTANT FIX: Purging any residual undefined properties natively
+    const cleanAthletes = JSON.parse(JSON.stringify(validAthletes));
+    const cleanSettings = JSON.parse(JSON.stringify(settings));
+    const cleanState = JSON.parse(JSON.stringify(state));
+
     const newComp = {
-        name: compName || '',
+        name: compName || 'Unnamed Competition',
         organizerName: organizerName || '',
         startDate: document.getElementById('competition-start-date').value || new Date().toISOString().split('T')[0],
         endDate: document.getElementById('competition-end-date').value || new Date().toISOString().split('T')[0],
-        ownerId: currentUser.uid,
+        ownerId: currentUser?.uid || '',
+        ownerEmail: currentUser?.email || '',
         createdAt: serverTimestamp(),
-        allAthletes: stripUndefined(validAthletes),
-        competitionSettings: stripUndefined(settings),
-        competitionState: stripUndefined(state),
+        allAthletes: cleanAthletes,
+        competitionSettings: cleanSettings,
+        competitionState: cleanState,
+        imageUrl: competitionImageBase64 || null,
         published: true, isArchived: false, isFeatured: false
     };
 
@@ -2975,24 +2973,25 @@ if (csvImportBtn) {
         const teamRostersToSync = {}; 
         const duplicates = [];
 
+        // FALLBACK FIX: Provide safe defaults to circumvent 'undefined' exceptions
         for (let i = 1; i < rows.length; i++) {
             const r = rows[i];
             if(r.length < 3 || !r[fnIdx]) continue;
 
             const fname = r[fnIdx] || '';
-            const lname = lnIdx !== -1 ? (r[lnIdx] || '') : '';
+            const lname = (lnIdx !== -1 && r[lnIdx]) ? r[lnIdx] : '';
             const name = `${fname} ${lname}`.trim();
-            const dob = dobIdx !== -1 ? (r[dobIdx] || '') : ''; 
+            const dob = (dobIdx !== -1 && r[dobIdx]) ? r[dobIdx] : ''; 
             
-            const childTeamVal = childTeamIdx !== -1 ? (r[childTeamIdx] || '') : '';
-            const baseTeam = (r[teamIdx] || '').trim();
+            const childTeamVal = (childTeamIdx !== -1 && r[childTeamIdx]) ? r[childTeamIdx] : '';
+            const baseTeam = (r[teamIdx] || '').trim() || 'Unknown Team';
             const team = childTeamVal ? `${baseTeam} ${childTeamVal}`.trim() : baseTeam;
 
-            const ageGrpStr = (r[ageIdx] || '').trim();
-            const appStr = appIdx !== -1 ? (r[appIdx] || '') : '';
+            const ageGrpStr = (r[ageIdx] || '').trim() || 'OPEN';
+            const appStr = (appIdx !== -1 && r[appIdx]) ? r[appIdx] : '';
 
             const parsedGrp = parseAgeGroup(ageGrpStr);
-            const agegroup = parsedGrp.prefix === 'OPEN' ? 'OPEN' + (parsedGrp.custom ? ` ${parsedGrp.custom}` : '') : `${parsedGrp.prefix}-${parsedGrp.limit}` + (parsedGrp.custom ? ` ${parsedGrp.custom}` : '');
+            const agegroup = parsedGrp.prefix === 'OPEN' ? 'OPEN' + (parsedGrp.custom ? ` ${parsedGrp.custom}` : '') : `${parsedGrp.prefix}-${parsedGrp.limit || 0}` + (parsedGrp.custom ? ` ${parsedGrp.custom}` : '');
 
             const groupKeyStr = `${agegroup}_${parsedGrp.gender}`;
             if (!uniqueGroupsMap[groupKeyStr]) {
@@ -3005,12 +3004,11 @@ if (csvImportBtn) {
             else if(appStr.toLowerCase().includes('hanging') || appStr.toLowerCase().includes('hang')) { uniqueGroupsMap[groupKeyStr].h = true; finalApp = 'Hanging'; }
 
             const parsedAthlete = {
-                name: name || '', 
-                team: team || '', 
-                agegroup: agegroup || '', 
-                gender: parsedGrp.gender || '', 
+                name: name || 'Unknown Athlete', 
+                team: team || 'Unknown Team', 
+                agegroup: agegroup || 'OPEN', 
+                gender: parsedGrp.gender || 'Both', 
                 apparatus: finalApp || '',
-                dob: dob || '',
                 scores: { comp1:{}, comp2:{}, comp3:{} }
             };
 
@@ -3046,7 +3044,7 @@ if (csvImportBtn) {
             } else {
                 validAthletes.push(parsedAthlete);
                 if(!teamRostersToSync[baseTeam]) teamRostersToSync[baseTeam] = [];
-                teamRostersToSync[baseTeam].push({name, dob, gender: parsedGrp.gender});
+                teamRostersToSync[baseTeam].push({name: name || '', dob: dob || '', gender: parsedGrp.gender || 'Both'});
             }
         }
 
@@ -3623,7 +3621,7 @@ async function initializeAppWithAuth() {
                                 email: user.email
                             };
 
-                            await setDoc(userDocRef, stripUndefined(updateData), { merge: true });
+                            await setDoc(userDocRef, updateData, { merge: true });
                             await deleteDoc(preRegRef); 
                         }
                         
@@ -3646,15 +3644,15 @@ async function initializeAppWithAuth() {
                                     const uniqueRoster = Array.from(new Map(mergedRoster.map(item => [(item.name || '').toLowerCase(), item])).values());
                                     const uniquePending = Array.from(new Map(mergedPending.map(item => [(item.name || '').toLowerCase(), item])).values());
                                     
-                                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), stripUndefined({
+                                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), {
                                         ...realData, 
                                         ...dataToMove,
                                         roster: uniqueRoster,
                                         pendingRequests: uniquePending,
                                         role: 'team' 
-                                    }), { merge: true });
+                                    }, { merge: true });
                                 } else {
-                                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), stripUndefined(dataToMove), { merge: true });
+                                    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), dataToMove, { merge: true });
                                 }
                                 
                                 await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, matchedDoc.id));
@@ -3801,7 +3799,7 @@ function selectCompetition(competitionId) {
                 publishToggleBtn.textContent = isPublished ? 'Unpublish' : 'Publish';
                 publishToggleBtn.className = isPublished 
                     ? 'bg-slate-100 text-slate-600 hover:bg-slate-200 border-slate-200 font-bold py-2 px-4 rounded-lg shadow-sm text-xs'
-                    : 'bg-amber-100 hover:bg-amber-200 text-amber-700 border-amber-200 font-bold py-2 px-4 rounded-lg shadow-sm text-xs';
+                    : 'bg-amber-100 hover:bg-amber-200 text: 'bg-amber-100 hover:bg-amber-200 text-amber-700 border-amber-200 font-bold py-2 px-4 rounded-lg shadow-sm text-xs';
                 
                 let formatName = 'Federation Format';
                  if (competitionSettings.type === 'invitational') formatName = 'Invitational Format';
@@ -3973,7 +3971,7 @@ document.body.addEventListener('click', async (e) => {
         }
         
         try {
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), stripUndefined({ roster: updatedRoster }), { merge: true });
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: updatedRoster }, { merge: true });
             await window.syncTeamRosterEmailsToCompetitions(userProfile.name, updatedRoster);
             
             document.getElementById('new-roster-fname').value = '';
@@ -4260,22 +4258,7 @@ document.body.addEventListener('click', async (e) => {
                 });
             }
             
-            const newComp = { 
-                name: competitionName || '', 
-                organizerName: organizerName || '', 
-                startDate: startDate || '', 
-                endDate: endDate || '', 
-                ownerId: currentUser.uid, 
-                ownerEmail: currentUser.email || '', 
-                createdAt: serverTimestamp(), 
-                allAthletes: [], 
-                competitionSettings: stripUndefined(settings), 
-                competitionState: stripUndefined(state), 
-                imageUrl: competitionImageBase64 || null, 
-                published: publishCompCheckbox.checked, 
-                isArchived: false, 
-                isFeatured: false 
-            };
+            const newComp = { name: competitionName, organizerName: organizerName, startDate: startDate, endDate: endDate, ownerId: currentUser.uid, ownerEmail: currentUser.email, createdAt: serverTimestamp(), allAthletes: [], competitionSettings: settings, competitionState: state, imageUrl: competitionImageBase64, published: publishCompCheckbox.checked, isArchived: false, isFeatured: false };
             
             const newDocRef = await addDoc(collection(db, `/artifacts/${__app_id}/public/data/competitions`), newComp);
             selectCompetition(newDocRef.id);
@@ -4327,7 +4310,7 @@ document.body.addEventListener('click', async (e) => {
             startDate: startDate,
             endDate: endDate,
             date: startDate,
-            imageUrl: editingCompImageBase64 || null
+            imageUrl: editingCompImageBase64
         });
         document.getElementById('edit-comp-modal').classList.remove('active');
     }
@@ -4535,7 +4518,7 @@ document.body.addEventListener('click', async (e) => {
         };
 
         try {
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), stripUndefined(updatedData), { merge: true });
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), updatedData, { merge: true });
             const uIndex = allUsersList.findIndex(x => x.uid === uid);
             if (uIndex > -1) {
                 allUsersList[uIndex] = { ...allUsersList[uIndex], ...updatedData };
@@ -4617,7 +4600,7 @@ document.body.addEventListener('click', async (e) => {
         }
 
         try {
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), stripUndefined({ email: newEmail, name: newName, roster: updatedRoster }), { merge: true });
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), { email: newEmail, name: newName, roster: updatedRoster }, { merge: true });
             const tIndex = adminTeamsList.findIndex(x => x.uid === uid);
             if (tIndex > -1) {
                 adminTeamsList[tIndex].email = newEmail;
@@ -5363,7 +5346,7 @@ document.getElementById('add-team-save-btn').addEventListener('click', async () 
                     existingRoster.push({ name: n.name, addedAt: Date.now() });
                 }
             });
-            setDoc(teamDocRef, stripUndefined({ teamName: team, roster: existingRoster }), { merge: true });
+            setDoc(teamDocRef, { teamName: team, roster: existingRoster }, { merge: true });
         });
     }
     // ----------------------------------------------------
