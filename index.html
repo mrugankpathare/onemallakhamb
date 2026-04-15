@@ -268,9 +268,9 @@
 
                 <div id="setup-error" class="text-red-500 text-center mb-6 text-sm font-bold bg-red-50 p-3 rounded-lg hidden"></div>
 
-                <div class="admin-only bg-teal-50 border border-teal-200 p-6 rounded-2xl mb-8">
-                    <h3 class="text-lg font-bold text-teal-900 mb-2 flex items-center gap-2"><span class="w-2 h-6 bg-teal-500 rounded-full"></span> Admin: Auto-Generate via CSV</h3>
-                    <p class="text-sm text-teal-800 mb-4">Upload a CSV to instantly setup Age Groups, Teams, and Roster entries. Columns exactly required:<br> <b class="font-mono bg-white px-2 py-1 rounded">First Name, Last Name, Date of Birth, Team Name, Child Team, Age Groups, Apparatus</b>.</p>
+                <div class="bg-teal-50 border border-teal-200 p-6 rounded-2xl mb-8">
+                    <h3 class="text-lg font-bold text-teal-900 mb-2 flex items-center gap-2"><span class="w-2 h-6 bg-teal-500 rounded-full"></span> Auto-Generate via CSV</h3>
+                    <p class="text-sm text-teal-800 mb-4">Upload a CSV to instantly setup Age Groups, Teams, and Roster entries. Required columns:<br> <b class="font-mono bg-white px-2 py-1 rounded">First Name, Last Name, Team Name, Child Team, Age Groups, Apparatus</b>.</p>
                     <div class="flex flex-col sm:flex-row items-center gap-4">
                         <input type="file" id="csv-upload-input" accept=".csv" class="block w-full text-sm text-slate-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-teal-100 file:text-teal-800 hover:file:bg-teal-200 transition-colors"/>
                         <button id="import-csv-btn" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-2.5 px-6 rounded-xl shadow-md hidden whitespace-nowrap w-full sm:w-auto transition-colors">Import & Create</button>
@@ -454,6 +454,13 @@
                 </div>
             </section>
             
+            <section class="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100 mb-8">
+                <h3 class="text-2xl font-bold text-slate-900 mb-6 flex items-center gap-2">
+                    <span class="w-2 h-8 bg-emerald-500 rounded-full"></span> View Results
+                </h3>
+                <div id="fancy-results-content" class="space-y-4"></div>
+            </section>
+
             <section id="group-selection-section" class="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100 mb-8 owner-controls" style="display:block !important;"> 
                 <h3 class="text-lg font-bold text-slate-800 mb-6 flex items-center gap-2">
                     <span class="w-2 h-6 bg-blue-500 rounded-full"></span> Scoring Groups
@@ -468,12 +475,6 @@
                 <div id="best-player-dashboard" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5"></div>
             </section>
 
-            <section class="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100">
-                <h3 class="text-2xl font-bold text-slate-900 mb-6 flex items-center gap-2">
-                    <span class="w-2 h-8 bg-emerald-500 rounded-full"></span> View Results
-                </h3>
-                <div id="fancy-results-content" class="space-y-4"></div>
-            </section>
         </div>
 
         <div id="registration-page" class="page">
