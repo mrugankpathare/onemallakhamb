@@ -1,0 +1,802 @@
+// =====================================================================
+// OneMallakhamb — Accounts & Medals engine
+// ---------------------------------------------------------------------
+// Principles
+//  1. One source of truth. Medals are never typed in or incremented.
+//     They are DERIVED from competition results every time, using the
+//     same ranking rules the official results board uses (including
+//     admin "Edit Ranks" overrides). The `medals` field on a user doc is
+//     only a cache for listings.
+//  2. Hard links, never guesses. A competition entry belongs to an
+//     account only through an exact key:
+//        entry.uid === account uid
+//        entry.omId ∈ account omId + linkedOmIds (merged placeholders)
+//        entry.email === account email (and not claimed by someone else)
+//     Name/team similarity only produces *suggestions* that the player
+//     must confirm, and that a team or admin approves unless the
+//     evidence is strong (same DOB + approved member of the same team).
+//  3. Safe writes. Entries are patched inside a Firestore transaction
+//     that re-reads the competition doc, so linking never overwrites
+//     live scores with a stale copy.
+// =====================================================================
+
+import {
+    doc, getDoc, setDoc, addDoc, collection, query, where, getDocs,
+    serverTimestamp, runTransaction, arrayUnion
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+let ctx = null; // { db, appId, getUser, getProfile, getCompetitions, onChange }
+
+export function initAccounts(context) { ctx = context; }
+
+const path = (name) => `/artifacts/${ctx.appId}/public/data/${name}`;
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------------------------------------------------------------------
+// Normalisation
+// ---------------------------------------------------------------------
+export const norm = (s) => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+// "Patil Rohan" and "Rohan Patil" are the same person: compare sorted tokens.
+export const nameKey = (s) => norm(s).replace(/[^a-z0-9 ]/g, '').split(' ').filter(Boolean).sort().join(' ');
+
+// Team names in results can carry a squad suffix ("Club A - B", "Club A (B)").
+const teamRelated = (a, b) => {
+    const x = norm(a), y = norm(b);
+    if (!x || !y) return false;
+    return x === y || x.startsWith(y) || y.startsWith(x);
+};
+
+// ---------------------------------------------------------------------
+// Identity
+// ---------------------------------------------------------------------
+export function accountKeys(user, profile) {
+    const omIds = new Set();
+    if (profile?.omId) omIds.add(profile.omId);
+    (profile?.linkedOmIds || []).forEach(id => id && omIds.add(id));
+    return {
+        uid: user?.uid || null,
+        email: (user?.email || profile?.email || '').toLowerCase() || null,
+        omIds,
+        nameKey: nameKey(profile?.name || `${profile?.fname || ''} ${profile?.lname || ''}`),
+        dob: profile?.dob || '',
+        team: profile?.team || '',
+        teamApproved: profile?.teamStatus === 'approved',
+        dismissed: new Set(profile?.dismissedLinks || []),
+    };
+}
+
+// How (if at all) an entry belongs to this account.
+export function linkReason(entry, keys) {
+    if (!entry || !keys?.uid) return null;
+    if ((entry.rejectedUids || []).includes(keys.uid)) return null;
+    if (entry.uid) return entry.uid === keys.uid ? 'account' : null;
+    if (entry.omId && keys.omIds.has(entry.omId)) return 'om-id';
+    if (entry.email && keys.email && entry.email.toLowerCase() === keys.email) return 'email';
+    return null;
+}
+
+// ---------------------------------------------------------------------
+// Results engine — mirrors displayFancyResults() in app.js
+// ---------------------------------------------------------------------
+const LONG = { P: 'Pole', R: 'Rope', H: 'Hanging' };
+
+const appScore = (a, phase, code) => {
+    const s = a?.scores?.[phase];
+    if (!s) return 0;
+    const l = LONG[code];
+    const v = s[code]?.averageScore ?? s[code] ?? s[l]?.averageScore ?? s[l]
+        ?? s[l.toLowerCase()]?.averageScore ?? s[l.toLowerCase()];
+    return Number(v) || 0;
+};
+
+function hangingEligible(a, settings) {
+    const groups = settings?.groups;
+    if (groups && groups.length) {
+        const ag = (a.agegroup || '').toLowerCase();
+        const g = (a.gender || '').toLowerCase();
+        const cfg = groups.find(x => {
+            let key = x.prefix === 'OPEN' ? 'OPEN' : `${x.prefix}-${x.limit}`;
+            if (x.custom) key += ` ${x.custom}`;
+            const gg = (x.gender || '').toLowerCase();
+            const gm = gg === g || (gg === 'boys' && /^[mb]/.test(g)) || (gg === 'girls' && /^[fg]/.test(g));
+            return key.toLowerCase() === ag && gm;
+        });
+        if (cfg) return !!cfg.h;
+    }
+    const isMale = /^[mb]/.test((a.gender || '').toLowerCase());
+    return isMale && ['A-18', 'U-18', 'U-17', 'U-19'].includes((a.agegroup || '').toUpperCase());
+}
+
+const phaseTotal = (a, phase, settings) =>
+    appScore(a, phase, 'P') + appScore(a, phase, 'R') + (hangingEligible(a, settings) ? appScore(a, phase, 'H') : 0);
+
+function rankList(list, scoreFn, manualRanks) {
+    return list
+        .map(a => ({ a, score: scoreFn(a) }))
+        .filter(x => x.score > 0)
+        .sort((x, y) => y.score - x.score)
+        .map((x, i) => ({ ...x, rank: Number(manualRanks?.[x.a.id]) || (i + 1) }));
+}
+
+const titleCase = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : 'Unknown';
+
+// ---------------------------------------------------------------------
+// Scorebook competitions (admin enters one final score per apparatus)
+// ---------------------------------------------------------------------
+export const APPS = [['P', 'Pole'], ['R', 'Rope'], ['H', 'Hanging']];
+export const ageLabel = (g) => (g.prefix === 'OPEN' ? 'OPEN' : `${g.prefix}-${g.limit}`) + (g.custom ? ` ${g.custom}` : '');
+export const groupKeyOf = (g) => `${ageLabel(g)} / ${g.gender}`;
+const close = (x, y) => Math.abs(x - y) < 1e-9;
+
+/** Ranks with shared places for equal scores: 1, 1, 3 … */
+export function rankShared(list, scoreFn) {
+    const rows = list.map(a => ({ a, score: scoreFn(a) })).filter(x => x.score > 0).sort((x, y) => y.score - x.score);
+    rows.forEach((r, i) => { r.rank = (i > 0 && close(r.score, rows[i - 1].score)) ? rows[i - 1].rank : i + 1; });
+    return rows;
+}
+
+/** Single source of truth for scorebook rankings — used by the results screen AND the medal tally. */
+export function scorebookStandings(comp) {
+    const s = comp.competitionSettings || {};
+    const st = comp.competitionState || {};
+    const rankBy = s.rankBy || 'overall';
+    const athletes = comp.allAthletes || [];
+    return (s.groups || []).map(g => {
+        const key = groupKeyOf(g);
+        const apps = APPS.filter(([c]) => g[c.toLowerCase()]);
+        const members = athletes.filter(a => `${a.agegroup} / ${a.gender}` === key);
+        const final = !!(st[key]?.locked || comp.isArchived);
+        const total = (a) => apps.reduce((t, [c]) => t + appScore(a, 'comp1', c), 0);
+        const overall = rankShared(members, total);
+        const byApp = apps.map(([code, title]) => ({ code, title, rows: rankShared(members, a => appScore(a, 'comp1', code)) }));
+        let teams = [];
+        if (s.teamChampionship !== false) {
+            const size = Number(s.teamSize) || 5;
+            const map = {};
+            overall.forEach(r => (map[r.a.team] = map[r.a.team] || []).push(r.score));
+            teams = rankShared(Object.entries(map).map(([team, arr]) => ({ id: team, team, counted: Math.min(arr.length, size), sum: arr.sort((x, y) => y - x).slice(0, size).reduce((t, v) => t + v, 0) })), t => t.sum);
+        }
+        return { group: g, key, apps, members, final, rankBy, overall, byApp, teams, total };
+    });
+}
+
+function scorebookResults(comp) {
+    const out = new Map();
+    const push = (rows, event, group, final) => rows.forEach(({ a, rank, score }) => {
+        if (!out.has(a.id)) out.set(a.id, []);
+        out.get(a.id).push({ event, group, rank, score, final });
+    });
+    scorebookStandings(comp).forEach(sg => {
+        const showOverall = sg.rankBy !== 'apparatus' || sg.apps.length === 1;
+        const showApps = sg.rankBy !== 'overall' && !(sg.apps.length === 1 && showOverall);
+        if (showOverall) push(sg.overall, sg.apps.length === 1 ? sg.apps[0][1] : 'Individual Overall', sg.key, sg.final);
+        if (showApps) sg.byApp.forEach(b => push(b.rows, b.title, sg.key, sg.final));
+    });
+    return out;
+}
+
+/**
+ * Every placement in a competition.
+ * @returns Map<athleteId, Array<{event, group, rank, score, final}>>
+ */
+export function competitionResults(comp) {
+    if (comp.competitionSettings?.mode === 'scorebook') return scorebookResults(comp);
+    const out = new Map();
+    const settings = comp.competitionSettings || {};
+    const state = comp.competitionState || {};
+    const athletes = comp.allAthletes || [];
+    const isInv = settings.type === 'invitational';
+    const archived = !!comp.isArchived;
+
+    const push = (rows, event, group, final) => rows.forEach(({ a, rank, score }) => {
+        if (!out.has(a.id)) out.set(a.id, []);
+        out.get(a.id).push({ event, group, rank, score, final: final || archived });
+    });
+
+    const groups = {};
+    athletes.forEach(a => {
+        const keys = [];
+        if (isInv) {
+            keys.push(`${a.agegroup} / ${a.gender} / ${titleCase(a.apparatus)}`);
+            if ((a['best-championship'] || '').toLowerCase() === 'yes' && state[`Best Player - ${a.gender}`]) {
+                keys.push(`Best Player - ${a.gender}`);
+            }
+        } else {
+            keys.push(`${a.agegroup} / ${a.gender}`);
+        }
+        keys.forEach(k => (groups[k] = groups[k] || []).push(a));
+    });
+
+    Object.entries(groups).forEach(([gk, members]) => {
+        const st = state[gk];
+        if (!st) return;
+
+        if (isInv) {
+            if (gk.startsWith('Best Player')) {
+                push(rankList(members, a => phaseTotal(a, 'comp2', settings), st.manualRanks), 'Best Player', gk, !!st.comp2_locked);
+            } else {
+                const app = gk.split(' / ')[2] || 'Individual';
+                push(rankList(members, a => phaseTotal(a, 'comp1', settings), st.manualRanks), app, gk, st.phase !== 'comp1_scoring');
+            }
+            return;
+        }
+
+        // Federation / school / university
+        const c2 = state[`${gk} (Comp 2)`];
+        if (settings.runComp2) {
+            // Comp 1 is the team round; individual medals come from Comp 2.
+            if (c2 || st.comp2_declared) {
+                const q = st.qualifiers?.comp2_all_round;
+                const pool = q ? members.filter(a => q.includes(a.id)) : members;
+                push(rankList(pool, a => phaseTotal(a, 'comp2', settings), st.comp2_declared ? st.manualRanks : null),
+                    'All-Round', gk, !!(c2?.comp2_locked || st.comp2_locked));
+            }
+        } else {
+            push(rankList(members, a => phaseTotal(a, 'comp1', settings), st.manualRanks), 'Individual', gk, st.phase !== 'comp1_scoring');
+        }
+
+        const c3 = state[`${gk} (Comp 3)`];
+        if (c3) {
+            [['Pole', 'P', 'comp3_pole'], ['Rope', 'R', 'comp3_rope'], ['Hanging', 'H', 'comp3_hanging']].forEach(([title, code, qk]) => {
+                const q = st.qualifiers?.[qk] || [];
+                const pool = members.filter(a => q.includes(a.id));
+                push(rankList(pool, a => appScore(a, 'comp3', code), null), `${title} Final`, gk, !!c3.comp3_locked);
+            });
+        }
+    });
+
+    return out;
+}
+
+/**
+ * Results grouped by category/event — the shape public displays need.
+ * @returns Array<{ group, event, final, rows: Array<{a, rank, score}> }>, rows best-first.
+ */
+export function groupStandings(comp) {
+    const byAthlete = competitionResults(comp);
+    const athletes = new Map((comp.allAthletes || []).map(a => [a.id, a]));
+    const buckets = new Map();
+    byAthlete.forEach((list, id) => {
+        const a = athletes.get(id);
+        if (!a) return;
+        list.forEach(r => {
+            const k = `${r.group}||${r.event}`;
+            if (!buckets.has(k)) buckets.set(k, { group: r.group, event: r.event, final: true, rows: [] });
+            const b = buckets.get(k);
+            b.rows.push({ a, rank: r.rank, score: r.score });
+            if (!r.final) b.final = false;
+        });
+    });
+    const out = [...buckets.values()];
+    out.forEach(b => b.rows.sort((x, y) => x.rank - y.rank || y.score - x.score));
+    return out.sort((x, y) => String(x.group).localeCompare(String(y.group), undefined, { numeric: true }) || String(x.event).localeCompare(String(y.event)));
+}
+
+export const medalOf = (rank) => rank === 1 ? 'gold' : rank === 2 ? 'silver' : rank === 3 ? 'bronze' : null;
+
+// Cache results per competition snapshot to keep the profile fast.
+const resultsCache = new WeakMap();
+const resultsFor = (comp) => {
+    if (!resultsCache.has(comp)) resultsCache.set(comp, competitionResults(comp));
+    return resultsCache.get(comp);
+};
+
+/**
+ * Full competitive record for an account.
+ */
+export function playerRecord(competitions, keys) {
+    const entries = [];
+    const tally = { gold: 0, silver: 0, bronze: 0 };
+    const provisional = { gold: 0, silver: 0, bronze: 0 };
+
+    (competitions || []).forEach(comp => {
+        (comp.allAthletes || []).forEach(a => {
+            const how = linkReason(a, keys);
+            if (!how) return;
+            const results = resultsFor(comp).get(a.id) || [];
+            results.forEach(r => {
+                const m = medalOf(r.rank);
+                if (m) (r.final ? tally : provisional)[m]++;
+            });
+            entries.push({ comp, athlete: a, results, how });
+        });
+    });
+
+    entries.sort((x, y) => String(y.comp.startDate || '').localeCompare(String(x.comp.startDate || '')));
+    return { entries, tally, provisional };
+}
+
+/**
+ * Unlinked entries that look like this player. Shown as "Is this you?".
+ */
+export function findSuggestions(competitions, keys) {
+    if (!keys.nameKey) return [];
+    const out = [];
+    (competitions || []).forEach(comp => {
+        (comp.allAthletes || []).forEach(a => {
+            if (a.uid || linkReason(a, keys)) return;
+            if (a.email && a.email.toLowerCase() !== keys.email) return; // belongs to another email
+            if ((a.rejectedUids || []).includes(keys.uid)) return;
+            if (keys.dismissed.has(`${comp.id}:${a.id}`)) return;
+            if (nameKey(a.name) !== keys.nameKey) return;
+            if (a.dob && keys.dob && a.dob !== keys.dob) return; // hard conflict
+            const dobMatch = !!(a.dob && keys.dob && a.dob === keys.dob);
+            const teamMatch = teamRelated(a.team, keys.team);
+            if (!dobMatch && !teamMatch) return;
+            out.push({ comp, athlete: a, dobMatch, teamMatch, strong: dobMatch && teamMatch && keys.teamApproved });
+        });
+    });
+    return out;
+}
+
+// ---------------------------------------------------------------------
+// Safe entry patching
+// ---------------------------------------------------------------------
+/** Patch athlete entries of one competition atomically. mutate(entry) → true if changed. */
+export async function patchEntries(compId, mutate) {
+    const ref = doc(ctx.db, path('competitions'), compId);
+    return runTransaction(ctx.db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) throw new Error('Competition not found');
+        const list = snap.data().allAthletes || [];
+        let changed = 0;
+        list.forEach(a => { if (mutate(a)) changed++; });
+        if (changed) tx.update(ref, { allAthletes: list });
+        return changed;
+    });
+}
+
+const stampEntry = (a, account) => {
+    a.uid = account.uid;
+    if (account.omId) a.omId = account.omId;
+    if (account.email) a.email = account.email.toLowerCase();
+    a.linkedAt = Date.now();
+};
+
+export async function audit(action, details, extra = {}) {
+    try {
+        await addDoc(collection(ctx.db, path('audit_logs')), {
+            action, details, timestamp: Date.now(),
+            performedBy: ctx.getUser()?.email || 'system', ...extra
+        });
+    } catch (e) { console.warn('audit log failed', e); }
+}
+
+/**
+ * Turn soft links (email / OM-ID) into hard uid links for the signed-in
+ * player, so the record survives email changes. Runs quietly.
+ */
+export async function hardenLinks(record) {
+    const user = ctx.getUser(); const profile = ctx.getProfile();
+    if (!user || !profile) return;
+    const byComp = {};
+    record.entries.filter(e => e.how !== 'account').forEach(e => (byComp[e.comp.id] = byComp[e.comp.id] || []).push(e.athlete.id));
+    for (const [compId, ids] of Object.entries(byComp)) {
+        try {
+            await patchEntries(compId, a => {
+                if (!ids.includes(a.id) || (a.uid && a.uid !== user.uid)) return false;
+                if (a.uid === user.uid) return false;
+                stampEntry(a, { uid: user.uid, omId: profile.omId, email: user.email });
+                return true;
+            });
+        } catch (e) { console.warn('hardenLinks', compId, e.message); }
+    }
+}
+
+/** Keep a cached tally on the user doc (for listings / leaderboards). */
+export async function cacheTally(record) {
+    const user = ctx.getUser(); const profile = ctx.getProfile();
+    if (!user || !profile) return;
+    const t = record.tally, c = profile.medals || {};
+    if (c.gold === t.gold && c.silver === t.silver && c.bronze === t.bronze && c.events === record.entries.length) return;
+    try {
+        await setDoc(doc(ctx.db, path('users'), user.uid), {
+            medals: { ...t, events: record.entries.length }, medalsUpdatedAt: Date.now()
+        }, { merge: true });
+        profile.medals = { ...t, events: record.entries.length };
+    } catch (e) { console.warn('cacheTally', e.message); }
+}
+
+// ---------------------------------------------------------------------
+// Claiming
+// ---------------------------------------------------------------------
+function findEntry(compId, athleteId) {
+    const comp = (ctx.getCompetitions() || []).find(c => c.id === compId);
+    const athlete = comp?.allAthletes?.find(a => String(a.id) === String(athleteId));
+    return { comp, athlete };
+}
+
+export async function claimEntry(compId, athleteId) {
+    const user = ctx.getUser(); const profile = ctx.getProfile();
+    if (!user || !profile) throw new Error('Sign in first.');
+    const { comp, athlete } = findEntry(compId, athleteId);
+    if (!athlete) throw new Error('Entry not found.');
+
+    const sug = findSuggestions([comp], accountKeys(user, profile)).find(s => String(s.athlete.id) === String(athleteId));
+    if (!sug) throw new Error('This entry cannot be claimed by your account.');
+
+    if (sug.strong) {
+        // Same DOB + approved member of the same team: link instantly.
+        const n = await patchEntries(compId, a => {
+            if (String(a.id) !== String(athleteId) || a.uid) return false;
+            stampEntry(a, { uid: user.uid, omId: profile.omId, email: user.email });
+            return true;
+        });
+        if (!n) throw new Error('Someone already linked this entry.');
+        await audit('ENTRY_LINKED_AUTO', `${profile.name} linked to "${athlete.name}" in ${comp.name}`, { competitionId: compId });
+        return 'linked';
+    }
+
+    // Otherwise ask the team (or admin) to confirm.
+    const existing = await getDocs(query(collection(ctx.db, path('link_requests')),
+        where('requesterUid', '==', user.uid), where('compId', '==', compId)));
+    if (existing.docs.some(d => String(d.data().athleteId) === String(athleteId) && d.data().status === 'pending')) return 'pending';
+
+    await addDoc(collection(ctx.db, path('link_requests')), {
+        compId, compName: comp.name || '', athleteId: athlete.id, athleteName: athlete.name || '',
+        team: athlete.team || '', teamKey: norm(athlete.team), agegroup: athlete.agegroup || '',
+        requesterUid: user.uid, requesterEmail: (user.email || '').toLowerCase(),
+        requesterName: profile.name || '', requesterOmId: profile.omId || '', requesterDob: profile.dob || '',
+        requesterTeam: profile.team || '', status: 'pending', createdAt: serverTimestamp()
+    });
+    return 'requested';
+}
+
+export async function dismissSuggestion(compId, athleteId) {
+    const user = ctx.getUser(); const profile = ctx.getProfile();
+    if (!user) return;
+    const key = `${compId}:${athleteId}`;
+    await setDoc(doc(ctx.db, path('users'), user.uid), { dismissedLinks: arrayUnion(key) }, { merge: true });
+    profile.dismissedLinks = [...(profile.dismissedLinks || []), key];
+}
+
+/** Player says "this isn't me" on an entry that was linked by email/OM-ID. */
+export async function disownEntry(compId, athleteId) {
+    const user = ctx.getUser();
+    await patchEntries(compId, a => {
+        if (String(a.id) !== String(athleteId)) return false;
+        if (a.uid && a.uid !== user.uid) return false;
+        delete a.uid; delete a.linkedAt;
+        if (a.email && a.email.toLowerCase() === (user.email || '').toLowerCase()) delete a.email;
+        a.rejectedUids = [...new Set([...(a.rejectedUids || []), user.uid])];
+        return true;
+    });
+    await audit('ENTRY_UNLINKED', `${user.email} disowned entry ${athleteId}`, { competitionId: compId });
+}
+
+// ---------------------------------------------------------------------
+// One-step claiming of placeholder profiles (players added before they registered)
+// ---------------------------------------------------------------------
+const placeholderLive = (d) => d.isPlaceholder && !d.mergedInto && d.role !== 'team';
+
+/** Placeholder profiles that are almost certainly this player: same date of birth AND same name. */
+export async function findMyPlaceholders() {
+    const profile = ctx.getProfile(); const user = ctx.getUser();
+    if (!profile?.dob || !user) return [];
+    const snap = await getDocs(query(collection(ctx.db, path('users')), where('dob', '==', profile.dob)));
+    const me = nameKey(profile.name || `${profile.fname || ''} ${profile.lname || ''}`);
+    return snap.docs.map(d => ({ uid: d.id, ...d.data() }))
+        .filter(d => d.uid !== user.uid && placeholderLive(d) && nameKey(d.name) === me);
+}
+
+/**
+ * Claim a placeholder with its OM-ID. Instant when the date of birth on the
+ * placeholder matches the player's; otherwise it goes to the admin.
+ */
+export async function claimByOmId(rawOmId) {
+    const user = ctx.getUser(); const profile = ctx.getProfile();
+    if (!user || !profile) throw new Error('Sign in first.');
+    const omId = String(rawOmId || '').trim().toUpperCase();
+    if (!/^OM-/.test(omId)) throw new Error('Enter an OM-ID like OM-MH-PUN-X7K9.');
+    if (omId === profile.omId) throw new Error('That is already your own OM-ID.');
+    const snap = await getDocs(query(collection(ctx.db, path('users')), where('omId', '==', omId)));
+    const ph = snap.docs.map(d => ({ uid: d.id, ...d.data() })).find(placeholderLive);
+    if (!ph) throw new Error('No unclaimed profile with that OM-ID.');
+
+    if (ph.dob && profile.dob && ph.dob === profile.dob) {
+        await mergePlaceholder(ph.uid, user.uid);
+        return 'merged';
+    }
+    if (ph.dob && profile.dob && ph.dob !== profile.dob) throw new Error("The date of birth on that profile doesn't match yours. Ask the admin to check it.");
+    await addDoc(collection(ctx.db, path('link_requests')), {
+        kind: 'placeholder', placeholderUid: ph.uid, placeholderOmId: ph.omId, athleteName: ph.name || '',
+        team: ph.team || '', teamKey: norm(ph.team), agegroup: '', compName: 'Profile claim', compId: '',
+        requesterUid: user.uid, requesterEmail: (user.email || '').toLowerCase(), requesterName: profile.name || '',
+        requesterOmId: profile.omId || '', requesterDob: profile.dob || '', status: 'pending', createdAt: serverTimestamp()
+    });
+    return 'requested';
+}
+
+export async function claimPlaceholder(placeholderUid) {
+    const found = await findMyPlaceholders();
+    if (!found.some(p => p.uid === placeholderUid)) throw new Error('This profile can no longer be claimed automatically.');
+    await mergePlaceholder(placeholderUid, ctx.getUser().uid);
+}
+
+export async function loadLinkRequests({ teamName = null } = {}) {
+    const base = collection(ctx.db, path('link_requests'));
+    const snap = await getDocs(query(base, where('status', '==', 'pending')));
+    let reqs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    if (teamName) reqs = reqs.filter(r => teamRelated(r.team, teamName));
+    return reqs.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+}
+
+export async function decideLinkRequest(reqId, approve) {
+    const ref = doc(ctx.db, path('link_requests'), reqId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('Request not found');
+    const r = snap.data();
+    if (approve && r.kind === 'placeholder') {
+        await mergePlaceholder(r.placeholderUid, r.requesterUid);
+    } else if (approve) {
+        const n = await patchEntries(r.compId, a => {
+            if (String(a.id) !== String(r.athleteId)) return false;
+            if (a.uid && a.uid !== r.requesterUid) throw new Error('Entry is already linked to a different account.');
+            stampEntry(a, { uid: r.requesterUid, omId: r.requesterOmId, email: r.requesterEmail });
+            return true;
+        });
+        if (!n) throw new Error('Entry no longer exists.');
+    }
+    await setDoc(ref, { status: approve ? 'approved' : 'rejected', decidedBy: ctx.getUser()?.email || '', decidedAt: serverTimestamp() }, { merge: true });
+    await audit(approve ? 'LINK_APPROVED' : 'LINK_REJECTED',
+        `${r.requesterName} ⇄ "${r.athleteName}" (${r.compName})`, { competitionId: r.compId });
+}
+
+// ---------------------------------------------------------------------
+// Roster-driven linking (team approves a player with an email)
+// ---------------------------------------------------------------------
+/**
+ * Link entries for a player that a team has vouched for. Exact name tokens
+ * within that team only; never overwrites another person's link.
+ */
+export async function linkFromRoster({ email, name, teamName }) {
+    email = (email || '').toLowerCase();
+    if (!email || !name || !teamName) return 0;
+    const usersSnap = await getDocs(query(collection(ctx.db, path('users')), where('email', '==', email)));
+    const account = usersSnap.empty ? null : { uid: usersSnap.docs[0].id, ...usersSnap.docs[0].data() };
+    const nk = nameKey(name);
+    let total = 0;
+    const comps = await getDocs(collection(ctx.db, path('competitions')));
+    for (const c of comps.docs) {
+        if (c.id === 'global_settings') continue;
+        const list = c.data().allAthletes || [];
+        const hit = list.some(a => !a.uid && (!a.email || a.email.toLowerCase() === email) && nameKey(a.name) === nk && teamRelated(a.team, teamName));
+        if (!hit) continue;
+        try {
+            total += await patchEntries(c.id, a => {
+                if (a.uid || (a.email && a.email.toLowerCase() !== email)) return false;
+                if (nameKey(a.name) !== nk || !teamRelated(a.team, teamName)) return false;
+                if (account && (a.rejectedUids || []).includes(account.uid)) return false;
+                if (account) stampEntry(a, { uid: account.uid, omId: account.omId, email });
+                else a.email = email;
+                return true;
+            });
+        } catch (e) { console.warn('linkFromRoster', c.id, e.message); }
+    }
+    return total;
+}
+
+// ---------------------------------------------------------------------
+// Placeholder merge (admin)
+// ---------------------------------------------------------------------
+/**
+ * Move everything a placeholder owns onto a real account: its OM-ID becomes
+ * an alias, and every competition entry pointing at it is re-linked.
+ */
+export async function mergePlaceholder(placeholderUid, targetUid) {
+    const usersPath = path('users');
+    const [pSnap, tSnap] = await Promise.all([getDoc(doc(ctx.db, usersPath, placeholderUid)), getDoc(doc(ctx.db, usersPath, targetUid))]);
+    if (!pSnap.exists()) throw new Error('Placeholder not found.');
+    if (!tSnap.exists()) throw new Error('Target account not found.');
+    const p = pSnap.data(), t = tSnap.data();
+    const aliasIds = [p.omId, ...(p.linkedOmIds || [])].filter(Boolean);
+
+    let moved = 0;
+    const comps = await getDocs(collection(ctx.db, path('competitions')));
+    for (const c of comps.docs) {
+        if (c.id === 'global_settings') continue;
+        const list = c.data().allAthletes || [];
+        if (!list.some(a => a.uid === placeholderUid || (a.omId && aliasIds.includes(a.omId)))) continue;
+        moved += await patchEntries(c.id, a => {
+            if (a.uid !== placeholderUid && !(a.omId && aliasIds.includes(a.omId))) return false;
+            if (a.uid && a.uid !== placeholderUid && a.uid !== targetUid) return false;
+            a.legacyOmId = a.omId || null;
+            stampEntry(a, { uid: targetUid, omId: t.omId || a.omId, email: t.email });
+            return true;
+        });
+    }
+
+    const update = {};
+    if (aliasIds.length) update.linkedOmIds = arrayUnion(...aliasIds);
+    if (p.roster) update.roster = [...(t.roster || []), ...p.roster];
+    if (p.state && !t.state) update.state = p.state;
+    if (p.district && !t.district) update.district = p.district;
+    if (p.dob && !t.dob) update.dob = p.dob;
+    await setDoc(doc(ctx.db, usersPath, targetUid), update, { merge: true });
+    await setDoc(doc(ctx.db, usersPath, placeholderUid), { mergedInto: targetUid, mergedAt: Date.now(), isPlaceholder: true }, { merge: true });
+
+    await audit('PLACEHOLDER_MERGED', `${p.omId || placeholderUid} → ${t.email} (${moved} entries)`, {
+        previousData: { uid: placeholderUid, omId: p.omId || null }, newData: { uid: targetUid, omId: t.omId || null }
+    });
+    return moved;
+}
+
+// ---------------------------------------------------------------------
+// Rendering (athletic editorial design system — see style.css)
+// ---------------------------------------------------------------------
+const fmtDate = (s) => {
+    if (!s) return '';
+    const d = new Date(s);
+    return isNaN(d) ? esc(s) : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+};
+
+const medalChip = (rank) => {
+    const m = medalOf(rank);
+    if (!m) return `<span class="om-rank">${rank}</span>`;
+    return `<span class="om-medal om-medal--${m}" title="${m}">${rank}</span>`;
+};
+
+function appLine(a) {
+    const cells = ['P', 'R', 'H'].map(c => {
+        const v = appScore(a, 'comp1', c);
+        return v ? `<span><em>${LONG[c]}</em>${v.toFixed(3)}</span>` : '';
+    }).join('');
+    return cells ? `<div class="om-applines">${cells}</div>` : '';
+}
+
+export function renderRecordHtml(record, suggestions, { requests = [] } = {}) {
+    const { tally, provisional, entries } = record;
+    const provTotal = provisional.gold + provisional.silver + provisional.bronze;
+
+    let html = `
+    <section class="om-tally">
+        <div class="om-tally__item om-tally__item--gold"><span class="om-num">${tally.gold}</span><span class="om-label">Gold</span></div>
+        <div class="om-tally__item om-tally__item--silver"><span class="om-num">${tally.silver}</span><span class="om-label">Silver</span></div>
+        <div class="om-tally__item om-tally__item--bronze"><span class="om-num">${tally.bronze}</span><span class="om-label">Bronze</span></div>
+        <div class="om-tally__item"><span class="om-num">${entries.length}</span><span class="om-label">Entries</span></div>
+    </section>
+    ${provTotal ? `<p class="om-note"><span class="om-live-dot"></span>${provTotal} more medal${provTotal > 1 ? 's' : ''} pending — counted once the organiser locks the results.</p>` : ''}`;
+
+    html += `
+    <section class="om-panel">
+        <header class="om-panel__head"><h4>Claim your results</h4></header>
+        <p class="om-panel__sub">Were you entered in a competition before you had an account? Type the OM-ID the organiser gave you. If your date of birth matches, every result moves to your account straight away.</p>
+        <form class="om-claim" onsubmit="event.preventDefault(); OMAccounts.claimOmId(this)">
+            <input name="omid" class="om-input" placeholder="OM-XX-XXX-0000" autocomplete="off" spellcheck="false" required>
+            <button class="om-btn om-btn--primary">Claim</button>
+        </form>
+        <p class="om-claim__msg" role="status"></p>
+        <div id="om-found-placeholders"></div>
+    </section>`;
+
+    if (suggestions.length) {
+        html += `
+        <section class="om-panel om-panel--accent">
+            <header class="om-panel__head"><h4>Is this you?</h4><span class="om-count">${suggestions.length}</span></header>
+            <p class="om-panel__sub">These results match your name${suggestions.some(s => s.dobMatch) ? ' and date of birth' : ''} but aren't linked to your account yet.</p>
+            <ul class="om-list">
+                ${suggestions.map(s => {
+                    const pending = requests.some(r => r.compId === s.comp.id && String(r.athleteId) === String(s.athlete.id));
+                    return `<li class="om-list__row">
+                        <div>
+                            <strong>${esc(s.athlete.name)}</strong>
+                            <span class="om-meta">${esc(s.athlete.team)} · ${esc(s.athlete.agegroup)} · ${esc(s.comp.name)}</span>
+                        </div>
+                        <div class="om-actions">
+                            ${pending ? `<span class="om-tag">Awaiting team</span>` : `
+                            <button class="om-btn om-btn--primary om-btn--sm" onclick="OMAccounts.claim('${esc(s.comp.id)}','${esc(s.athlete.id)}', this)">${s.strong ? 'Link — it\'s me' : 'Request link'}</button>
+                            <button class="om-btn om-btn--ghost om-btn--sm" onclick="OMAccounts.dismiss('${esc(s.comp.id)}','${esc(s.athlete.id)}', this)">Not me</button>`}
+                        </div>
+                    </li>`;
+                }).join('')}
+            </ul>
+        </section>`;
+    }
+
+    if (!entries.length) {
+        html += `<div class="om-empty"><h4>No results yet</h4><p>Results appear here automatically the moment you're scored in a competition you're linked to.</p></div>`;
+        return html;
+    }
+
+    html += `<section class="om-record">${entries.map(e => `
+        <article class="om-card">
+            <header class="om-card__head">
+                <div>
+                    <h5>${esc(e.comp.name)}</h5>
+                    <span class="om-meta">${fmtDate(e.comp.startDate)} · ${esc(e.athlete.team)} · ${esc(e.athlete.agegroup)} ${esc(e.athlete.gender || '')}</span>
+                </div>
+                <button class="om-link" onclick="OMAccounts.disown('${esc(e.comp.id)}','${esc(e.athlete.id)}', this)" title="Remove this result from your account">Not me?</button>
+            </header>
+            ${e.results.length ? `<table class="om-table"><tbody>
+                ${e.results.map(r => `<tr>
+                    <td class="om-table__rank">${medalChip(r.rank)}</td>
+                    <td>${esc(r.event)}</td>
+                    <td class="om-table__score">${r.score.toFixed(3)}</td>
+                    <td class="om-table__status">${r.final ? '<span class="om-tag om-tag--final">Final</span>' : '<span class="om-tag om-tag--live"><span class="om-live-dot"></span>Live</span>'}</td>
+                </tr>`).join('')}
+            </tbody></table>` : `<p class="om-panel__sub">Not scored yet.</p>`}
+            ${appLine(e.athlete)}
+        </article>`).join('')}</section>`;
+    return html;
+}
+
+export function renderFoundPlaceholdersHtml(list) {
+    if (!list.length) return '';
+    return `<ul class="om-list">${list.map(p => `<li class="om-list__row">
+        <div><strong>We found your profile: ${esc(p.omId)}</strong><span class="om-meta">${esc(p.name)} · ${esc(p.team || 'No team')} · created by an organiser</span></div>
+        <div class="om-actions"><button class="om-btn om-btn--primary om-btn--sm" onclick="OMAccounts.claimFound('${esc(p.uid)}', this)">That's me — claim</button></div>
+    </li>`).join('')}</ul>`;
+}
+
+export function renderRequestsHtml(reqs, { title = 'Result link requests' } = {}) {
+    if (!reqs.length) return '';
+    return `
+    <section class="om-panel om-panel--accent">
+        <header class="om-panel__head"><h4>${esc(title)}</h4><span class="om-count">${reqs.length}</span></header>
+        <p class="om-panel__sub">Players asking to attach a past result to their account. Approve only if you know it's them.</p>
+        <ul class="om-list">
+            ${reqs.map(r => `<li class="om-list__row">
+                <div>
+                    <strong>${esc(r.requesterName)}</strong> <span class="om-meta">${esc(r.requesterOmId)} · ${esc(r.requesterEmail)}${r.requesterDob ? ' · DOB ' + esc(r.requesterDob) : ''}</span>
+                    <span class="om-meta">${r.kind === 'placeholder'
+                        ? `wants to claim profile ${esc(r.placeholderOmId)} (“${esc(r.athleteName)}”, ${esc(r.team)}) and all of its results`
+                        : `wants “${esc(r.athleteName)}” — ${esc(r.team)} · ${esc(r.agegroup)} · ${esc(r.compName)}`}</span>
+                </div>
+                <div class="om-actions">
+                    <button class="om-btn om-btn--primary om-btn--sm" onclick="OMAccounts.decide('${esc(r.id)}', true, this)">Approve</button>
+                    <button class="om-btn om-btn--ghost om-btn--sm" onclick="OMAccounts.decide('${esc(r.id)}', false, this)">Reject</button>
+                </div>
+            </li>`).join('')}
+        </ul>
+    </section>`;
+}
+
+// ---------------------------------------------------------------------
+// Window bindings for inline handlers
+// ---------------------------------------------------------------------
+const busy = (btn, text) => { if (btn) { btn.disabled = true; btn.dataset.label = btn.textContent; btn.textContent = text; } };
+const unbusy = (btn) => { if (btn) { btn.disabled = false; btn.textContent = btn.dataset.label || btn.textContent; } };
+
+window.OMAccounts = {
+    async claim(compId, athleteId, btn) {
+        busy(btn, '…');
+        try {
+            const res = await claimEntry(compId, athleteId);
+            if (res !== 'linked' && btn) btn.closest('.om-actions').innerHTML = '<span class="om-tag">Awaiting team</span>';
+            ctx.onChange?.();
+        } catch (e) { alert(e.message); unbusy(btn); }
+    },
+    async dismiss(compId, athleteId, btn) {
+        busy(btn, '…');
+        try { await dismissSuggestion(compId, athleteId); btn?.closest('.om-list__row')?.remove(); }
+        catch (e) { alert(e.message); unbusy(btn); }
+    },
+    async disown(compId, athleteId, btn) {
+        if (!window.confirm('Remove this result from your account? A team or admin will need to re-link it if you change your mind.')) return;
+        busy(btn, '…');
+        try { await disownEntry(compId, athleteId); ctx.onChange?.(); }
+        catch (e) { alert(e.message); unbusy(btn); }
+    },
+    async claimOmId(form) {
+        const msg = form.parentElement.querySelector('.om-claim__msg');
+        const btn = form.querySelector('button');
+        busy(btn, '…'); msg.textContent = '';
+        try {
+            const res = await claimByOmId(form.omid.value);
+            msg.textContent = res === 'merged' ? 'Done. Those results are now on your account.' : 'Sent to the admin for confirmation. Your results will appear once it is approved.';
+            form.reset(); ctx.onChange?.();
+        } catch (e) { msg.textContent = e.message; }
+        unbusy(btn);
+    },
+    async claimFound(uid, btn) {
+        busy(btn, '…');
+        try { await claimPlaceholder(uid); btn.closest('.om-list__row').innerHTML = '<span class="om-tag om-tag--final">Claimed. Results are on your account</span>'; ctx.onChange?.(); }
+        catch (e) { alert(e.message); unbusy(btn); }
+    },
+    async decide(reqId, approve, btn) {
+        busy(btn, '…');
+        try { await decideLinkRequest(reqId, approve); btn?.closest('.om-list__row')?.remove(); }
+        catch (e) { alert(e.message); unbusy(btn); }
+    }
+};
