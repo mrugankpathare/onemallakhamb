@@ -352,7 +352,8 @@ export async function patchEntries(compId, mutate) {
 const stampEntry = (a, account) => {
     a.uid = account.uid;
     if (account.omId) a.omId = account.omId;
-    if (account.email) a.email = account.email.toLowerCase();
+    a.hasAccount = true;
+    delete a.email; delete a.dob; // linked by account id now; competition files are public
     a.linkedAt = Date.now();
 };
 
@@ -556,13 +557,15 @@ export async function decideLinkRequest(reqId, approve) {
 export async function linkFromRoster({ email, name, teamName }) {
     email = (email || '').toLowerCase();
     if (!email || !name || !teamName) return 0;
-    // Player profiles are private: a team can't look one up. The entry is then tagged with the
-    // email only, and becomes a permanent link when the player next opens their record.
-    let account = null;
-    try {
+    // Player profiles are private: a team can't look one up. Nothing is linked then, because an email
+    // must not go into a public competition file. The player confirms it under "Is this you?" instead.
+    const me = ctx.getUser();
+    let account = me && (me.email || '').toLowerCase() === email ? { uid: me.uid, omId: ctx.getProfile()?.omId } : null;
+    if (!account) try {
         const usersSnap = await getDocs(query(collection(ctx.db, path('users')), where('email', '==', email)));
         if (!usersSnap.empty) account = { uid: usersSnap.docs[0].id, ...usersSnap.docs[0].data() };
     } catch (e) { if (e.code !== 'permission-denied') throw e; }
+    if (!account) return 0;
     const nk = nameKey(name);
     let total = 0;
     const comps = await getDocs(collection(ctx.db, path('competitions')));
@@ -575,9 +578,8 @@ export async function linkFromRoster({ email, name, teamName }) {
             total += await patchEntries(c.id, a => {
                 if (a.uid || (a.email && a.email.toLowerCase() !== email)) return false;
                 if (nameKey(a.name) !== nk || !teamRelated(a.team, teamName)) return false;
-                if (account && (a.rejectedUids || []).includes(account.uid)) return false;
-                if (account) stampEntry(a, { uid: account.uid, omId: account.omId, email });
-                else a.email = email;
+                if ((a.rejectedUids || []).includes(account.uid)) return false;
+                stampEntry(a, { uid: account.uid, omId: account.omId, email });
                 return true;
             });
         } catch (e) { console.warn('linkFromRoster', c.id, e.message); }

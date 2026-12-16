@@ -4,11 +4,17 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OneMallakhamb — Live Mallakhamb Scoring</title>
-    <meta name="theme-color" content="#2b1c3e">
+    <title>OneMallakhamb | Live mallakhamb scores and results</title>
+    <meta name="description" content="Follow mallakhamb competitions on pole, rope and hanging: live scores, results by age group, team totals and medals.">
+    <link rel="canonical" href="https://mrugankpathare.github.io/onemallakhamb/">
+    <meta name="theme-color" content="#2b1d5e">
     <link rel="icon" type="image/png" href="favicon.png">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
-    <meta property="og:title" content="OneMallakhamb — Live Mallakhamb Scoring">
+    <meta property="og:title" content="OneMallakhamb | Live mallakhamb scores and results">
+    <meta property="og:description" content="Follow mallakhamb competitions on pole, rope and hanging: live scores, results by age group, team totals and medals.">
+    <meta property="og:url" content="https://mrugankpathare.github.io/onemallakhamb/">
+    <meta property="og:image:alt" content="OneMallakhamb logo">
+    <meta name="twitter:card" content="summary">
     <meta property="og:type" content="website">
     <meta property="og:image" content="https://mrugankpathare.github.io/onemallakhamb/icon-512.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -18,13 +24,13 @@
     <script>
         // Palette. Tailwind's stock palettes are remapped so the
         // thousands of class strings generated in app.js inherit the new look:
-        //   slate/gray/zinc/neutral/stone -> purple-tinted neutrals
-        //   blue/indigo/sky/violet/purple/teal/cyan -> one purple accent
+        //   slate/gray/zinc/neutral/stone, purple-tinted neutrals
+        //   blue/indigo/sky/violet/purple/teal/cyan, one purple accent
         (function () {
-            const ink = { 50: '#f6f4f8', 100: '#eceaf1', 200: '#dedae5', 300: '#c0b9ca', 400: '#877e95', 500: '#716880', 600: '#5c5369', 700: '#473b57', 800: '#37284b', 900: '#291d39', 950: '#1c1228' };
-            const violet = { 50: '#f7f3ff', 100: '#ede2ff', 200: '#dcc6fe', 300: '#c89ffe', 400: '#b174f8', 500: '#9459d6', 600: '#7a48b2', 700: '#633a90', 800: '#4f2f73', 900: '#402a5b', 950: '#261738' };
+            const ink = { 50: '#f5f4f9', 100: '#ebeaf3', 200: '#dddae8', 300: '#bdb9d1', 400: '#847e9e', 500: '#6e6789', 600: '#595371', 700: '#443a61', 800: '#342657', 900: '#231a44', 950: '#150e2e' };
+            const violet = { 50: '#f9f5fd', 100: '#f0e6fa', 200: '#e3d0f7', 300: '#cfa6f5', 400: '#b47ae6', 500: '#954dc9', 600: '#7f45b2', 700: '#623794', 800: '#462979', 900: '#2b1d5e', 950: '#1c1340' };
             const leaf = { 50: '#f3f9ec', 100: '#e3f1d3', 200: '#c9e3ab', 300: '#a5cf79', 400: '#82b94f', 500: '#639d31', 600: '#4a7d22', 700: '#3b631f', 800: '#31501d', 900: '#2a441c', 950: '#15250c' };
-            const brass = { 50: '#fbf8e9', 100: '#f6efc8', 200: '#ecdf95', 300: '#dfca5c', 400: '#ceb335', 500: '#b3981f', 600: '#8e7717', 700: '#715d16', 800: '#5d4c17', 900: '#4e4018', 950: '#2c2409' };
+            const brass = { 50: '#fff9ea', 100: '#fff0cc', 200: '#fee3a3', 300: '#fdd67f', 400: '#fdc957', 500: '#a87a12', 600: '#8a630c', 700: '#704f0b', 800: '#5b4110', 900: '#4b3712', 950: '#2b1f08' };
             const bronze = { 50: '#f8f5f2', 100: '#eee5de', 200: '#dccabd', 300: '#c4a794', 400: '#a98570', 500: '#8f6a52', 600: '#7a5844', 700: '#634737', 800: '#523c30', 900: '#463429', 950: '#251b15' };
             tailwind.config = {
                 darkMode: 'class',
@@ -43,13 +49,13 @@
                         },
                         borderRadius: { sm: '2px', DEFAULT: '3px', md: '4px', lg: '4px', xl: '5px', '2xl': '6px', '3xl': '8px' },
                         boxShadow: {
-                            sm: '0 1px 0 rgba(28, 18, 40,0.05)',
-                            DEFAULT: '0 1px 2px rgba(28, 18, 40,0.08)',
-                            md: '0 6px 16px -8px rgba(28, 18, 40,0.25)',
-                            lg: '0 12px 28px -14px rgba(28, 18, 40,0.35)',
-                            xl: '0 18px 40px -18px rgba(28, 18, 40,0.45)',
-                            '2xl': '0 28px 60px -24px rgba(28, 18, 40,0.55)',
-                            inner: 'inset 0 1px 2px rgba(28, 18, 40,0.06)'
+                            sm: '0 1px 0 rgba(43, 29, 94,0.05)',
+                            DEFAULT: '0 1px 2px rgba(43, 29, 94,0.08)',
+                            md: '0 6px 16px -8px rgba(43, 29, 94,0.25)',
+                            lg: '0 12px 28px -14px rgba(43, 29, 94,0.35)',
+                            xl: '0 18px 40px -18px rgba(43, 29, 94,0.45)',
+                            '2xl': '0 28px 60px -24px rgba(43, 29, 94,0.55)',
+                            inner: 'inset 0 1px 2px rgba(43, 29, 94,0.06)'
                         }
                     }
                 }
@@ -59,19 +65,23 @@
     <!-- Bump ?v= here, on style.css and on the main script whenever any file changes, so nobody gets a stale mix. -->
     <script type="importmap">
         { "imports": {
-            "./names.js": "./names.js?v=20261217c",
-            "./accounts.js": "./accounts.js?v=20261217c",
-            "./hub.js": "./hub.js?v=20261217c",
-            "./display.js": "./display.js?v=20261217c",
-            "./scorebook.js": "./scorebook.js?v=20261217c"
+            "./locations.js": "./locations.js?v=20261217d",
+            "./names.js": "./names.js?v=20261217d",
+            "./accounts.js": "./accounts.js?v=20261217d",
+            "./hub.js": "./hub.js?v=20261217d",
+            "./display.js": "./display.js?v=20261217d",
+            "./scorebook.js": "./scorebook.js?v=20261217d"
         } }
     </script>
-    <link rel="stylesheet" href="style.css?v=20261217c">
+    <link rel="stylesheet" href="style.css?v=20261217d">
+    <script src="site.js?v=20261217d" defer></script>
 </head>
 
 <body class="flex flex-col min-h-screen">
+    <a class="om-skip" href="#main">Skip to content</a>
+    <noscript><p style="padding:1rem">OneMallakhamb needs JavaScript to load scores. The <a href="about.html">About</a> and <a href="contact.html">Contact</a> pages work without it.</p></noscript>
 
-    <div id="loading-overlay">
+    <div id="loading-overlay" role="status" aria-label="Loading">
         <div class="text-center">
             <span class="om-logo om-logo--load" aria-hidden="true"></span>
             <div class="om-brand__word">One<b>Mallakhamb</b></div>
@@ -81,18 +91,16 @@
 
     <header id="main-header" class="om-header">
         <div class="container mx-auto px-4 md:px-8 max-w-7xl om-header__bar">
-            <div class="om-brand" onclick="location.href = location.pathname">
-                <span class="om-logo" aria-hidden="true"></span>
+            <div class="om-brand">
+                <a class="om-brand__mark" href="./" aria-label="OneMallakhamb home"><span class="om-logo" aria-hidden="true"></span></a>
                 <div class="om-brand__text">
-                <span class="om-brand__word">One<b>Mallakhamb</b></span>
-                <a href="https://instagram.com/mrugankpathare" target="_blank" rel="noopener" class="om-brand__by" onclick="event.stopPropagation()">by Mrugank Pathare</a>
+                    <a class="om-brand__word" href="./" tabindex="-1" aria-hidden="true">One<b>Mallakhamb</b></a>
+                    <a class="om-brand__by" href="https://instagram.com/mrugankpathare" target="_blank" rel="noopener">by Mrugank Pathare</a>
                 </div>
             </div>
 
-            <nav class="om-nav">
-                <button id="about-btn" class="om-nav__link hidden md:inline-flex">About</button>
-                <button id="med-btn" class="om-nav__link hidden md:inline-flex">MED</button>
-                <button id="creator-btn" class="om-nav__link hidden md:inline-flex">Creator</button>
+            <nav class="om-nav" aria-label="Main">
+                <a href="about.html" class="om-nav__link om-wide">About</a> <a href="med.html" class="om-nav__link om-wide">MED</a> <a href="creator.html" class="om-nav__link om-wide">Creator</a>
 
                 <div class="om-admin admin-only" id="om-admin">
                     <button type="button" class="om-nav__link om-nav__link--accent" id="om-admin-toggle" aria-haspopup="true" aria-expanded="false">Admin&nbsp;▾</button>
@@ -115,35 +123,46 @@
                     <button id="login-btn" class="om-btn om-btn--primary om-btn--sm">Sign in</button>
                     <button id="logout-btn" class="om-nav__link om-nav__link--danger hidden">Sign out</button>
                 </div>
-                <button id="theme-toggle-btn" class="om-icon-btn ml-1" title="Toggle dark mode" aria-label="Toggle dark mode">
+                <button id="theme-toggle-btn" class="om-icon-btn ml-1" title="Day or night colours" aria-label="Switch between day and night colours" type="button">
                     <svg class="om-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg>
                     <svg class="om-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
                 </button>
+                <button id="om-menu-btn" type="button" class="om-icon-btn om-menu-btn" aria-label="Open menu" aria-expanded="false" aria-controls="om-menu">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+                </button>
+            </nav>
+            <nav id="om-menu" class="om-menu" aria-label="Menu" hidden>
+                <a href="./" aria-current="page">Competitions</a>
+                <button type="button" data-proxy="login-btn">Sign in</button>
+                <button type="button" data-proxy="profile-btn">My record</button>
+                <a href="about.html">About</a> <a href="med.html">MED</a> <a href="creator.html">Creator</a>
+                <a href="contact.html">Contact</a>
+                <button type="button" data-proxy="logout-btn">Sign out</button>
+                <div class="om-menu__small"><a href="privacy.html">Privacy policy</a> <a href="terms.html">Terms</a> <a href="cookies.html">Cookie policy</a> <a href="refunds.html">Refund policy</a></div>
             </nav>
         </div>
     </header>
 
-    <div class="container mx-auto px-4 md:px-8 py-6 md:py-8 flex-grow max-w-7xl">
+    <main id="main" tabindex="-1" class="container mx-auto px-4 md:px-8 py-6 md:py-8 flex-grow max-w-7xl">
 
         <div id="login-page" class="page">
-            <main class="om-login">
+            <div class="om-login">
                 <div class="om-login__side">
                     <svg class="om-hero__pole" viewBox="0 0 120 600" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-                        <defs><linearGradient id="omPole" x1="0" x2="1"><stop offset="0" stop-color="#4f2f73"/><stop offset=".45" stop-color="#c599ff"/><stop offset="1" stop-color="#3c2756"/></linearGradient></defs>
+                        <defs><linearGradient id="omPole" x1="0" x2="1"><stop offset="0" stop-color="#462979"/><stop offset=".45" stop-color="#cfa6f5"/><stop offset="1" stop-color="#39285e"/></linearGradient></defs>
                         <path d="M52 0 L68 0 L70 470 Q60 500 50 470 Z" fill="url(#omPole)"/>
                         <ellipse cx="60" cy="476" rx="15" ry="22" fill="url(#omPole)"/>
-                        <rect x="47" y="500" width="26" height="100" fill="#42305b"/>
-                        <g stroke="#2b1c3e" stroke-opacity=".35" stroke-width="2"><line x1="52" y1="120" x2="68" y2="120"/><line x1="52" y1="240" x2="69" y2="240"/><line x1="51" y1="360" x2="69" y2="360"/></g>
+                        <rect x="47" y="500" width="26" height="100" fill="#462979"/>
+                        <g stroke="#2b1d5e" stroke-opacity=".35" stroke-width="2"><line x1="52" y1="120" x2="68" y2="120"/><line x1="52" y1="240" x2="69" y2="240"/><line x1="51" y1="360" x2="69" y2="360"/></g>
                     </svg>
-                    <p class="om-eyebrow">One account · every result</p>
-                    <h2>Your career,<br><span>on record.</span></h2>
-                    <p>Sign in once. Every score, rank and medal you earn on OneMallakhamb is linked to your OM-ID automatically.</p>
+                    <p class="om-eyebrow">Your OM-ID</p>
+                    <h1>Your results,<br><span>on record.</span></h1>
+                    <p>Results entered under your email, or linked to you by your club, appear on your record.</p>
                 </div>
                 <div class="om-login__form">
                     <span class="om-logo om-logo--login" aria-hidden="true"></span>
-                    <p class="om-label mb-2">Sign in</p>
-                    <h3 class="text-3xl uppercase text-slate-900 dark:text-slate-50 mb-6">Welcome back</h3>
-                    <div id="login-error" class="text-red-600 mb-4 text-xs font-medium bg-red-50 p-2 rounded hidden"></div>
+                                        <h3 class="text-3xl uppercase text-slate-900 dark:text-slate-50 mb-6">Sign in</h3>
+                    <div id="login-error" role="alert" class="text-red-600 mb-4 text-xs font-medium bg-red-50 p-2 rounded hidden"></div>
                     <button id="google-login-btn" class="om-btn om-btn--ghost om-btn--block" style="padding-block:0.85rem">
                         <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8c-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4C12.955 4 4 12.955 4 24s8.955 20 20 20s20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"/><path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4C16.318 4 9.656 8.337 6.306 14.691z"/><path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.211 35.091 26.715 36 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z"/><path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571l6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z"/></svg>
                         Continue with Google
@@ -152,35 +171,35 @@
                         <svg class="w-5 h-5 fill-current" viewBox="0 0 384 512" xmlns="http://www.w3.org/2000/svg"><path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"/></svg>
                         Continue with Apple
                     </button>
+                    <p class="om-fine mt-4">Google or Apple shares your name and email with us. See the <a href="privacy.html">privacy policy</a> and <a href="terms.html">terms</a>. Under 18? Sign in together with a parent or guardian.</p>
                     <button id="back-to-lobby-btn" class="om-link mt-8 self-start">← Back to competitions</button>
                 </div>
-            </main>
+            </div>
         </div>
 
         <div id="profile-page" class="page">
-            <main class="max-w-3xl mx-auto bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-xl dark:shadow-none border border-slate-100 dark:border-slate-800 mt-6">
+            <div class="max-w-3xl mx-auto bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-xl dark:shadow-none border border-slate-100 dark:border-slate-800 mt-6">
                 <div class="flex justify-between items-center mb-6">
-                    <h2 class="text-3xl font-bold text-slate-900 dark:text-slate-50 tracking-tight" id="profile-header-title">Complete Your
-                        Profile</h2>
+                    <h1 class="text-3xl font-bold text-slate-900 dark:text-slate-50 tracking-tight" id="profile-header-title">Complete Your
+                        Profile</h1>
                     <button id="profile-to-lobby-btn"
-                        class="text-sm font-bold text-slate-400 hover:text-slate-600 dark:text-slate-300 hidden">Cancel & Go to
-                        Lobby</button>
+                        class="text-sm font-bold text-slate-400 hover:text-slate-600 dark:text-slate-300 hidden">Cancel, back to competitions</button>
                 </div>
 
                 <div id="profile-admin-notice"
                     class="hidden bg-amber-50 border border-amber-200 text-amber-800 text-xs p-3 rounded-lg mb-6">
-                    <strong>Note:</strong> Your account type is locked. To change your role, please contact the Admin at
-                    <strong>mrugankpatharepersonal@gmail.com</strong>.
+                    Your account type is fixed. To change it, write to
+                    <a href="mailto:mrugankpatharepersonal@gmail.com">mrugankpatharepersonal@gmail.com</a>.
                 </div>
-                <div id="profile-error"
+                <div id="profile-error" role="alert"
                     class="text-red-500 text-center mb-4 text-xs font-medium bg-red-50 p-2 rounded hidden"></div>
-                <div id="profile-success"
+                <div id="profile-success" role="status"
                     class="text-green-600 text-center mb-4 text-xs font-medium bg-green-50 p-2 rounded hidden">Profile
-                    Saved Successfully!</div>
+                    saved.</div>
 
                 <form id="profile-form" class="space-y-6">
                     <div>
-                        <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Account Type <span
+                        <label for="profile-role" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Account Type <span
                                 class="text-red-500">*</span></label>
                         <select id="profile-role"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 bg-slate-50 dark:bg-slate-900 outline-none focus:ring-2 focus:ring-blue-500 transition-all">
@@ -197,53 +216,42 @@
                     <div id="profile-fields-container" class="space-y-4 hidden">
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div id="prof-team-name-wrapper" class="hidden">
-                                <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Club / Team Name <span
+                                <label for="prof-team-name" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Club / Team Name <span
                                         class="text-red-500">*</span></label>
                                 <input type="text" id="prof-team-name"
-                                    class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500"
-                                    placeholder="Club Name">
+                                    class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500">
                             </div>
 
                             <div id="prof-person-name-wrapper"
-                                class="hidden col-span-full md:col-span-2 grid grid-cols-1 md:grid-cols-4 gap-4">
+                                class="hidden col-span-full md:col-span-2 grid grid-cols-1 md:grid-cols-3 gap-4">
                                 <div>
-                                    <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">First Name <span
+                                    <label for="prof-fname" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">First Name <span
                                             class="text-red-500">*</span></label>
                                     <input type="text" id="prof-fname"
-                                        class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500"
-                                        placeholder="First Name">
+                                        class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500">
                                 </div>
                                 <div>
-                                    <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Father Name <span
+                                    <label for="prof-fathername" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Father's name <span
                                             class="text-red-500">*</span></label>
                                     <input type="text" id="prof-fathername"
-                                        class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500"
-                                        placeholder="Father's Name">
+                                        class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500">
                                 </div>
                                 <div>
-                                    <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Mother Name <span
-                                            class="text-red-500">*</span></label>
-                                    <input type="text" id="prof-mothername"
-                                        class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500"
-                                        placeholder="Mother's Name">
-                                </div>
-                                <div>
-                                    <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Last Name <span
+                                    <label for="prof-lname" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Last Name <span
                                             class="text-red-500">*</span></label>
                                     <input type="text" id="prof-lname"
-                                        class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500"
-                                        placeholder="Last Name">
+                                        class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500">
                                 </div>
                             </div>
 
                             <div>
-                                <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Google Email</label>
+                                <label for="prof-email" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Google Email</label>
                                 <input type="email" id="prof-email"
                                     class="w-full border border-slate-200 dark:border-slate-700 rounded-lg p-3 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 outline-none"
                                     readonly>
                             </div>
                             <div class="prof-coach-player-only">
-                                <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Gender <span
+                                <label for="prof-gender" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Gender <span
                                         class="text-red-500">*</span></label>
                                 <select id="prof-gender"
                                     class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 bg-white dark:bg-slate-900">
@@ -253,20 +261,19 @@
                                 </select>
                             </div>
                             <div class="prof-coach-player-only">
-                                <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Date of Birth <span
+                                <label for="prof-dob" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Date of Birth <span
                                         class="text-red-500">*</span></label>
                                 <input type="date" id="prof-dob"
                                     class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 text-slate-700 dark:text-slate-200">
                             </div>
                             <div class="prof-coach-player-only">
-                                <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Mobile Number <span
-                                        class="text-red-500">*</span></label>
+                                <label for="prof-mobile" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Mobile number (optional)</label>
                                 <input type="tel" id="prof-mobile"
                                     class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500"
-                                    placeholder="+91...">
+                                    autocomplete="tel" inputmode="tel">
                             </div>
                             <div class="prof-coach-player-only">
-                                <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Select Team</label>
+                                <label for="prof-team-select" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Team <span class="text-red-500">*</span></label>
                                 <select id="prof-team-select"
                                     class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 bg-slate-50 dark:bg-slate-900 outline-none focus:ring-2 focus:ring-blue-500 mb-2">
                                     <option value="" disabled selected>Loading teams...</option>
@@ -274,51 +281,48 @@
 
                                 <div id="prof-other-team-container"
                                     class="hidden mt-2 p-3 bg-amber-50 border border-amber-200 rounded-lg">
-                                    <p class="text-xs font-bold text-amber-800 mb-2">Please enter your team name, coach
-                                        name and coach mobile number and/or email address so that we can contact them to
-                                        register your team.</p>
+                                    <label for="prof-other-team-info" class="block text-sm font-bold text-amber-800 mb-1">Tell us about your team</label>
+                                    <p id="prof-other-help" class="text-sm text-amber-800 mb-2">Give the team name, and a coach's name and contact if they have agreed to share it. We will ask them to register the team.</p>
                                     <textarea id="prof-other-team-info" rows="3"
                                         class="w-full border border-slate-300 dark:border-slate-600 rounded p-2 text-sm outline-none focus:border-amber-400"
-                                        placeholder="e.g. Team Name: Super Club, Coach: John Doe, Mobile: 9876543210"></textarea>
+                                        aria-describedby="prof-other-help"></textarea>
                                 </div>
                             </div>
                         </div>
 
                         <div class="prof-team-only space-y-4">
                             <div>
-                                <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Head Coach Name</label>
+                                <label for="prof-headcoach" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Head Coach Name</label>
                                 <input type="text" id="prof-headcoach"
-                                    class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500"
-                                    placeholder="Head Coach">
+                                    class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500">
                             </div>
                             <div>
-                                <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Team/Club Address</label>
+                                <label for="prof-address" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Team/Club Address</label>
                                 <textarea id="prof-address"
                                     class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500"
-                                    rows="2" placeholder="Full Address"></textarea>
+                                    rows="2"></textarea>
                             </div>
                             <div>
-                                <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Pin Code</label>
+                                <label for="prof-pincode" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Pin Code</label>
                                 <input type="text" id="prof-pincode"
-                                    class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500"
-                                    placeholder="Pin Code">
+                                    class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500">
                             </div>
                         </div>
 
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 border-t border-slate-100 dark:border-slate-800 pt-4">
                             <div>
-                                <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Country <span
+                                <label for="prof-country" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Country <span
                                         class="text-red-500">*</span></label>
                                 <select id="prof-country"
                                     class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 bg-white dark:bg-slate-900">
-                                    <option value="" disabled selected>Loading Countries...</option>
+                                    <option value="" disabled selected>Select country</option>
                                 </select>
                                 <input type="text" id="prof-country-custom"
                                     class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 mt-2 hidden"
                                     placeholder="Enter Country">
                             </div>
                             <div>
-                                <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">State <span
+                                <label for="prof-state" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">State <span
                                         class="text-red-500">*</span></label>
                                 <select id="prof-state"
                                     class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 bg-white dark:bg-slate-900"
@@ -330,7 +334,7 @@
                                     placeholder="Enter State">
                             </div>
                             <div>
-                                <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">District / City <span
+                                <label for="prof-district" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">District / City <span
                                         class="text-red-500">*</span></label>
                                 <select id="prof-district"
                                     class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 bg-white dark:bg-slate-900"
@@ -345,6 +349,20 @@
 
                     </div>
 
+                    <fieldset id="prof-consent" class="om-consent hidden">
+                        <legend>Your permission</legend>
+                        <p class="om-fine">We use these details to run competitions and keep your record. Published results show name, club, age group, gender, scores and ranks to everyone. Date of birth, email and phone number are not shown on results pages.</p>
+                        <div id="prof-guardian" class="hidden">
+                            <div class="om-field">
+                                <label for="prof-guardian-name">Parent or guardian's full name <span class="text-red-500">*</span></label>
+                                <input type="text" id="prof-guardian-name" class="om-input" autocomplete="off">
+                            </div>
+                            <label class="om-consent__row"><input type="checkbox" id="prof-guardian-ok"><span>This player is under 18. I am their parent or guardian, and I agree to this account and to the use of their details as the privacy policy describes.</span></label>
+                        </div>
+                        <label class="om-consent__row"><input type="checkbox" id="prof-consent-ok"><span>I have read the <a href="privacy.html" target="_blank">privacy policy</a> and accept the <a href="terms.html" target="_blank">terms</a>.</span></label>
+                        <p class="om-fine">You can withdraw your permission at any time by <a href="contact.html" target="_blank">writing to us</a>.</p>
+                    </fieldset>
+
                     <div class="mt-8 text-center">
                         <button type="button" id="save-profile-btn"
                             class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 px-10 rounded-xl shadow-lg dark:shadow-none shadow-blue-200 transition-all hidden w-full md:w-auto">Save
@@ -357,7 +375,7 @@
                     <div id="user-dash-content"
                         class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm dark:shadow-none overflow-hidden"></div>
                 </div>
-            </main>
+            </div>
         </div>
 
         <div id="lobby-page" class="page active">
@@ -403,13 +421,13 @@
 
             <section class="mb-12">
                 <div class="om-hub-head">
-                    <h2 id="lobby-section-title" class="om-section-title" style="margin:0">Competitions</h2>
+                    <h1 id="lobby-section-title" class="om-section-title" style="margin:0">Competitions</h1>
                     <div class="om-hub-head__tools">
                         <button id="create-scorebook-btn" class="admin-only om-btn om-btn--dark om-btn--sm whitespace-nowrap" title="Admin: score a competition yourself, no judges">+ Scorebook</button>
                         <button id="create-comp-btn" class="om-btn om-btn--primary om-btn--sm hidden whitespace-nowrap">+ New competition</button>
                     </div>
                 </div>
-                <div class="om-ftabs" role="tablist" aria-label="Filter competitions">
+                <div class="om-ftabs" role="group" aria-label="Filter competitions">
                     <button class="om-tab is-active" data-lobby-tab="all">All <span id="om-count-all"></span></button>
                     <button class="om-tab" data-lobby-tab="live">Live <span id="om-count-live"></span></button>
                     <button class="om-tab" data-lobby-tab="upcoming">Upcoming <span id="om-count-upcoming"></span></button>
@@ -445,23 +463,20 @@
             <!-- For first-time visitors -->
             <section id="om-howto" class="om-howto mb-6">
                 <div class="om-howto__item">
-                    <span class="om-howto__n">01</span>
                     <h3>Watch live</h3>
-                    <p>Every published competition streams scores as judges submit them. No account needed — open any event or put it on the big screen.</p>
+                    <p>Open a published competition to see scores as organisers enter them. You do not need an account.</p>
                 </div>
                 <div class="om-howto__item">
-                    <span class="om-howto__n">02</span>
                     <h3>Athletes</h3>
-                    <p>Sign in once to get your OM-ID. Every result and medal you win is linked to your record automatically.</p>
+                    <p>Sign in to get your OM-ID. Results entered under your email, or linked by your club, appear on your record.</p>
                 </div>
                 <div class="om-howto__item">
-                    <span class="om-howto__n">03</span>
                     <h3>Clubs &amp; associations</h3>
-                    <p>Clubs run invitationals. District, state and national bodies run official federation, school and university events and enter their teams.</p>
+                    <p>Clubs can run invitational events and enter teams. District, state and national bodies can ask for an account for their area.</p>
                 </div>
                 <div class="om-howto__cta">
-                    <button class="om-btn om-btn--primary" onclick="document.getElementById('login-btn').click()">Sign in / Register</button>
-                    <a class="om-link" href="mailto:mrugankpatharepersonal@gmail.com?subject=OneMallakhamb%20association%20access">Association? Request access →</a>
+                    <button class="om-btn om-btn--primary" onclick="document.getElementById('login-btn').click()">Sign in or create an account</button>
+                    <a class="om-link" href="mailto:mrugankpatharepersonal@gmail.com?subject=OneMallakhamb%20association%20access">Association? Ask for access by email</a>
                 </div>
             </section>
         </div>
@@ -470,51 +485,50 @@
         <div id="jurisdiction-page" class="page"></div>
 
         <div id="setup-page" class="page">
-            <main class="max-w-4xl mx-auto bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-xl dark:shadow-none border border-slate-100 dark:border-slate-800">
+            <div class="max-w-4xl mx-auto bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-xl dark:shadow-none border border-slate-100 dark:border-slate-800">
                 <button id="back-to-lobby-btn-setup"
                     class="text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-blue-600 mb-6 flex items-center gap-1 transition-colors">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                             d="M10 19l-7-7m0 0l7-7m-7 7h18"></path>
                     </svg>
-                    Back to Lobby
+                    Back to competitions
                 </button>
                 <p class="om-label mb-1">Organise</p>
-                <h2 id="setup-title" class="text-4xl uppercase text-slate-900 dark:text-slate-50 mb-3">New competition</h2>
+                <h1 id="setup-title" class="text-4xl uppercase text-slate-900 dark:text-slate-50 mb-3">New competition</h1>
                 <p id="setup-role-note" class="om-panel om-panel--accent text-sm hidden"></p>
 
-                <div id="setup-error"
+                <div id="setup-error" role="alert"
                     class="text-red-500 text-center mb-6 text-sm font-bold bg-red-50 p-3 rounded-lg hidden"></div>
 
 
                 <div class="space-y-8">
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
                         <div class="md:col-span-2">
-                            <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Competition Name <span
+                            <label for="competition-name" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Competition Name <span
                                     class="text-red-500">*</span></label>
                             <input type="text" id="competition-name"
                                 class="block w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all">
                         </div>
                         <div class="md:col-span-1">
-                            <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Organizer Name</label>
+                            <label for="organizer-name" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Organizer Name</label>
                             <input type="text" id="organizer-name"
-                                class="block w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
-                                placeholder="Your Name/Club">
+                                class="block w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all">
                         </div>
                         <div>
-                            <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">From Date</label>
+                            <label for="competition-start-date" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">From Date</label>
                             <input type="date" id="competition-start-date"
                                 class="block w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
                                 required>
                         </div>
                         <div>
-                            <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Till Date</label>
+                            <label for="competition-end-date" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Till Date</label>
                             <input type="date" id="competition-end-date"
                                 class="block w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
                                 required>
                         </div>
                         <div>
-                            <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Competition Level</label>
+                            <label for="competition-level" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Competition Level</label>
                             <select id="competition-level"
                                 class="block w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all">
                                 <option value="District">District</option>
@@ -525,33 +539,33 @@
                             </select>
                         </div>
                         <div id="setup-territory-state-wrapper" class="hidden">
-                            <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">State <span class="text-red-500">*</span></label>
+                            <label for="competition-territory-state" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">State <span class="text-red-500">*</span></label>
                             <input type="text" id="competition-territory-state" class="block w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 outline-none transition-all" placeholder="e.g. Maharashtra">
                         </div>
                         <div id="setup-territory-district-wrapper" class="hidden">
-                            <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">District <span class="text-red-500">*</span></label>
+                            <label for="competition-territory-district" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">District <span class="text-red-500">*</span></label>
                             <input type="text" id="competition-territory-district" class="block w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 outline-none transition-all" placeholder="e.g. Mumbai">
                         </div>
                         <div>
-                            <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Organizer Passcode
+                            <label for="organizer-passcode" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Organizer Passcode
                                 (6-digits)</label>
                             <input type="password" id="organizer-passcode" maxlength="6"
                                 class="block w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 outline-none"
-                                placeholder="******">
+                                inputmode="numeric" autocomplete="off">
                         </div>
                     </div>
 
                     <div>
-                        <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">Competition Banner Image</label>
+                        <p class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">Competition banner image</p>
                         <div class="flex items-center gap-4">
                             <label
-                                class="cursor-pointer bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 dark:bg-slate-700 text-slate-600 dark:text-slate-300 font-medium py-2 px-4 rounded-lg transition-colors">
-                                <span>Choose File</span>
-                                <input type="file" id="comp-image-input" accept="image/*" class="hidden" />
+                                class="om-file cursor-pointer bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 dark:bg-slate-700 text-slate-600 dark:text-slate-300 font-medium py-2 px-4 rounded-lg transition-colors">
+                                <span>Choose an image</span>
+                                <input type="file" id="comp-image-input" aria-label="Choose a competition banner image" accept="image/*" class="sr-only" />
                             </label>
-                            <span class="text-xs text-slate-400">Optional. Max 1MB.</span>
+                            <span class="text-xs text-slate-400">Optional. Use only an image you made or have permission to use, including any logos and people in it.</span>
                         </div>
-                        <img id="image-preview" class="mt-4 rounded-xl max-h-48 object-cover shadow-sm dark:shadow-none hidden" />
+                        <img id="image-preview" alt="Preview of the competition banner" class="mt-4 rounded-xl max-h-48 object-cover shadow-sm dark:shadow-none hidden" />
                     </div>
 
                     <div class="border-t border-slate-100 dark:border-slate-800 pt-8 mt-8">
@@ -563,12 +577,12 @@
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
                             <div class="space-y-4">
                                 <div class="p-3 border border-slate-200 dark:border-slate-700 rounded-xl">
-                                    <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">Competition Mode</label>
+                                    <label for="competition-mode" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">Competition Mode</label>
                                     <select id="competition-mode" class="w-full border border-slate-300 dark:border-slate-600 rounded p-2 text-sm outline-none focus:ring-2 focus:ring-blue-500 bg-white dark:bg-slate-900">
                                         <option value="" disabled selected>Select Mode...</option>
-                                        <option value="federation">Federation (State -> National)</option>
-                                        <option value="school">School Games (District -> State -> National)</option>
-                                        <option value="university">University (Inter-Collegiate -> Zonal -> All India)</option>
+                                        <option value="federation">Federation (State, National)</option>
+                                        <option value="school">School Games (District, State, National)</option>
+                                        <option value="university">University (Inter-Collegiate, Zonal, All India)</option>
                                         <option value="regular">Regular (Invitational)</option>
                                     </select>
                                     
@@ -595,7 +609,7 @@
                                                 Player Championship</label>
                                         </div>
                                         <div id="best-player-count-wrapper" class="hidden flex items-center gap-2">
-                                            <label class="text-xs text-slate-600 dark:text-slate-300">Qualifiers:</label>
+                                            <label for="best-player-qualifiers" class="text-xs text-slate-600 dark:text-slate-300">Qualifiers:</label>
                                             <input type="number" id="best-player-qualifiers" min="1" value="1"
                                                 class="w-16 border border-slate-300 dark:border-slate-600 rounded text-xs p-1 text-center">
                                         </div>
@@ -620,12 +634,12 @@
                                     </h4>
                                     <div class="grid grid-cols-2 gap-4">
                                         <div>
-                                            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">Max Team Size</label>
+                                            <label for="team-max-size" class="block text-xs text-slate-500 dark:text-slate-400 mb-1">Max Team Size</label>
                                             <input type="number" id="team-max-size" min="1" value="6"
                                                 class="w-full border border-slate-300 dark:border-slate-600 rounded p-1.5 text-sm">
                                         </div>
                                         <div>
-                                            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">Count Best</label>
+                                            <label for="team-count-scores" class="block text-xs text-slate-500 dark:text-slate-400 mb-1">Count Best</label>
                                             <input type="number" id="team-count-scores" min="1" value="5"
                                                 class="w-full border border-slate-300 dark:border-slate-600 rounded p-1.5 text-sm">
                                         </div>
@@ -683,7 +697,7 @@
                         class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 px-10 rounded-xl shadow-lg dark:shadow-none shadow-blue-200 disabled:bg-slate-300 disabled:shadow-none disabled:cursor-not-allowed transition-all transform hover:-translate-y-0.5"
                         disabled>Create Competition</button>
                 </div>
-            </main>
+            </div>
         </div>
 
         <div id="dashboard-page" class="page">
@@ -692,17 +706,16 @@
 
                 <div class="flex flex-col xl:flex-row justify-between items-start gap-6">
                     <div class="flex gap-6 items-center">
-                        <img id="dashboard-image"
+                        <img id="dashboard-image" alt=""
                             class="w-24 h-24 object-cover rounded-2xl shadow-md dark:shadow-none border border-slate-100 dark:border-slate-800 hidden" />
                         <div>
                             <button id="back-to-lobby-btn-dash"
-                                class="text-xs font-bold text-slate-400 hover:text-slate-600 dark:text-slate-300 mb-1 uppercase tracking-wide">←
-                                Lobby</button>
+                                class="text-xs font-bold text-slate-400 hover:text-slate-600 dark:text-slate-300 mb-1 uppercase tracking-wide">← All competitions</button>
                             <div id="admin-organizer-info"
                                 class="text-xs text-rose-600 font-bold mb-1 hidden inline-block bg-rose-50 px-3 py-1 rounded-full border border-rose-200 w-max">
                             </div>
-                            <h2 id="dashboard-title"
-                                class="text-3xl md:text-4xl font-extrabold text-slate-900 dark:text-slate-50 tracking-tight"></h2>
+                            <h1 id="dashboard-title"
+                                class="text-3xl md:text-4xl font-extrabold text-slate-900 dark:text-slate-50 tracking-tight"></h1>
                             <p id="competition-summary" class="text-sm font-medium text-blue-600 mt-1"></p>
                         </div>
                     </div>
@@ -761,19 +774,19 @@
         </div>
 
                 <div id="role-management-page" class="page">
-            <main class="max-w-6xl mx-auto bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-xl dark:shadow-none border border-slate-100 dark:border-slate-800 mt-8">
-                <h2 class="text-3xl font-bold text-slate-800 dark:text-slate-100 mb-2 tracking-tight">Admin Territory Directory</h2>
+            <div class="max-w-6xl mx-auto bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-xl dark:shadow-none border border-slate-100 dark:border-slate-800 mt-8">
+                <h1 class="text-3xl font-bold text-slate-800 dark:text-slate-100 mb-2 tracking-tight">Admin Territory Directory</h1>
                 <p class="text-sm text-slate-600 dark:text-slate-400 mb-8">Manage roles, browse regions, and merge placeholder accounts.</p>
                 
                 <div class="bg-slate-50 dark:bg-slate-800 p-6 rounded-2xl border border-slate-200 dark:border-slate-700 mb-8">
                     <h3 class="text-lg font-bold text-slate-800 dark:text-slate-100 mb-4">Assign New Role</h3>
                     <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
                         <div class="md:col-span-1">
-                            <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1 uppercase tracking-wider">Email</label>
-                            <input type="email" id="assign-role-email" class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 bg-white dark:bg-slate-900 outline-none" placeholder="admin@example.com">
+                            <label for="assign-role-email" class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1 uppercase tracking-wider">Email</label>
+                            <input type="email" id="assign-role-email" class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 bg-white dark:bg-slate-900 outline-none" autocomplete="off">
                         </div>
                         <div class="md:col-span-1">
-                            <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1 uppercase tracking-wider">Role</label>
+                            <label for="assign-role-select" class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1 uppercase tracking-wider">Role</label>
                             <select id="assign-role-select" class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 bg-white dark:bg-slate-900 outline-none">
                                 <option value="district_admin">District Admin</option>
                                 <option value="state_admin">State Admin</option>
@@ -781,18 +794,18 @@
                             </select>
                         </div>
                         <div class="md:col-span-1">
-                            <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1 uppercase tracking-wider">State</label>
-                            <input type="text" id="assign-role-state" list="om-state-list" autocomplete="off" class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 bg-white dark:bg-slate-900 outline-none" placeholder="State">
+                            <label for="assign-role-state" class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1 uppercase tracking-wider">State</label>
+                            <input type="text" id="assign-role-state" list="om-state-list" autocomplete="off" class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 bg-white dark:bg-slate-900 outline-none">
                         </div>
                         <div class="md:col-span-1">
-                            <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1 uppercase tracking-wider">District</label>
-                            <input type="text" id="assign-role-district" list="om-district-list" autocomplete="off" class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 bg-white dark:bg-slate-900 outline-none" placeholder="District">
+                            <label for="assign-role-district" class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1 uppercase tracking-wider">District</label>
+                            <input type="text" id="assign-role-district" list="om-district-list" autocomplete="off" class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 bg-white dark:bg-slate-900 outline-none">
                         </div>
                     </div>
                     <div class="mt-4 flex justify-end">
                         <button id="assign-role-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded-full transition shadow-sm text-sm">Assign Role</button>
                     </div>
-                    <div id="assign-role-msg" class="mt-3 text-sm font-semibold hidden"></div>
+                    <div id="assign-role-msg" role="status" class="mt-3 text-sm font-semibold hidden"></div>
                     <p class="om-meta">District associations need both state and district; state associations need the state only. Spellings must match the players' profiles: pick from the suggestions.</p>
                     <datalist id="om-state-list"></datalist><datalist id="om-district-list"></datalist>
                 </div>
@@ -854,15 +867,15 @@
                         </div>
                     </div>
                 </div>
-            </main>
+            </div>
         </div>
 
         <div id="audit-logs-page" class="page">
-            <main class="max-w-6xl mx-auto bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-xl dark:shadow-none border border-slate-100 dark:border-slate-800 mt-8">
+            <div class="max-w-6xl mx-auto bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-xl dark:shadow-none border border-slate-100 dark:border-slate-800 mt-8">
                 <div class="flex justify-between items-center mb-6">
                     <div>
-                        <h2 class="text-3xl font-bold text-slate-800 dark:text-slate-100 tracking-tight">Audit Logs</h2>
-                        <p class="text-sm text-slate-600 dark:text-slate-400">Immutable record of score modifications and critical actions.</p>
+                        <h1 class="text-3xl font-bold text-slate-800 dark:text-slate-100 tracking-tight">Audit Logs</h1>
+                        <p class="text-sm text-slate-600 dark:text-slate-400">Score changes and other important actions.</p>
                     </div>
                     <button id="refresh-audit-btn" class="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold py-2 px-4 rounded-full transition shadow-sm text-sm">Refresh Logs</button>
                 </div>
@@ -886,11 +899,11 @@
                         </table>
                     </div>
                 </div>
-            </main>
+            </div>
         </div>
 
         <div id="registration-page" class="page">
-            <main class="max-w-4xl mx-auto mt-8">
+            <div class="max-w-4xl mx-auto mt-8">
                 <div id="reg-auth-required"
                     class="hidden text-center py-20 bg-white dark:bg-slate-900 rounded-3xl shadow-sm dark:shadow-none border border-slate-100 dark:border-slate-800">
                     <div
@@ -901,11 +914,11 @@
                             </path>
                         </svg>
                     </div>
-                    <h2 class="text-2xl font-bold text-slate-800 dark:text-slate-100 mb-2">Team/Coach Login Required</h2>
-                    <p class="text-slate-500 dark:text-slate-400 mb-6">You must be logged in as a Club/Team or Coach to register athletes.
+                    <h1 class="text-2xl font-bold text-slate-800 dark:text-slate-100 mb-2">Sign in to register a team</h1>
+                    <p class="text-slate-500 dark:text-slate-400 mb-6">Club, team and coach accounts can enter athletes.
                     </p>
                     <button id="reg-force-login-btn"
-                        class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-8 rounded-xl shadow-md dark:shadow-none transition-colors">Login
+                        class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-8 rounded-xl shadow-md dark:shadow-none transition-colors">Sign in
                         with Google</button>
                 </div>
 
@@ -923,11 +936,11 @@
                                 d="M6 18L18 6M6 6l12 12"></path>
                         </svg>
                     </div>
-                    <h2 class="text-2xl font-bold text-slate-800 dark:text-slate-100 mb-2">Registration Unavailable</h2>
+                    <h1 class="text-2xl font-bold text-slate-800 dark:text-slate-100 mb-2">Registration is closed</h1>
                     <p id="reg-form-error-msg" class="text-slate-500 dark:text-slate-400"></p>
                 </div>
 
-                <div id="reg-form-success"
+                <div id="reg-form-success" role="status"
                     class="hidden text-center py-20 bg-white dark:bg-slate-900 rounded-3xl shadow-sm dark:shadow-none border border-slate-100 dark:border-slate-800">
                     <div
                         class="w-16 h-16 bg-green-100 text-green-500 rounded-full flex items-center justify-center mx-auto mb-4">
@@ -936,14 +949,13 @@
                             </path>
                         </svg>
                     </div>
-                    <h2 class="text-2xl font-bold text-slate-800 dark:text-slate-100 mb-2">Registration Submitted!</h2>
-                    <p class="text-slate-500 dark:text-slate-400 mb-6">Your athletes have been successfully registered to the competition
-                        and synced to your team roster.</p>
+                    <h1 class="text-2xl font-bold text-slate-800 dark:text-slate-100 mb-2">Entry received</h1>
+                    <p class="text-slate-500 dark:text-slate-400 mb-6">Your athletes are entered in this competition. Any new names were added to your team roster.</p>
                 </div>
 
                 <div id="reg-form-container" class="hidden">
                     <div class="bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-sm dark:shadow-none border border-slate-100 dark:border-slate-800 mb-8 text-center">
-                        <h2 id="reg-comp-title" class="text-3xl font-extrabold text-slate-900 dark:text-slate-50 tracking-tight mb-2"></h2>
+                        <h1 id="reg-comp-title" class="text-3xl font-extrabold text-slate-900 dark:text-slate-50 tracking-tight mb-2"></h1>
                         <p id="reg-comp-meta" class="text-sm font-medium text-blue-600"></p>
                     </div>
 
@@ -952,7 +964,7 @@
                             Institution Details</h3>
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div>
-                                <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">Club Name <span
+                                <label for="reg-club-name" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">Club Name <span
                                         class="text-red-500">*</span></label>
                                 <input type="text" id="reg-club-name"
                                     class="w-full border border-slate-300 dark:border-slate-600 rounded-xl p-3 focus:ring-2 focus:ring-blue-500 outline-none bg-slate-50 dark:bg-slate-900 text-slate-500 dark:text-slate-400 cursor-not-allowed"
@@ -963,24 +975,28 @@
 
                     <div id="reg-groups-wrapper" class="space-y-8 mb-8"></div>
 
-                    <div id="reg-submit-error"
+                    <fieldset class="om-consent mb-6">
+                        <legend>Permission to enter these athletes</legend>
+                        <label class="om-consent__row"><input type="checkbox" id="reg-consent-ok"><span>Each athlete has agreed to be entered, and a parent or guardian has agreed for each athlete under 18. They know that name, club, age group, gender and results will be public if the organiser publishes this competition. I accept the <a href="terms.html" target="_blank">terms</a> and have read the <a href="privacy.html" target="_blank">privacy policy</a>.</span></label>
+                    </fieldset>
+
+                    <div id="reg-submit-error" role="alert"
                         class="hidden bg-red-50 text-red-600 font-bold p-4 rounded-xl text-center mb-6 border border-red-200">
                     </div>
 
                     <div class="text-center pb-12">
                         <button id="reg-submit-btn"
-                            class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 px-12 rounded-xl shadow-lg dark:shadow-none shadow-blue-200 transition-all text-lg">Submit
-                            Registration</button>
+                            class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 px-12 rounded-xl shadow-lg dark:shadow-none shadow-blue-200 transition-all text-lg">Submit entry</button>
                     </div>
                 </div>
-            </main>
+            </div>
         </div>
 
         <div id="scorebook-page" class="page"></div>
         <div id="group-scoring-page" class="page"></div>
         <div id="finals-scoring-page" class="page"></div>
 
-    </div>
+    </main>
 
 
 
@@ -1077,16 +1093,16 @@
             <h3 id="admin-team-edit-title" class="text-xl font-bold text-slate-900 dark:text-slate-50 mb-4">Edit Team</h3>
 
             <div class="mb-4">
-                <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Team Name</label>
+                <label for="admin-team-edit-name" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Team Name</label>
                 <input type="text" id="admin-team-edit-name"
                     class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:border-blue-500">
             </div>
 
             <div class="mb-4">
-                <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Connect Gmail Account</label>
+                <label for="admin-team-edit-email" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Connect Gmail Account</label>
                 <input type="email" id="admin-team-edit-email"
                     class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:border-blue-500"
-                    placeholder="official_team@gmail.com">
+                    autocomplete="off">
                 <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">Setting an email here allows the team to log in and
                     automatically access this roster.</p>
             </div>
@@ -1130,7 +1146,7 @@
                         <p class="text-xs text-slate-500 dark:text-slate-400">Allow clubs to submit entries via a public link.</p>
                     </div>
                     <label class="relative inline-flex items-center cursor-pointer">
-                        <input type="checkbox" id="reg-enable-toggle" class="sr-only peer">
+                        <input type="checkbox" id="reg-enable-toggle" aria-label="Enable registration form" class="sr-only peer">
                         <div
                             class="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white dark:bg-slate-900 after:border-slate-300 dark:border-slate-600 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600">
                         </div>
@@ -1142,7 +1158,7 @@
                         <p class="text-xs font-bold text-blue-800 mb-1 uppercase tracking-wide">Share This Link with
                             Clubs:</p>
                         <div class="flex gap-2">
-                            <input type="text" id="reg-public-link"
+                            <input type="text" id="reg-public-link" aria-label="Registration link"
                                 class="w-full bg-white dark:bg-slate-900 border border-blue-200 rounded p-2 text-sm text-blue-900 font-mono"
                                 readonly>
                             <button id="copy-reg-link-btn"
@@ -1152,7 +1168,7 @@
 
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4 border border-slate-200 dark:border-slate-700 p-4 rounded-xl">
                         <div>
-                            <label class="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Academic Year</label>
+                            <label for="reg-academic-year" class="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Academic Year</label>
                             <input type="number" id="reg-academic-year"
                                 class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-sm font-mono"
                                 placeholder="e.g. 2026">
@@ -1160,7 +1176,7 @@
                                 year.</p>
                         </div>
                         <div>
-                            <label class="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Edit Cutoff Date</label>
+                            <label for="reg-edit-cutoff-date" class="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Edit Cutoff Date</label>
                             <input type="date" id="reg-edit-cutoff-date"
                                 class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-sm font-mono">
                             <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">Teams can edit registrations until this date.</p>
@@ -1179,7 +1195,7 @@
             </div>
 
             <div class="mt-6 flex justify-between items-center pt-4 border-t border-slate-100 dark:border-slate-800">
-                <span id="reg-save-status" class="text-xs font-bold text-emerald-600 hidden">✓ Settings Saved</span>
+                <span id="reg-save-status" role="status" class="text-xs font-bold text-emerald-600 hidden">✓ Settings Saved</span>
                 <div class="flex gap-3 ml-auto">
                     <button id="close-reg-setup-btn"
                         class="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold py-2 px-6 rounded-lg transition-colors">Close</button>
@@ -1200,7 +1216,7 @@
                     <input type="text" id="new-banner-text"
                         class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5 text-sm"
                         placeholder="Enter new message...">
-                    <button id="add-banner-text-btn"
+                    <button id="add-banner-text-btn" aria-label="Add message"
                         class="bg-blue-600 text-white font-bold px-4 rounded-lg hover:bg-blue-700">+</button>
                 </div>
                 <ul id="banner-text-list" class="space-y-2 max-h-48 overflow-y-auto pr-1"></ul>
@@ -1219,10 +1235,10 @@
                 scores.</p>
             <div class="flex gap-4 mb-4">
                 <input type="email" id="new-scorer-email"
-                    class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5 text-sm" placeholder="judge@example.com">
+                    class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5 text-sm" aria-label="Scorer's email" autocomplete="off" placeholder="Scorer's email">
             </div>
             <div class="mb-4">
-                <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">Assign Groups:</label>
+                <p class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">Groups this person can score</p>
                 <div id="scorer-group-checkboxes"
                     class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto border border-slate-200 dark:border-slate-700 p-3 rounded-lg bg-slate-50 dark:bg-slate-900">
                 </div>
@@ -1247,12 +1263,12 @@
             <div class="space-y-4">
                 <div class="grid grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Competition Name</label>
+                        <label for="edit-comp-name" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Competition Name</label>
                         <input type="text" id="edit-comp-name"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5 text-sm">
                     </div>
                     <div>
-                        <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Competition Level</label>
+                        <label for="edit-comp-level" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Competition Level</label>
                         <select id="edit-comp-level"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5 text-sm">
                             <option value="District">District</option>
@@ -1265,22 +1281,23 @@
                 </div>
                 <div class="grid grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">From Date</label>
+                        <label for="edit-comp-start-date" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">From Date</label>
                         <input type="date" id="edit-comp-start-date"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5 text-sm text-slate-700 dark:text-slate-200">
                     </div>
                     <div>
-                        <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Till Date</label>
+                        <label for="edit-comp-end-date" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Till Date</label>
                         <input type="date" id="edit-comp-end-date"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5 text-sm text-slate-700 dark:text-slate-200">
                     </div>
                 </div>
                 <div>
-                    <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">Competition Image</label>
+                    <label for="edit-comp-image-input" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">Competition Image</label>
                     <input type="file" id="edit-comp-image-input" accept="image/*"
                         class="block w-full text-sm text-slate-500 dark:text-slate-400 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-slate-100 dark:bg-slate-800 file:text-slate-700 dark:text-slate-200 hover:file:bg-slate-200 dark:bg-slate-700 transition-colors" />
-                    <p id="edit-comp-upload-error" class="text-xs text-red-500 mt-1 font-bold"></p>
-                    <img id="edit-comp-image-preview" class="mt-4 rounded-xl max-h-32 object-cover shadow-sm dark:shadow-none hidden" />
+                    <p class="om-fine mt-2">Use only an image you made or have permission to use, including any logos and people in it.</p>
+                    <p id="edit-comp-upload-error" role="alert" class="text-xs text-red-500 mt-1 font-bold"></p>
+                    <img id="edit-comp-image-preview" alt="Preview of the competition image" class="mt-4 rounded-xl max-h-32 object-cover shadow-sm dark:shadow-none hidden" />
                 </div>
             </div>
             <div class="mt-6 flex justify-end gap-3">
@@ -1310,7 +1327,7 @@
                     <tbody id="edit-ranks-tbody" class="divide-y divide-slate-200 bg-white dark:bg-slate-900"></tbody>
                 </table>
             </div>
-            <p id="edit-ranks-error" class="text-xs text-red-500 font-bold mt-3 hidden"></p>
+            <p id="edit-ranks-error" role="alert" class="text-xs text-red-500 font-bold mt-3 hidden"></p>
             <div class="mt-4 flex justify-end gap-3">
                 <button id="cancel-ranks-btn"
                     class="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-200 font-medium px-4">Cancel</button>
@@ -1348,32 +1365,32 @@
             </div>
             <div class="p-8">
                 <div class="grid grid-cols-2 md:grid-cols-4 gap-6">
-                    <div><label id="modal-j1-label" class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Judge
+                    <div><label for="modal-j1" id="modal-j1-label" class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Judge
                             1</label><input type="number" step="0.1" id="modal-j1"
                             class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none">
                     </div>
-                    <div><label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Judge 2</label><input type="number"
+                    <div><label for="modal-j2" class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Judge 2</label><input type="number"
                             step="0.1" id="modal-j2"
                             class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none">
                     </div>
-                    <div><label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Judge 3</label><input type="number"
+                    <div><label for="modal-j3" class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Judge 3</label><input type="number"
                             step="0.1" id="modal-j3"
                             class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none">
                     </div>
-                    <div id="modal-j4-wrapper"><label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Judge
+                    <div id="modal-j4-wrapper"><label for="modal-j4" class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Judge
                             4</label><input type="number" step="0.1" id="modal-j4"
                             class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none">
                     </div>
-                    <div id="modal-superior-wrapper"><label
+                    <div id="modal-superior-wrapper"><label for="modal-superior"
                             class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Superior</label><input type="number"
                             step="0.1" id="modal-superior"
                             class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none">
                     </div>
-                    <div><label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Time (s)</label><input type="number"
+                    <div><label for="modal-time" class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Time (s)</label><input type="number"
                             id="modal-time"
                             class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none">
                     </div>
-                    <div class="col-span-2"><label
+                    <div class="col-span-2"><label for="modal-deductions"
                             class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Penalties</label><input type="number"
                             step="0.1" id="modal-deductions" value="0"
                             class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none">
@@ -1394,18 +1411,18 @@
             <div class="space-y-4">
                 <div class="grid grid-cols-2 gap-4 mb-2">
                     <div>
-                        <label class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">First Name</label>
+                        <label for="edit-athlete-fname" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">First Name</label>
                         <input type="text" id="edit-athlete-fname"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5">
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Last Name</label>
+                        <label for="edit-athlete-lname" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Last Name</label>
                         <input type="text" id="edit-athlete-lname"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5">
                     </div>
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Team</label>
+                    <label for="edit-athlete-team-select" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Team</label>
                     <select id="edit-athlete-team-select"
                         class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5 bg-white dark:bg-slate-900 mb-2"></select>
                     <input type="text" id="edit-athlete-team-custom"
@@ -1414,18 +1431,18 @@
                 </div>
                 <div class="grid grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Age Group</label>
+                        <label for="edit-athlete-age-select" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Age Group</label>
                         <select id="edit-athlete-age-select"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5 bg-white dark:bg-slate-900 mb-2"></select>
                         <input type="text" id="edit-athlete-age-custom"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5 hidden" placeholder="e.g. U-14">
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Gender</label>
+                        <label for="edit-athlete-gender-select" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Gender</label>
                         <select id="edit-athlete-gender-select"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5 bg-white dark:bg-slate-900 mb-2"></select>
                         <input type="text" id="edit-athlete-gender-custom"
-                            class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5 hidden" placeholder="e.g. Male">
+                            class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5 hidden" placeholder="e.g. Boys">
                     </div>
                 </div>
             </div>
@@ -1446,7 +1463,7 @@
                     class="font-mono text-purple-600 font-bold"></span></p>
             <div class="space-y-4 overflow-y-auto flex-grow pr-1">
                 <div>
-                    <label class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Team Name</label>
+                    <label for="add-team-select" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Team Name</label>
                     <select id="add-team-select"
                         class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5 bg-white dark:bg-slate-900 mb-2"></select>
                     <input type="text" id="add-team-custom"
@@ -1454,20 +1471,20 @@
                         placeholder="Enter new team name">
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Team Email (For Roster
+                    <label for="add-team-email" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Team Email (For Roster
                         Auto-Sync)</label>
                     <input type="email" id="add-team-email" class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5 mb-4"
-                        placeholder="team@example.com">
+                        autocomplete="off">
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Athletes</label>
+                    <p class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Athletes</p>
                     <div id="add-team-rows"
                         class="space-y-3 max-h-64 overflow-y-auto p-1 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg">
                     </div>
                     <p class="text-xs text-slate-500 dark:text-slate-400 mt-2">Maximum allowed per team: <span id="add-team-max-limit"
                             class="font-bold text-slate-800 dark:text-slate-100"></span></p>
                 </div>
-                <p id="add-team-error" class="text-xs text-red-500 hidden font-bold"></p>
+                <p id="add-team-error" role="alert" class="text-xs text-red-500 hidden font-bold"></p>
             </div>
             <div class="mt-6 flex justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
                 <button id="add-team-cancel-btn"
@@ -1489,10 +1506,10 @@
             </div>
             <h3 class="text-lg font-bold text-slate-900 dark:text-slate-50">Passcode Required</h3>
             <p class="text-sm text-slate-500 dark:text-slate-400 mb-4">Enter organizer code to proceed</p>
-            <input type="password" id="security-code-input" maxlength="6"
+            <input type="password" id="security-code-input" aria-label="Organiser passcode" maxlength="6"
                 class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 text-center text-xl tracking-[0.5em] font-mono focus:border-blue-500 outline-none"
-                placeholder="******">
-            <p id="security-code-error" class="text-xs text-red-500 mt-2 hidden font-medium">Incorrect passcode</p>
+                inputmode="numeric" autocomplete="off">
+            <p id="security-code-error" role="alert" class="text-xs text-red-500 mt-2 hidden font-medium">Incorrect passcode</p>
             <div class="mt-6 flex gap-3">
                 <button id="security-code-cancel-btn"
                     class="flex-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold py-2 rounded-lg">Cancel</button>
@@ -1509,7 +1526,7 @@
                     class="font-mono text-blue-600 font-bold"></span></p>
             <div class="space-y-4">
                 <div>
-                    <label class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Team</label>
+                    <label for="add-athlete-team-select" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Team</label>
                     <select id="add-athlete-team-select"
                         class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5 bg-white dark:bg-slate-900 mb-2"></select>
                     <input type="text" id="add-athlete-team-custom"
@@ -1517,23 +1534,23 @@
                         placeholder="Enter new team name">
                 </div>
                 <div id="add-athlete-roster-wrapper" class="hidden mb-4">
-                    <label class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Select from Roster (Optional)</label>
+                    <label for="add-athlete-roster-select" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Select from Roster (Optional)</label>
                     <select id="add-athlete-roster-select"
                         class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5 bg-white dark:bg-slate-900"></select>
                 </div>
                 <div class="grid grid-cols-2 gap-4 mb-4">
                     <div>
-                        <label class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">First Name</label>
+                        <label for="add-athlete-fname" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">First Name</label>
                         <input type="text" id="add-athlete-fname"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5">
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Last Name</label>
+                        <label for="add-athlete-lname" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Last Name</label>
                         <input type="text" id="add-athlete-lname"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5">
                     </div>
                 </div>
-                <p id="add-athlete-error" class="text-xs text-red-500 hidden font-bold"></p>
+                <p id="add-athlete-error" role="alert" class="text-xs text-red-500 hidden font-bold"></p>
             </div>
             <div class="mt-6 flex justify-end gap-3">
                 <button id="add-athlete-cancel-btn"
@@ -1610,17 +1627,17 @@
                 <input type="hidden" id="admin-edit-user-id">
                 <div class="grid grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">First Name</label>
+                        <label for="admin-edit-user-fname" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">First Name</label>
                         <input type="text" id="admin-edit-user-fname"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 outline-none">
                     </div>
                     <div>
-                        <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Last Name</label>
+                        <label for="admin-edit-user-lname" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Last Name</label>
                         <input type="text" id="admin-edit-user-lname"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 outline-none">
                     </div>
                     <div>
-                        <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Role</label>
+                        <label for="admin-edit-user-role" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Role</label>
                         <select id="admin-edit-user-role"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 outline-none">
                             <option value="team">Club / Team</option>
@@ -1632,13 +1649,13 @@
                         </select>
                     </div>
                     <div>
-                        <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Email</label>
+                        <label for="admin-edit-user-email" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Email</label>
                         <input type="text" id="admin-edit-user-email"
                             class="w-full border border-slate-200 dark:border-slate-700 rounded-lg p-2 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 outline-none"
                             readonly>
                     </div>
                     <div>
-                        <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Gender</label>
+                        <label for="admin-edit-user-gender" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Gender</label>
                         <select id="admin-edit-user-gender"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 outline-none bg-white dark:bg-slate-900">
                             <option value="">Unknown / None</option>
@@ -1647,24 +1664,24 @@
                         </select>
                     </div>
                     <div>
-                        <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Mobile</label>
+                        <label for="admin-edit-user-mobile" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Mobile</label>
                         <input type="text" id="admin-edit-user-mobile"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 outline-none">
                     </div>
                     <div>
-                        <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">DOB</label>
+                        <label for="admin-edit-user-dob" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">DOB</label>
                         <input type="date" id="admin-edit-user-dob"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 outline-none">
                     </div>
                     <div>
-                        <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Team (if coach/player)</label>
+                        <label for="admin-edit-user-team" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Team (if coach/player)</label>
                         <select id="admin-edit-user-team"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 outline-none">
                             <option value="">Select Team...</option>
                         </select>
                     </div>
                     <div class="col-span-2">
-                        <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Address (if team)</label>
+                        <label for="admin-edit-user-address" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Address (if team)</label>
                         <textarea id="admin-edit-user-address"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 outline-none" rows="2"></textarea>
                     </div>
@@ -1685,22 +1702,22 @@
         <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-xl dark:shadow-none w-full max-w-5xl h-[90vh] flex flex-col overflow-hidden animate-fade-in-up">
             <div class="bg-slate-50 dark:bg-slate-900 px-6 py-4 flex justify-between items-center border-b border-slate-200 dark:border-slate-700">
                 <h3 id="lobby-dashboard-title" class="text-xl font-bold text-slate-800 dark:text-slate-100 tracking-tight">Dashboard</h3>
-                <button id="close-lobby-dashboard-btn" class="text-slate-400 hover:text-slate-600 dark:text-slate-300 transition-colors">
+                <button id="close-lobby-dashboard-btn" aria-label="Close" class="text-slate-400 hover:text-slate-600 dark:text-slate-300 transition-colors">
                     <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
                 </button>
             </div>
             
             <div id="lobby-dashboard-filters" class="p-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 grid grid-cols-1 md:grid-cols-5 gap-4 hidden">
                 <div>
-                    <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Start Date</label>
+                    <label for="filter-dash-start" class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Start Date</label>
                     <input type="date" id="filter-dash-start" class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-sm outline-none focus:border-blue-500">
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">End Date</label>
+                    <label for="filter-dash-end" class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">End Date</label>
                     <input type="date" id="filter-dash-end" class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-sm outline-none focus:border-blue-500">
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Level</label>
+                    <label for="filter-dash-level" class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Level</label>
                     <select id="filter-dash-level" class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-sm outline-none focus:border-blue-500">
                         <option value="">All Levels</option>
                         <option value="district">District</option>
@@ -1711,7 +1728,7 @@
                     </select>
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Type</label>
+                    <label for="filter-dash-type" class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Type</label>
                     <select id="filter-dash-type" class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-sm outline-none focus:border-blue-500">
                         <option value="">All Types</option>
                         <option value="invitational">Invitational</option>
@@ -1729,56 +1746,24 @@
         </div>
     </div>
 
-        <div id="about-page" class="page">
-            <main class="om-page">
-                <h2 class="om-page__title">One sport.<br>One record.</h2>
-                <div class="om-prose">
-                    <p>OneMallakhamb is a judging scorer, competition management and federation registration platform built for Mallakhamb, on pole, rope and hanging.</p>
-                    <p>Our mission is to bring state-of-the-art sports technology to this traditional sport, so judges, organisers and athletes get seamless competition flows, instant scoring visibility, and a permanent record of every result.</p>
-                </div>
-            </main>
-        </div>
-
-        <div id="med-page" class="page">
-            <main class="om-page">
-                <p class="om-med__mr" lang="mr">मल्लखांब एक ध्यास</p>
-                <h2 class="om-page__title">Mallakhamb Ek Dhyas</h2>
-                <div class="om-prose">
-                    <p>Mallakhamb Ek Dhyas, or MED, is a team that works consistently to uplift the sport of mallakhamb. <em>Dhyas</em> is a Marathi word for a deep, constant devotion to something, and that is how the team approaches the sport.</p>
-                    <p>MED stands behind OneMallakhamb. The team supports Mrugank and the technology on this site, so that competitions can be scored clearly, results can be followed live, and every player keeps a record of their work.</p>
-                    <p>The aim is simple: more people playing mallakhamb, more people watching it, and proper recognition for the athletes, coaches and organisers who keep it going.</p>
-                </div>
-            </main>
-        </div>
-
-        <div id="creator-page" class="page">
-            <main class="om-page">
-                <h2 class="om-page__title">Who makes this</h2>
-                <div class="om-prose">
-                    <p>OneMallakhamb is designed and built by Mrugank Pathare, a mallakhamb player and animation design student.</p>
-                    <p>It was first used at the Aarambha Sports Mallakhamb Competition and has been growing since, with the support of <button type="button" class="om-inline-link" onclick="document.getElementById('med-btn').click()">Mallakhamb Ek Dhyas</button>.</p>
-                    <p>For questions or suggestions, write to <a class="om-inline-link" href="https://instagram.com/onemallakhamb" target="_blank" rel="noopener">@onemallakhamb</a> on Instagram.</p>
-                </div>
-            </main>
-        </div>
-    </div>
-
     <footer class="om-footer">
-        <div class="container mx-auto px-4 md:px-8 max-w-7xl om-footer__inner">
+        <div class="om-wrap om-footer__grid">
             <div>
                 <div class="om-footer__brand"><span class="om-logo" aria-hidden="true"></span><div class="om-footer__word">One<b>Mallakhamb</b></div></div>
-                <p class="mt-3 text-xs">&copy; 2026 · Designed by <a href="https://instagram.com/mrugankpathare" target="_blank" rel="noopener">@mrugankpathare</a></p>
+                <p>Scores, results and records for mallakhamb competitions. Run by Mrugank Pathare, India.</p>
+                <p>&copy; <span data-year>2026</span> Mrugank Pathare</p>
             </div>
-            <div class="om-footer__links">
-                <button onclick="document.getElementById('about-btn').click()">About</button>
-                <button onclick="document.getElementById('med-btn').click()">MED</button>
-                <button onclick="document.getElementById('creator-btn').click()">Creator</button>
-                <a href="https://instagram.com/onemallakhamb" target="_blank" rel="noopener">Instagram @onemallakhamb</a>
-            </div>
+            <nav aria-label="Site"><h2>Site</h2><ul><li><a href="./" aria-current="page">Competitions</a></li><li><a href="about.html">About</a></li><li><a href="med.html">MED</a></li><li><a href="creator.html">Creator</a></li></ul></nav>
+            <nav aria-label="Policies"><h2>Policies</h2><ul><li><a href="privacy.html">Privacy policy</a></li><li><a href="terms.html">Terms</a></li><li><a href="cookies.html">Cookie policy</a></li><li><a href="refunds.html">Refund policy</a></li></ul></nav>
+            <div><h2>Contact</h2><ul>
+                <li><a href="mailto:mrugankpatharepersonal@gmail.com">mrugankpatharepersonal@gmail.com</a></li>
+                <li><a href="https://instagram.com/onemallakhamb" target="_blank" rel="noopener">Instagram @onemallakhamb</a></li>
+                <li><a href="contact.html">Contact and site details</a></li>
+            </ul></div>
         </div>
     </footer>
 
-    <script type="module" src="app.js?v=20261217c"></script>
+    <script type="module" src="app.js?v=20261217d"></script>
 
 </body>
 

@@ -18,6 +18,7 @@ import * as Accounts from "./accounts.js";
 import * as Scorebook from "./scorebook.js";
 import * as Hub from "./hub.js";
 import { clubCaps, personName, tidyComp, tidyUser, bindNameInputs } from "./names.js";
+import { INDIA_STATES, DISTRICTS } from "./locations.js";
 bindNameInputs();
 const OFFICIAL_ROLES = Hub.OFFICIAL_ROLES;
 
@@ -46,8 +47,9 @@ let allUsersList = [];
 let adminTeamsList = [];
 let pendingCSVState = null;
 
-// --- Location API Variables ---
-let globalLocationData = [];
+// Date of the privacy policy and terms people agree to. Change it when either page changes
+// in a way that matters, and everyone is asked again the next time they save their profile.
+const CONSENT_VERSION = '2026-12-17';
 
 // --- Page Elements ---
 const pages = {
@@ -59,9 +61,6 @@ const pages = {
     finalsScoring: document.getElementById('finals-scoring-page'),
     registration: document.getElementById('registration-page'),
     profile: document.getElementById('profile-page'),
-    about: document.getElementById('about-page'),
-    creator: document.getElementById('creator-page'),
-    med: document.getElementById('med-page'),
     'role-management': document.getElementById('role-management-page'),
     'audit-logs': document.getElementById('audit-logs-page'),
     jurisdiction: document.getElementById('jurisdiction-page'),
@@ -71,8 +70,6 @@ const pages = {
 const loadingOverlay = document.getElementById('loading-overlay');
 const userEmailSpan = document.getElementById('user-email');
 const loginBtn = document.getElementById('login-btn');
-const aboutBtn = document.getElementById('about-btn');
-const creatorBtn = document.getElementById('creator-btn');
 const themeToggleBtn = document.getElementById('theme-toggle-btn');
 const logoutBtn = document.getElementById('logout-btn');
 const profileBtn = document.getElementById('profile-btn');
@@ -620,7 +617,20 @@ window.deleteAdminPlayer = async (uid, index, source) => {
 
 
 // --- Core Functions ---
+const HOME_TITLE = document.title;
+const PAGE_TITLES = {
+    login: 'Sign in', setup: 'New competition', registration: 'Enter athletes', profile: 'My profile',
+    'role-management': 'Roles and directory', 'audit-logs': 'Audit log', jurisdiction: 'My area'
+};
+const COMP_PAGES = ['dashboard', 'groupScoring', 'finalsScoring', 'scorebook'];
+const setTitle = (pageId) => {
+    const name = COMP_PAGES.includes(pageId) ? currentCompetitionData?.name : PAGE_TITLES[pageId];
+    document.title = name ? `${name} | OneMallakhamb` : HOME_TITLE;
+};
+
 const switchPage = (pageId) => {
+    setTitle(pageId);
+    if (PAGE_TITLES[pageId] || pageId === 'lobby') window.scrollTo(0, 0);
     Object.values(pages).forEach(page => {
         if(page) page.classList.remove('active')
     });
@@ -629,8 +639,6 @@ const switchPage = (pageId) => {
     }, 50);
     loadingOverlay.style.display = 'none';
 };
-
-aboutBtn?.addEventListener('click', () => switchPage('about'));
 
 // --- Admin dropdown (header) ---
 (() => {
@@ -643,8 +651,6 @@ aboutBtn?.addEventListener('click', () => switchPage('about'));
     document.addEventListener('click', (e) => { if (!wrap.contains(e.target)) setOpen(false); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
 })();
-creatorBtn?.addEventListener('click', () => switchPage('creator'));
-document.getElementById('med-btn')?.addEventListener('click', () => { switchPage('med'); window.scrollTo(0, 0); });
 
 // --- Dark Mode Logic ---
 if (localStorage.getItem('theme') === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
@@ -695,8 +701,10 @@ const saveStateToFirestore = async (dataToSave) => {
     const competitionDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, currentCompetitionId);
     try {
         await setDoc(competitionDocRef, dataToSave, { merge: true });
+        return true;
     } catch (error) {
         console.error("Error saving state to Firestore:", error);
+        window.omToast?.('That change was not saved. Check your connection and try again.', 'error');
     }
 };
 
@@ -753,15 +761,17 @@ async function saveBannerSettings() {
     const bannerDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, 'global_settings');
     try {
         await setDoc(bannerDocRef, { bannerTexts: bannerTexts }, { merge: true });
+        window.omToast?.('Banner saved.', 'ok');
     } catch (error) {
         console.error("Error saving banner settings", error);
+        window.omToast?.('The banner was not saved. Try again.', 'error');
     }
 }
 
 function renderBannerSettingsList() {
     bannerTextList.innerHTML = bannerTexts.map((text, idx) => `
         <li class="flex justify-between items-center bg-slate-50 p-2 rounded-lg border border-slate-100">
-            <span class="text-sm font-medium text-slate-700">${text}</span>
+            <span class="text-sm font-medium text-slate-700">${Hub.esc(text)}</span>
             <button class="text-red-500 hover:text-red-700 font-bold px-2" onclick="removeBannerText(${idx})">&times;</button>
         </li>
     `).join('');
@@ -1537,6 +1547,7 @@ const updateProfileFormVisibility = () => {
     if (!role) {
         container.classList.add('hidden');
         document.getElementById('save-profile-btn').classList.add('hidden');
+        document.getElementById('prof-consent').classList.add('hidden');
         return;
     }
     container.classList.remove('hidden');
@@ -1550,25 +1561,56 @@ const updateProfileFormVisibility = () => {
 
     document.querySelectorAll('.prof-coach-player-only').forEach(el => el.classList.toggle('hidden', !isCoachOrPlayer));
     document.querySelectorAll('.prof-team-only').forEach(el => el.classList.toggle('hidden', !isTeam));
+    document.getElementById('prof-consent').classList.remove('hidden');
+    updateGuardianFields();
 };
+
+// Under-18s need a parent or guardian's permission before a profile is saved.
+const isUnder18 = (dob) => {
+    if (!dob) return false;
+    const b = new Date(dob);
+    return new Date(b.getFullYear() + 18, b.getMonth(), b.getDate()) > new Date();
+};
+const needsGuardian = () => ['player', 'coach'].includes(document.getElementById('profile-role').value) && isUnder18(document.getElementById('prof-dob').value);
+function updateGuardianFields() {
+    document.getElementById('prof-guardian').classList.toggle('hidden', !needsGuardian());
+}
+document.getElementById('prof-dob').addEventListener('change', updateGuardianFields);
+document.getElementById('prof-dob').max = new Date().toISOString().slice(0, 10);
+
+/** The consent record to save with the profile, or null after showing what is missing. */
+function readConsent(showError) {
+    const guardian = needsGuardian();
+    const guardianName = personName(document.getElementById('prof-guardian-name').value);
+    if (guardian && !guardianName) return showError("Enter the parent or guardian's full name.", 'prof-guardian-name');
+    if (guardian && !document.getElementById('prof-guardian-ok').checked) return showError('A parent or guardian must agree for a player under 18.', 'prof-guardian-ok');
+    if (!document.getElementById('prof-consent-ok').checked) return showError('Please read the privacy policy and accept the terms.', 'prof-consent-ok');
+    const was = userProfile?.consent;
+    const same = was?.version === CONSENT_VERSION && !!was.guardian === guardian && (was.guardianName || '') === (guardian ? guardianName : '');
+    return same ? was : { version: CONSENT_VERSION, at: Date.now(), guardian, guardianName: guardian ? guardianName : '' };
+}
 
 ['country', 'state', 'district'].forEach(field => {
     const select = document.getElementById(`prof-${field}`);
     const custom = document.getElementById(`prof-${field}-custom`);
     if (select && custom) {
-        select.addEventListener('change', async () => {
-            if (select.value === 'Other') {
+        select.addEventListener('change', () => {
+            const picked = select.value;
+            // "Other" opens the typing box here and in the boxes below it.
+            if (field === 'country') {
+                loadLocationData(picked, null, null);
+            } else if (field === 'state') {
+                const country = document.getElementById('prof-country').value;
+                const typedCountry = document.getElementById('prof-country-custom').value;
+                loadLocationData(country, picked, null);
+                document.getElementById('prof-country-custom').value = typedCountry;
+            }
+            if (picked === 'Other') {
+                if (custom.value === 'Other') custom.value = '';
                 custom.classList.remove('hidden');
                 custom.focus();
             } else {
                 custom.classList.add('hidden');
-            }
-
-            if (field === 'country' && select.value !== 'Other') {
-                await loadLocationData(select.value, null, null);
-            } else if (field === 'state' && select.value !== 'Other') {
-                const country = document.getElementById('prof-country').value;
-                await loadLocationData(country, select.value, null);
             }
         });
     }
@@ -1587,85 +1629,35 @@ if (profTeamSelect) {
 
 document.getElementById('profile-role').addEventListener('change', updateProfileFormVisibility);
 
-async function loadLocationData(country, state, district) {
-    const countrySel = document.getElementById('prof-country');
-    const stateSel = document.getElementById('prof-state');
-    const districtSel = document.getElementById('prof-district');
+// Fills the three location boxes from locations.js. Anything not in a list is typed by hand.
+function loadLocationData(country, state, district) {
+    const fill = (field, options, value, prompt) => {
+        const select = document.getElementById(`prof-${field}`);
+        const custom = document.getElementById(`prof-${field}-custom`);
+        const list = options || [];
+        select.innerHTML = (list.length ? `<option value="" disabled selected>${prompt}</option>` : '') +
+            list.map(o => `<option value="${o}">${o}</option>`).join('') +
+            `<option value="Other">${list.length ? 'Other' : 'Type it below'}</option>`;
+        select.disabled = false;
+        const known = value && list.includes(value);
+        if (known) select.value = value;
+        else if (value || !list.length) select.value = 'Other';
+        custom.value = known ? '' : (value || '');
+        custom.classList.toggle('hidden', select.value !== 'Other');
+    };
+    const waiting = (field, text) => {
+        const select = document.getElementById(`prof-${field}`);
+        select.innerHTML = `<option value="" disabled selected>${text}</option>`;
+        select.disabled = true;
+        document.getElementById(`prof-${field}-custom`).classList.add('hidden');
+    };
 
-    try {
-        const res = await fetch('https://countriesnow.space/api/v0.1/countries/states');
-        const json = await res.json();
-        globalLocationData = json.data;
-
-        countrySel.innerHTML = '<option value="" disabled selected>Select Country</option>' +
-            globalLocationData.map(c => `<option value="${c.name}">${c.name}</option>`).join('') +
-            '<option value="Other">Other</option>';
-        countrySel.disabled = false;
-
-        if (country) {
-            if (globalLocationData.find(c => c.name === country)) {
-                countrySel.value = country;
-            } else {
-                countrySel.value = 'Other';
-                document.getElementById('prof-country-custom').value = country;
-                document.getElementById('prof-country-custom').classList.remove('hidden');
-            }
-
-            const countryObj = globalLocationData.find(c => c.name === country);
-            if (countryObj && countryObj.states.length > 0) {
-                stateSel.innerHTML = '<option value="" disabled selected>Select State</option>' +
-                    countryObj.states.map(s => `<option value="${s.name}">${s.name}</option>`).join('') +
-                    '<option value="Other">Other</option>';
-                stateSel.disabled = false;
-            }
-
-            if (state) {
-                if (countryObj && countryObj.states.find(s => s.name === state)) {
-                    stateSel.value = state;
-                } else {
-                    stateSel.value = 'Other';
-                    document.getElementById('prof-state-custom').value = state;
-                    document.getElementById('prof-state-custom').classList.remove('hidden');
-                }
-
-                try {
-                    const resCity = await fetch('https://countriesnow.space/api/v0.1/countries/state/cities', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ country: country, state: state })
-                    });
-                    const cityJson = await resCity.json();
-
-                    if (cityJson.data && cityJson.data.length > 0) {
-                        districtSel.innerHTML = '<option value="" disabled selected>Select District/City</option>' +
-                            cityJson.data.map(c => `<option value="${c}">${c}</option>`).join('') +
-                            '<option value="Other">Other</option>';
-                        districtSel.disabled = false;
-                    } else {
-                        districtSel.innerHTML = '<option value="Other">Other</option>';
-                        districtSel.disabled = false;
-                    }
-
-                    if (district) {
-                        if (cityJson.data && cityJson.data.includes(district)) {
-                            districtSel.value = district;
-                        } else {
-                            districtSel.value = 'Other';
-                            document.getElementById('prof-district-custom').value = district;
-                            document.getElementById('prof-district-custom').classList.remove('hidden');
-                        }
-                    }
-                } catch (e) {
-                    districtSel.innerHTML = '<option value="Other">Other</option>';
-                    districtSel.disabled = false;
-                }
-            }
-        }
-    } catch (e) {
-        countrySel.innerHTML = '<option value="Other">Other (Offline)</option>';
-        stateSel.innerHTML = '<option value="Other">Other</option>';
-        districtSel.innerHTML = '<option value="Other">Other</option>';
-    }
+    fill('country', ['India'], country, 'Choose a country');
+    if (!country) { waiting('state', 'Choose a country first'); waiting('district', 'Choose a state first'); return; }
+    const states = country === 'India' ? INDIA_STATES : null;
+    fill('state', states, state, 'Choose a state');
+    if (!state && states) { waiting('district', 'Choose a state first'); return; }
+    fill('district', country === 'India' ? DISTRICTS[state] : null, district, 'Choose a district');
 }
 
 async function loadProfileForEditing() {
@@ -1726,7 +1718,6 @@ async function loadProfileForEditing() {
             } else {
                 document.getElementById('prof-fname').value = userProfile.fname || '';
                 document.getElementById('prof-fathername').value = userProfile.fathername || '';
-                document.getElementById('prof-mothername').value = userProfile.mothername || '';
                 document.getElementById('prof-lname').value = userProfile.lname || '';
 
                 if (!userProfile.fname && userProfile.name) {
@@ -1739,6 +1730,10 @@ async function loadProfileForEditing() {
             document.getElementById('prof-dob').value = userProfile.dob || '';
             document.getElementById('prof-mobile').value = userProfile.mobile || '';
             document.getElementById('prof-gender').value = userProfile.gender || '';
+            const agreed = userProfile.consent?.version === CONSENT_VERSION;
+            document.getElementById('prof-consent-ok').checked = agreed;
+            document.getElementById('prof-guardian-ok').checked = agreed && !!userProfile.consent.guardian;
+            document.getElementById('prof-guardian-name').value = userProfile.consent?.guardianName || '';
 
             if (userProfile.country) {
                 await loadLocationData(userProfile.country, userProfile.state, userProfile.district);
@@ -1776,6 +1771,7 @@ async function loadProfileForEditing() {
         updateProfileFormVisibility();
     } catch (e) {
         console.error("Error loading profile data", e);
+        window.omToast?.('Your profile did not load fully. Check your connection and reload the page.', 'error');
     }
 }
 
@@ -1785,8 +1781,19 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
     errEl.classList.add('hidden');
     succEl.classList.add('hidden');
 
+    // Says what is missing next to the form, and moves the keyboard to that box.
+    const showError = (message, fieldId) => {
+        errEl.textContent = message;
+        errEl.classList.remove('hidden');
+        const field = fieldId && document.getElementById(fieldId);
+        (field || errEl).scrollIntoView({ block: 'center' });
+        field?.focus();
+        return null;
+    };
+
+    if (!currentUser) { showError('You are signed out. Sign in again to save your profile.'); return; }
     const role = document.getElementById('profile-role').value;
-    if (!role) { errEl.textContent = "Please select a role."; errEl.classList.remove('hidden'); return; }
+    if (!role) { showError('Choose an account type.', 'profile-role'); return; }
 
     let country = document.getElementById('prof-country').value;
     if (country === 'Other') country = document.getElementById('prof-country-custom').value.trim();
@@ -1814,7 +1821,6 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
     } else {
         profileData.fname = personName(document.getElementById('prof-fname').value);
         profileData.fathername = personName(document.getElementById('prof-fathername').value);
-        profileData.mothername = personName(document.getElementById('prof-mothername').value);
         profileData.lname = personName(document.getElementById('prof-lname').value);
 
         profileData.name = [profileData.fname, profileData.fathername, profileData.lname]
@@ -1823,15 +1829,28 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
             .trim();
     }
 
-    if (!profileData.name || (!OFFICIAL_ROLES.includes(role) && (!profileData.country || !profileData.state || !profileData.district))) {
-        errEl.textContent = "Please fill in all mandatory fields (*)."; errEl.classList.remove('hidden'); return;
-    }
-
-    if (role === 'coach' || role === 'player') {
-        if (!profileData.fname || !profileData.fathername || !profileData.mothername || !profileData.lname) {
-            errEl.textContent = "Please enter your First, Father, Mother, and Last names."; errEl.classList.remove('hidden'); return;
+    // Check everything before anything is saved or sent.
+    const isPerson = role === 'coach' || role === 'player';
+    const val = (id) => document.getElementById(id).value.trim();
+    const missing = (role === 'team' ? [['prof-team-name', 'the club or team name']]
+        : isPerson ? [['prof-fname', 'your first name'], ['prof-fathername', "your father's name"], ['prof-lname', 'your last name'],
+            ['prof-gender', 'your gender'], ['prof-dob', 'your date of birth'], ['prof-team-select', 'your team']] : [])
+        .find(([id]) => !val(id));
+    if (missing) { showError(`Fill in ${missing[1]}.`, missing[0]); return; }
+    if (!OFFICIAL_ROLES.includes(role)) {
+        const place = [['country', country], ['state', state], ['district', district]].find(([, v]) => !v);
+        if (place) {
+            const sel = document.getElementById(`prof-${place[0]}`);
+            showError(`Fill in your ${place[0]}.`, sel.value === 'Other' ? `prof-${place[0]}-custom` : `prof-${place[0]}`);
+            return;
         }
+    }
+    if (!profileData.name) { showError('Fill in your name.', 'prof-fname'); return; }
+    const consent = readConsent(showError);
+    if (!consent) return;
+    profileData.consent = consent;
 
+    if (isPerson) {
         let team = document.getElementById('prof-team-select').value;
         if (team === 'Other') {
             team = 'No-Team-Selected';
@@ -1865,10 +1884,6 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
             if (userProfile && userProfile.team) {
                 await removePlayerFromOldTeam(userProfile.team, currentUser.email);
             }
-        }
-
-        if (!profileData.dob || !profileData.mobile || !profileData.team || !profileData.gender) {
-            errEl.textContent = "Please fill in all mandatory fields (*)."; errEl.classList.remove('hidden'); return;
         }
     }
 
@@ -1915,6 +1930,7 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
         listenForCompetitions(); openDeepLinkOnce();
 
         succEl.classList.remove('hidden');
+        window.omToast?.('Profile saved.', 'ok');
         setTimeout(() => {
             if (registerCompId) {
                 checkRegistrationAccess(registerCompId);
@@ -1925,8 +1941,7 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
 
     } catch (e) {
         console.error("Profile save error:", e);
-        errEl.textContent = "Error saving profile. " + e.message;
-        errEl.classList.remove('hidden');
+        showError('Your profile was not saved. Check your connection and try again.');
     } finally {
         document.getElementById('save-profile-btn').textContent = "Save Profile";
         document.getElementById('save-profile-btn').disabled = false;
@@ -1959,7 +1974,7 @@ async function renderUserDashboard() {
                     <input type="text" id="new-roster-lname" placeholder="Last Name *" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500">
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                    <select id="new-roster-gender" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500 bg-white">
+                    <select id="new-roster-gender" aria-label="Gender" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500 bg-white">
                         <option value="Boys">Boys</option>
                         <option value="Girls">Girls</option>
                     </select>
@@ -1967,7 +1982,8 @@ async function renderUserDashboard() {
                     <input type="email" id="new-roster-email" placeholder="Player Email (Optional)" class="border border-slate-300 p-2.5 rounded-lg outline-none focus:border-blue-500">
                     <button id="add-to-roster-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2.5 rounded-lg transition-colors">Add to Team</button>
                 </div>
-                <p id="roster-error" class="text-xs text-red-500 mt-2 font-bold hidden"></p>
+                <p id="roster-error" role="alert" class="text-xs text-red-500 mt-2 font-bold hidden"></p>
+                <p class="om-fine mt-2">Add athletes only with their permission, and a parent or guardian's if they are under 18.</p>
             </div>
         `;
 
@@ -2420,8 +2436,20 @@ document.getElementById('reg-force-login-btn').addEventListener('click', async (
     try {
         const provider = new GoogleAuthProvider();
         await signInWithPopup(auth, provider);
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); alert(signInMessage(e)); }
 });
+
+/** Firebase's sign-in errors in plain words. */
+function signInMessage(e) {
+    return {
+        'auth/popup-blocked': 'Your browser blocked the sign-in window. Allow pop-ups for this site and try again.',
+        'auth/popup-closed-by-user': 'The sign-in window closed before you finished. Please try again.',
+        'auth/cancelled-popup-request': 'The sign-in window closed before you finished. Please try again.',
+        'auth/network-request-failed': 'Sign-in could not connect. Check your internet and try again.',
+        'auth/operation-not-allowed': 'This way of signing in is not available. Please use Google.',
+        'auth/account-exists-with-different-credential': 'This email is already used with the other sign-in button. Please use that one.'
+    }[e?.code] || 'Sign-in did not work. Please try again.';
+}
 
 async function loadPublicRegistration(compId) {
     try {
@@ -2713,7 +2741,6 @@ function renderHistoryCompetition(comp, athletesToDisplay, ranks) {
                             <div>R: ${rp ? rp.toFixed(2) : '-'}</div>
                             <div>H: ${h ? h.toFixed(2) : '-'}</div>
                         </div>
-                        ${(p===0 && rp===0 && h===0 && a.scores?.[cKey]) ? `<div class="text-[8px] text-red-500 break-all leading-tight max-w-[150px]">${JSON.stringify(a.scores[cKey])}</div>` : ''}
                     </div>
                 `;
             };
@@ -2866,7 +2893,7 @@ window.renderLobbyDashboard = function() {
                 if (targetPlayer) {
                     return (a.name || '').toLowerCase() === targetPlayer.toLowerCase();
                 } else {
-                    return (a.email && currentUser && a.email === currentUser.email) || 
+                    return (a.uid && currentUser && a.uid === currentUser.uid) || (a.email && currentUser && a.email === currentUser.email) ||
                            ((a.name || '').toLowerCase() === (userProfile?.name || '').toLowerCase());
                 }
             });
@@ -3145,6 +3172,14 @@ async function submitRegistration(compId, config, groups) {
     const err = document.getElementById('reg-submit-error');
     err.classList.add('hidden');
 
+    const consentBox = document.getElementById('reg-consent-ok');
+    if (!consentBox.checked) {
+        err.textContent = 'Please confirm that the athletes, and the parents of those under 18, have agreed.';
+        err.classList.remove('hidden');
+        consentBox.focus();
+        return;
+    }
+
     const clubName = clubCaps(document.getElementById('reg-club-name').value);
     if (!clubName) {
         err.textContent = "Club Name is required (check profile).";
@@ -3230,7 +3265,7 @@ async function submitRegistration(compId, config, groups) {
 
     try {
         btn.disabled = true;
-        btn.textContent = "Submitting & Syncing...";
+        btn.textContent = "Sending…";
 
         await addDoc(collection(db, `/artifacts/${__app_id}/public/data/registrations`), {
             competitionId: compId,
@@ -3238,7 +3273,8 @@ async function submitRegistration(compId, config, groups) {
             academicYear: config.academicYear,
             athletes: athletesToSubmit,
             submittedAt: serverTimestamp(),
-            submittedBy: currentUser.uid
+            submittedBy: currentUser.uid,
+            consent: { version: CONSENT_VERSION, at: Date.now(), by: currentUser.uid }
         });
 
         const compRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, compId);
@@ -3266,13 +3302,8 @@ async function submitRegistration(compId, config, groups) {
                     scores: { comp1: {}, comp2: {}, comp3: {} }
                 };
 
-                if (userProfile && userProfile.roster) {
-                    const match = userProfile.roster.find(r => r.name.toLowerCase() === a.name.toLowerCase() && r.dob === a.dob);
-                    if (match && match.email) {
-                        newLiveAthlete.email = match.email.toLowerCase();
-                    }
-                }
-
+                // Competition files are public, so no email or date of birth goes in. Players link
+                // the result to their account through their profile instead.
                 if (compData.competitionSettings.type === 'invitational') {
                     newLiveAthlete.apparatus = a.apparatus;
                     newLiveAthlete['best-championship'] = 'No';
@@ -3305,10 +3336,10 @@ async function submitRegistration(compId, config, groups) {
 
     } catch (error) {
         console.error(error);
-        err.textContent = "Failed to submit registration. " + error.message;
+        err.textContent = 'Your entry was not sent. Check your connection and try again.';
         err.classList.remove('hidden');
         btn.disabled = false;
-        btn.textContent = "Submit Registration";
+        btn.textContent = "Submit entry";
     }
 }
 // --- End Registration Logic ---
@@ -3458,8 +3489,8 @@ async function loadAdminInbox() {
 
     document.getElementById('admin-inbox-tbody').innerHTML = messages.map(m => `
         <tr class="border-b border-slate-100 hover:bg-slate-50">
-            <td class="p-3 font-bold text-sm">${m.userName}<br><span class="text-xs text-slate-500 font-normal">${m.userEmail}</span></td>
-            <td class="p-3 text-sm text-slate-700 whitespace-pre-wrap">${m.message}</td>
+            <td class="p-3 font-bold text-sm">${Hub.esc(m.userName)}<br><span class="text-xs text-slate-500 font-normal">${Hub.esc(m.userEmail)}</span></td>
+            <td class="p-3 text-sm text-slate-700 whitespace-pre-wrap">${Hub.esc(m.message)}</td>
             <td class="p-3 text-right">
                 <button class="delete-inbox-msg-btn text-red-500 hover:text-red-700 font-bold px-2" data-id="${m.id}">&times;</button>
             </td>
@@ -4582,7 +4613,9 @@ function selectCompetition(competitionId, opts = {}) {
                 document.body.classList.toggle('is-owner', isOwner);
 
                 dashboardTitle.textContent = data.name;
-                dashboardImage.src = data.imageUrl || '';
+                setTitle('dashboard');
+                dashboardImage.alt = data.imageUrl ? `Banner for ${data.name}` : '';
+                dashboardImage.src = data.imageUrl || 'data:,';
                 dashboardImage.classList.toggle('hidden', !data.imageUrl);
 
                 const isPublished = data.published;
@@ -4910,7 +4943,7 @@ document.body.addEventListener('click', async (e) => {
             await signInWithPopup(auth, provider);
         } catch (error) {
             console.error("Google Sign-in Error:", error);
-            loginError.textContent = error.message;
+            loginError.textContent = signInMessage(error);
             loginError.classList.remove('hidden');
         }
     }
@@ -4925,7 +4958,7 @@ document.body.addEventListener('click', async (e) => {
             await signInWithPopup(auth, provider);
         } catch (error) {
             console.error("Apple Sign-in Error:", error);
-            loginError.textContent = error.message;
+            loginError.textContent = signInMessage(error);
             loginError.classList.remove('hidden');
         }
     }
@@ -5128,13 +5161,14 @@ document.body.addEventListener('click', async (e) => {
             if (userProfile?.role === 'district_admin') { compState = userProfile.state || compState; compDistrict = userProfile.district || compDistrict; }
             if (userProfile?.role === 'state_admin') compState = userProfile.state || compState;
 
-            const newComp = { name: competitionName, organizerName: organizerName, startDate: startDate, endDate: endDate, ownerId: currentUser.uid, ownerEmail: currentUser.email, createdAt: serverTimestamp(), allAthletes: [], competitionSettings: settings, competitionState: state, imageUrl: competitionImageBase64, published: publishCompCheckbox.checked, isArchived: false, isFeatured: false, level: compLevel, state: compState, district: compDistrict, mode: compMode, official: OFFICIAL_ROLES.includes(userProfile?.role) || currentUser.email === ADMIN_EMAIL, organizerRole: currentUser.email === ADMIN_EMAIL ? 'admin' : (userProfile?.role || '') };
+            const newComp = { name: competitionName, organizerName: organizerName, startDate: startDate, endDate: endDate, ownerId: currentUser.uid, createdAt: serverTimestamp(), allAthletes: [], competitionSettings: settings, competitionState: state, imageUrl: competitionImageBase64, published: publishCompCheckbox.checked, isArchived: false, isFeatured: false, level: compLevel, state: compState, district: compDistrict, mode: compMode, official: OFFICIAL_ROLES.includes(userProfile?.role) || currentUser.email === ADMIN_EMAIL, organizerRole: currentUser.email === ADMIN_EMAIL ? 'admin' : (userProfile?.role || '') };
 
             const newDocRef = await addDoc(collection(db, `/artifacts/${__app_id}/public/data/competitions`), newComp);
+            window.omToast?.(newComp.published ? 'Competition created and published.' : 'Competition created. Press Publish when you want it on the home page.', 'ok');
             selectCompetition(newDocRef.id);
         } catch (error) {
             console.error("Error creating competition:", error);
-            setupError.textContent = `Error: ${error.message}`;
+            setupError.textContent = 'The competition was not created. Check your connection and try again.';
             setupError.classList.remove('hidden');
             btn.disabled = false;
         }
@@ -5175,9 +5209,10 @@ document.body.addEventListener('click', async (e) => {
         const startDate = document.getElementById('edit-comp-start-date').value;
         const endDate = document.getElementById('edit-comp-end-date').value;
         const level = document.getElementById('edit-comp-level').value;
-        if (!name || !startDate || !endDate) return;
+        if (!name || !startDate || !endDate) { alert('Please fill in the name and both dates.'); return; }
+        if (endDate < startDate) { alert('Please choose an end date on or after the start date.'); return; }
 
-        await saveStateToFirestore({
+        const saved = await saveStateToFirestore({
             name: name,
             startDate: startDate,
             endDate: endDate,
@@ -5185,6 +5220,8 @@ document.body.addEventListener('click', async (e) => {
             level: level,
             imageUrl: editingCompImageBase64
         });
+        if (!saved) return;
+        window.omToast?.('Details saved.', 'ok');
         document.getElementById('edit-comp-modal').classList.remove('active');
     }
 
@@ -6609,7 +6646,8 @@ const handleImageUpload = (file, previewEl, errorEl, onSuccess) => {
 
     img.onerror = function () {
         URL.revokeObjectURL(this.src);
-        errorEl.textContent = "Cannot load image.";
+        errorEl.textContent = "That file could not be read as an image. Try a JPG or PNG.";
+        errorEl.classList.remove('hidden');
     };
 
     img.onload = function () {
@@ -6620,7 +6658,9 @@ const handleImageUpload = (file, previewEl, errorEl, onSuccess) => {
         canvas.height = newHeight;
         const ctx = canvas.getContext("2d");
         ctx.drawImage(img, 0, 0, newWidth, newHeight);
-        canvas.toBlob(
+        // Every visitor downloads this picture with the results, so keep it to about 100 KB.
+        const compress = (quality, done) => canvas.toBlob(b => (b && b.size > 100000 && quality > 0.4) ? compress(quality - 0.1, done) : done(b), MIME_TYPE, quality);
+        compress(QUALITY,
             (blob) => {
                 const reader = new FileReader();
                 reader.onload = (re) => {
@@ -6639,9 +6679,7 @@ const handleImageUpload = (file, previewEl, errorEl, onSuccess) => {
                     }
                 };
                 reader.readAsDataURL(blob);
-            },
-            MIME_TYPE,
-            QUALITY
+            }
         );
     };
 };

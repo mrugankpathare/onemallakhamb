@@ -100,7 +100,7 @@ export async function createScorebook({ name, startDate, endDate, level, state, 
     groups.forEach(g => (competitionState[groupKeyOf(g)] = { phase: 'comp1_scoring', locked: false }));
     const ref = await addDoc(collection(ctx.db, path('competitions')), {
         name, startDate, endDate: endDate || startDate, level: level || '', state: state || '', district: '',
-        organizerName: 'OneMallakhamb', ownerId: user.uid, ownerEmail: user.email, createdAt: serverTimestamp(),
+        organizerName: 'OneMallakhamb', ownerId: user.uid, createdAt: serverTimestamp(),
         allAthletes: [], imageUrl: null, published: false, isArchived: false, isFeatured: false,
         competitionSettings: { mode: 'scorebook', type: 'scorebook', rankBy: rankBy || 'overall', teamChampionship: true, teamSize: 5, groups, teams: [] },
         competitionState
@@ -203,8 +203,9 @@ async function addAthlete(compId, { person, team, groupKey }) {
         if (dupe) throw new Error(`${person.name} is already in ${groupKey}.`);
         added = {
             id: uid('ath'), name: person.name, team, agegroup: ag, gender,
-            dob: person.dob || '', uid: person.uid || null, omId: person.omId || null, email: person.email || null,
-            scores: {}, addedBy: ctx.getUser()?.email || '', addedAt: Date.now(),
+            // Public data: the account id is enough to link the result, so no date of birth or email here.
+            uid: person.uid || null, omId: person.omId || null, hasAccount: !!person.email,
+            scores: {}, addedBy: ctx.getUser()?.uid || '', addedAt: Date.now(),
             ...(person.uid ? { linkedAt: Date.now() } : {})
         };
         list.push(added);
@@ -229,7 +230,7 @@ async function saveScore(compId, athId, code, value) {
         a.scores.comp1 = { ...(a.scores.comp1 || {}) };
         prev = scoreOf(a, code); name = a.name;
         if (value === null) delete a.scores.comp1[code];
-        else a.scores.comp1[code] = { averageScore: value, finalScore: value, entry: 'direct', at: Date.now(), by: ctx.getUser()?.email || '' };
+        else a.scores.comp1[code] = { averageScore: value, finalScore: value, entry: 'direct', at: Date.now(), by: ctx.getUser()?.uid || '' };
         return true;
     });
     if (prev !== value) {
@@ -483,7 +484,7 @@ function paintSheet() {
                     const t = sg.total(a);
                     return `<tr>
                         <td class="w-rank">${r ? (r <= 3 ? `<span class="om-medal om-medal--${['gold', 'silver', 'bronze'][r - 1]}">${r}</span>` : `<span class="om-rank">${r}</span>`) : ''}</td>
-                        <td><strong>${esc(a.name)}</strong><span class="om-meta">${esc(a.omId || '')} ${a.uid ? (a.email ? '<em class="om-ok">● account</em>' : '<em>○ not signed up</em>') : '<em>○ unlinked</em>'}</span></td>
+                        <td><strong>${esc(a.name)}</strong><span class="om-meta">${esc(a.omId || '')} ${a.uid ? (a.email || a.hasAccount ? '<em class="om-ok">● account</em>' : '<em>○ not signed up</em>') : '<em>○ unlinked</em>'}</span></td>
                         <td>${esc(a.team)}</td>
                         ${sg.apps.map(([c]) => `<td class="w-score"><input class="om-score" data-sb-score="1" data-ath="${esc(a.id)}" data-app="${c}" inputmode="decimal" autocomplete="off" value="${scoreOf(a, c) === null ? '' : scoreOf(a, c).toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}" ${locked ? 'disabled' : ''} aria-label="${esc(a.name)} ${c}"></td>`).join('')}
                         <td class="w-score om-total">${t ? t.toFixed(3) : '–'}</td>
