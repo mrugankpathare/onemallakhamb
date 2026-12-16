@@ -20,6 +20,7 @@ import {
     doc, addDoc, setDoc, collection, query, where, getDocs, serverTimestamp, runTransaction
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import * as Accounts from "./accounts.js";
+import { clubCaps, personName, tidyUser } from "./names.js";
 
 const { APPS, ageLabel, groupKeyOf, nameKey, norm } = Accounts;
 
@@ -111,7 +112,7 @@ export async function createScorebook({ name, startDate, endDate, level, state, 
 const settingsOf = (d) => ({ teams: [], groups: [], ...(d.competitionSettings || {}) });
 
 async function addTeam(compId, { name, kind, teamUid }) {
-    name = String(name || '').replace(/\s+/g, ' ').trim();
+    name = clubCaps(name);
     if (!name) throw new Error('Team name is required.');
     await mutateComp(compId, d => {
         const s = settingsOf(d);
@@ -247,9 +248,9 @@ async function loadRegistries(force = false) {
         getDocs(query(users, where('role', '==', 'player'))),
         getDocs(query(users, where('role', '==', 'team')))
     ]);
-    players = p.docs.map(d => ({ uid: d.id, ...d.data() })).filter(x => !x.mergedInto)
+    players = p.docs.map(d => tidyUser({ uid: d.id, ...d.data() })).filter(x => !x.mergedInto)
         .map(x => ({ uid: x.uid, name: x.name || `${x.fname || ''} ${x.lname || ''}`.trim(), omId: x.omId || '', dob: x.dob || '', gender: x.gender || '', team: x.team || '', email: (x.email || '').toLowerCase(), placeholder: !!x.isPlaceholder, district: x.district || '', state: x.state || '' }));
-    teamsReg = t.docs.map(d => ({ uid: d.id, ...d.data() })).filter(x => !x.mergedInto && x.name)
+    teamsReg = t.docs.map(d => tidyUser({ uid: d.id, ...d.data() })).filter(x => !x.mergedInto && x.name)
         .map(x => ({ uid: x.uid, name: x.name, district: x.district || '', state: x.state || '', placeholder: !!x.isPlaceholder }));
 }
 
@@ -413,7 +414,7 @@ function setPicked(p) {
 
 async function submitAdd(btn) {
     const msg = document.getElementById('sb-add-msg');
-    const team = document.getElementById('sb-team').value.replace(/\s+/g, ' ').trim();
+    const team = clubCaps(document.getElementById('sb-team').value);
     const groupKey = document.getElementById('sb-group').value;
     msg.textContent = '';
     try {
@@ -422,8 +423,8 @@ async function submitAdd(btn) {
         let person = picked;
         const g = settingsOf(comp).groups.find(x => groupKeyOf(x) === groupKey);
         if (!person) {
-            const fname = document.getElementById('sb-fname').value.trim();
-            const lname = document.getElementById('sb-lname').value.trim();
+            const fname = personName(document.getElementById('sb-fname').value);
+            const lname = personName(document.getElementById('sb-lname').value);
             const gender = document.getElementById('sb-gender').value;
             const dob = document.getElementById('sb-dob').value;
             if (!fname) throw new Error('Enter the player’s first name, or pick a registered player.');

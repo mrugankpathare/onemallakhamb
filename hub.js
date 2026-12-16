@@ -8,6 +8,7 @@
 import { collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import * as Accounts from "./accounts.js";
 import { bindDisplay } from "./display.js";
+import { tidyUser } from "./names.js";
 
 let ctx = null;
 export function initHub(c) { ctx = c; }
@@ -315,7 +316,7 @@ async function loadJurisdictionUsers() {
         if (r === 'district_admin') q = query(ref, where('state', '==', profile?.state || ''), where('district', '==', profile?.district || ''));
         else if (r === 'state_admin') q = query(ref, where('state', '==', profile?.state || ''));
         const snap = await getDocs(q);
-        jur.users = snap.docs.map(d => ({ uid: d.id, ...d.data() }))
+        jur.users = snap.docs.map(d => tidyUser({ uid: d.id, ...d.data() }))
             .filter(u => !u.mergedInto && !OFFICIAL_ROLES.includes(u.role))
             .filter(u => r !== 'district_admin' || String(u.state || '').toLowerCase() === String(profile?.state || '').toLowerCase());
     } catch (e) {

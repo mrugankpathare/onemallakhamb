@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OneMallakhamb — Live Mallakhamb Scoring</title>
-    <meta name="theme-color" content="#0d0d0c">
+    <meta name="theme-color" content="#2b1c3e">
     <link rel="icon" type="image/png" href="favicon.png">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <meta property="og:title" content="OneMallakhamb — Live Mallakhamb Scoring">
@@ -13,39 +13,43 @@
     <meta property="og:image" content="https://mrugankpathare.github.io/onemallakhamb/icon-512.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Anek+Devanagari:wdth,wght@75..125,400..800&family=Anek+Latin:wdth,wght@75..125,400..800&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com/3.4.17"></script>
     <script>
-        // Athletic editorial palette. Tailwind's stock palettes are remapped so the
+        // Palette. Tailwind's stock palettes are remapped so the
         // thousands of class strings generated in app.js inherit the new look:
-        //   slate/gray/zinc/neutral/stone -> warm "ink" neutrals
-        //   blue/indigo/sky/violet/purple/teal/cyan -> one saffron accent
+        //   slate/gray/zinc/neutral/stone -> purple-tinted neutrals
+        //   blue/indigo/sky/violet/purple/teal/cyan -> one purple accent
         (function () {
-            const ink = { 50: '#f6f5f2', 100: '#ecebe5', 200: '#dcd9d0', 300: '#bfbbb0', 400: '#8f8b82', 500: '#6b6861', 600: '#4e4c47', 700: '#36352f', 800: '#22211e', 900: '#151513', 950: '#0d0d0c' };
-            const saffron = { 50: '#fff5ed', 100: '#ffe6d3', 200: '#ffc9a3', 300: '#ffa26b', 400: '#ff8443', 500: '#f26a1b', 600: '#dc560d', 700: '#b4440b', 800: '#8f3610', 900: '#6e2b10', 950: '#3d1406' };
+            const ink = { 50: '#f6f4f8', 100: '#eceaf1', 200: '#dedae5', 300: '#c0b9ca', 400: '#877e95', 500: '#716880', 600: '#5c5369', 700: '#473b57', 800: '#37284b', 900: '#291d39', 950: '#1c1228' };
+            const violet = { 50: '#f7f3ff', 100: '#ede2ff', 200: '#dcc6fe', 300: '#c89ffe', 400: '#b174f8', 500: '#9459d6', 600: '#7a48b2', 700: '#633a90', 800: '#4f2f73', 900: '#402a5b', 950: '#261738' };
+            const leaf = { 50: '#f3f9ec', 100: '#e3f1d3', 200: '#c9e3ab', 300: '#a5cf79', 400: '#82b94f', 500: '#639d31', 600: '#4a7d22', 700: '#3b631f', 800: '#31501d', 900: '#2a441c', 950: '#15250c' };
+            const brass = { 50: '#fbf8e9', 100: '#f6efc8', 200: '#ecdf95', 300: '#dfca5c', 400: '#ceb335', 500: '#b3981f', 600: '#8e7717', 700: '#715d16', 800: '#5d4c17', 900: '#4e4018', 950: '#2c2409' };
+            const bronze = { 50: '#f8f5f2', 100: '#eee5de', 200: '#dccabd', 300: '#c4a794', 400: '#a98570', 500: '#8f6a52', 600: '#7a5844', 700: '#634737', 800: '#523c30', 900: '#463429', 950: '#251b15' };
             tailwind.config = {
                 darkMode: 'class',
                 theme: {
                     extend: {
                         colors: {
                             slate: ink, gray: ink, zinc: ink, neutral: ink, stone: ink,
-                            blue: saffron, indigo: saffron, sky: saffron, violet: saffron, purple: saffron, teal: saffron, cyan: saffron,
-                            ink, saffron
+                            blue: violet, indigo: violet, sky: violet, violet, purple: violet, teal: violet, cyan: violet,
+                            green: leaf, emerald: leaf, amber: brass, yellow: brass, orange: bronze,
+                            ink
                         },
                         fontFamily: {
-                            sans: ['"Helvetica Neue"', 'Helvetica', '-apple-system', 'BlinkMacSystemFont', 'Arial', 'sans-serif'],
-                            display: ['"Barlow Condensed"', '"Helvetica Neue"', 'Helvetica', 'Arial', 'sans-serif'],
-                            mono: ['"Barlow Condensed"', 'ui-monospace', 'monospace']
+                            sans: ['"Anek Latin"', '"Anek Devanagari"', '-apple-system', 'BlinkMacSystemFont', 'Arial', 'sans-serif'],
+                            display: ['"Anek Latin"', '"Anek Devanagari"', 'Arial', 'sans-serif'],
+                            mono: ['"Anek Latin"', 'ui-monospace', 'monospace']
                         },
                         borderRadius: { sm: '2px', DEFAULT: '3px', md: '4px', lg: '4px', xl: '5px', '2xl': '6px', '3xl': '8px' },
                         boxShadow: {
-                            sm: '0 1px 0 rgba(13,13,12,0.05)',
-                            DEFAULT: '0 1px 2px rgba(13,13,12,0.08)',
-                            md: '0 6px 16px -8px rgba(13,13,12,0.25)',
-                            lg: '0 12px 28px -14px rgba(13,13,12,0.35)',
-                            xl: '0 18px 40px -18px rgba(13,13,12,0.45)',
-                            '2xl': '0 28px 60px -24px rgba(13,13,12,0.55)',
-                            inner: 'inset 0 1px 2px rgba(13,13,12,0.06)'
+                            sm: '0 1px 0 rgba(28, 18, 40,0.05)',
+                            DEFAULT: '0 1px 2px rgba(28, 18, 40,0.08)',
+                            md: '0 6px 16px -8px rgba(28, 18, 40,0.25)',
+                            lg: '0 12px 28px -14px rgba(28, 18, 40,0.35)',
+                            xl: '0 18px 40px -18px rgba(28, 18, 40,0.45)',
+                            '2xl': '0 28px 60px -24px rgba(28, 18, 40,0.55)',
+                            inner: 'inset 0 1px 2px rgba(28, 18, 40,0.06)'
                         }
                     }
                 }
@@ -55,13 +59,14 @@
     <!-- Bump ?v= here, on style.css and on the main script whenever any file changes, so nobody gets a stale mix. -->
     <script type="importmap">
         { "imports": {
-            "./accounts.js": "./accounts.js?v=20261216b",
-            "./hub.js": "./hub.js?v=20261216b",
-            "./display.js": "./display.js?v=20261216b",
-            "./scorebook.js": "./scorebook.js?v=20261216b"
+            "./names.js": "./names.js?v=20261217c",
+            "./accounts.js": "./accounts.js?v=20261217c",
+            "./hub.js": "./hub.js?v=20261217c",
+            "./display.js": "./display.js?v=20261217c",
+            "./scorebook.js": "./scorebook.js?v=20261217c"
         } }
     </script>
-    <link rel="stylesheet" href="style.css?v=20261216b">
+    <link rel="stylesheet" href="style.css?v=20261217c">
 </head>
 
 <body class="flex flex-col min-h-screen">
@@ -86,6 +91,7 @@
 
             <nav class="om-nav">
                 <button id="about-btn" class="om-nav__link hidden md:inline-flex">About</button>
+                <button id="med-btn" class="om-nav__link hidden md:inline-flex">MED</button>
                 <button id="creator-btn" class="om-nav__link hidden md:inline-flex">Creator</button>
 
                 <div class="om-admin admin-only" id="om-admin">
@@ -123,11 +129,11 @@
             <main class="om-login">
                 <div class="om-login__side">
                     <svg class="om-hero__pole" viewBox="0 0 120 600" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-                        <defs><linearGradient id="omPole" x1="0" x2="1"><stop offset="0" stop-color="#8f3610"/><stop offset=".45" stop-color="#f26a1b"/><stop offset="1" stop-color="#6e2b10"/></linearGradient></defs>
+                        <defs><linearGradient id="omPole" x1="0" x2="1"><stop offset="0" stop-color="#4f2f73"/><stop offset=".45" stop-color="#c599ff"/><stop offset="1" stop-color="#3c2756"/></linearGradient></defs>
                         <path d="M52 0 L68 0 L70 470 Q60 500 50 470 Z" fill="url(#omPole)"/>
                         <ellipse cx="60" cy="476" rx="15" ry="22" fill="url(#omPole)"/>
-                        <rect x="47" y="500" width="26" height="100" fill="#22211e"/>
-                        <g stroke="#0d0d0c" stroke-opacity=".35" stroke-width="2"><line x1="52" y1="120" x2="68" y2="120"/><line x1="52" y1="240" x2="69" y2="240"/><line x1="51" y1="360" x2="69" y2="360"/></g>
+                        <rect x="47" y="500" width="26" height="100" fill="#42305b"/>
+                        <g stroke="#2b1c3e" stroke-opacity=".35" stroke-width="2"><line x1="52" y1="120" x2="68" y2="120"/><line x1="52" y1="240" x2="69" y2="240"/><line x1="51" y1="360" x2="69" y2="360"/></g>
                     </svg>
                     <p class="om-eyebrow">One account · every result</p>
                     <h2>Your career,<br><span>on record.</span></h2>
@@ -335,15 +341,6 @@
                                     class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 mt-2 hidden"
                                     placeholder="Enter District">
                             </div>
-                        </div>
-
-                        <div id="prof-mumbai-wrapper"
-                            class="hidden bg-blue-50 p-4 rounded-xl border border-blue-100 mt-4">
-                            <label class="block text-sm font-semibold text-blue-800 mb-1">Mumbai Upanagar Mallakhamb
-                                Player ID</label>
-                            <input type="text" id="prof-mumbai-id"
-                                class="w-full border border-blue-200 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500"
-                                placeholder="Enter Player ID">
                         </div>
 
                     </div>
@@ -722,7 +719,7 @@
                             <button id="publish-toggle-btn" class="om-btn om-btn--sm"></button>
                             <button id="export-summary-btn" class="om-btn om-btn--ghost om-btn--sm">Summary CSV</button>
                             <button id="export-detailed-btn" class="om-btn om-btn--ghost om-btn--sm">Detailed CSV</button>
-                            <button id="delete-comp-btn" class="om-btn om-btn--ghost om-btn--sm" style="color:#c0281c">Delete</button>
+                            <button id="delete-comp-btn" class="om-btn om-btn--ghost om-btn--sm" style="color:#b3243a">Delete</button>
                         </div>
                         <p class="om-meta owner-controls" style="margin:0">Ties rank automatically. To change ranks or finalists after locking, contact the admin.</p>
                     </div>
@@ -1666,11 +1663,6 @@
                             <option value="">Select Team...</option>
                         </select>
                     </div>
-                    <div>
-                        <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Mumbai ID</label>
-                        <input type="text" id="admin-edit-user-mumbaiId"
-                            class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 outline-none">
-                    </div>
                     <div class="col-span-2">
                         <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Address (if team)</label>
                         <textarea id="admin-edit-user-address"
@@ -1739,7 +1731,6 @@
 
         <div id="about-page" class="page">
             <main class="om-page">
-                <p class="om-label om-page__kicker">About</p>
                 <h2 class="om-page__title">One sport.<br>One record.</h2>
                 <div class="om-prose">
                     <p>OneMallakhamb is a judging scorer, competition management and federation registration platform built for Mallakhamb, on pole, rope and hanging.</p>
@@ -1748,13 +1739,25 @@
             </main>
         </div>
 
+        <div id="med-page" class="page">
+            <main class="om-page">
+                <p class="om-med__mr" lang="mr">मल्लखांब एक ध्यास</p>
+                <h2 class="om-page__title">Mallakhamb Ek Dhyas</h2>
+                <div class="om-prose">
+                    <p>Mallakhamb Ek Dhyas, or MED, is a team that works consistently to uplift the sport of mallakhamb. <em>Dhyas</em> is a Marathi word for a deep, constant devotion to something, and that is how the team approaches the sport.</p>
+                    <p>MED stands behind OneMallakhamb. The team supports Mrugank and the technology on this site, so that competitions can be scored clearly, results can be followed live, and every player keeps a record of their work.</p>
+                    <p>The aim is simple: more people playing mallakhamb, more people watching it, and proper recognition for the athletes, coaches and organisers who keep it going.</p>
+                </div>
+            </main>
+        </div>
+
         <div id="creator-page" class="page">
             <main class="om-page">
-                <p class="om-label om-page__kicker">Creator</p>
-                <h2 class="om-page__title">by Mrugank<br>Pathare</h2>
-                <div class="om-prose om-quote">
-                    <p>OneMallakhamb is spearheaded by Mrugank Pathare, a national-level gold medalist who has competed on the state stage since 2018 and the national stage since 2021. Balancing life as a B.Des animation student and a sports technology innovator, Mrugank embodies the "Renaissance Athlete"—blending deep athletic expertise with creative design and software engineering.</p>
-                    <p>After securing a win at the IMC Yuva Kshamata Sports Conclave and deploying the first iteration of this platform at the Aarambha Sports Mallakhamb Competition, the vision expanded. OneMallakhamb is built not just to digitize scores, but to elevate the sport's global awareness through clean, accessible technology, community building, and compelling storytelling.</p>
+                <h2 class="om-page__title">Who makes this</h2>
+                <div class="om-prose">
+                    <p>OneMallakhamb is designed and built by Mrugank Pathare, a mallakhamb player and animation design student.</p>
+                    <p>It was first used at the Aarambha Sports Mallakhamb Competition and has been growing since, with the support of <button type="button" class="om-inline-link" onclick="document.getElementById('med-btn').click()">Mallakhamb Ek Dhyas</button>.</p>
+                    <p>For questions or suggestions, write to <a class="om-inline-link" href="https://instagram.com/onemallakhamb" target="_blank" rel="noopener">@onemallakhamb</a> on Instagram.</p>
                 </div>
             </main>
         </div>
@@ -1768,13 +1771,14 @@
             </div>
             <div class="om-footer__links">
                 <button onclick="document.getElementById('about-btn').click()">About</button>
+                <button onclick="document.getElementById('med-btn').click()">MED</button>
                 <button onclick="document.getElementById('creator-btn').click()">Creator</button>
                 <a href="https://instagram.com/onemallakhamb" target="_blank" rel="noopener">Instagram @onemallakhamb</a>
             </div>
         </div>
     </footer>
 
-    <script type="module" src="app.js?v=20261216b"></script>
+    <script type="module" src="app.js?v=20261217c"></script>
 
 </body>
 

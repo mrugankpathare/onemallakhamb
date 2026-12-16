@@ -25,6 +25,8 @@ import {
     serverTimestamp, runTransaction, arrayUnion
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
+import { clubCaps, personName, tidyUser } from "./names.js";
+
 let ctx = null; // { db, appId, getUser, getProfile, getCompetitions, onChange }
 
 export function initAccounts(context) { ctx = context; }
@@ -476,7 +478,7 @@ export async function findMyPlaceholders() {
     if (!profile?.dob || !user) return [];
     const snap = await getDocs(query(collection(ctx.db, path('users')), where('dob', '==', profile.dob)));
     const me = nameKey(profile.name || `${profile.fname || ''} ${profile.lname || ''}`);
-    return snap.docs.map(d => ({ uid: d.id, ...d.data() }))
+    return snap.docs.map(d => tidyUser({ uid: d.id, ...d.data() }))
         .filter(d => d.uid !== user.uid && placeholderLive(d) && nameKey(d.name) === me);
 }
 
@@ -517,7 +519,8 @@ export async function claimPlaceholder(placeholderUid) {
 export async function loadLinkRequests({ teamName = null } = {}) {
     const base = collection(ctx.db, path('link_requests'));
     const snap = await getDocs(query(base, where('status', '==', 'pending')));
-    let reqs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    let reqs = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+        .map(r => ({ ...r, requesterName: personName(r.requesterName), athleteName: personName(r.athleteName), team: clubCaps(r.team) }));
     if (teamName) reqs = reqs.filter(r => teamRelated(r.team, teamName));
     return reqs.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
 }

@@ -17,6 +17,8 @@ import { getFirestore, doc, onSnapshot, setDoc, deleteDoc, addDoc, collection, q
 import * as Accounts from "./accounts.js";
 import * as Scorebook from "./scorebook.js";
 import * as Hub from "./hub.js";
+import { clubCaps, personName, tidyComp, tidyUser, bindNameInputs } from "./names.js";
+bindNameInputs();
 const OFFICIAL_ROLES = Hub.OFFICIAL_ROLES;
 
 // --- State ---
@@ -59,6 +61,7 @@ const pages = {
     profile: document.getElementById('profile-page'),
     about: document.getElementById('about-page'),
     creator: document.getElementById('creator-page'),
+    med: document.getElementById('med-page'),
     'role-management': document.getElementById('role-management-page'),
     'audit-logs': document.getElementById('audit-logs-page'),
     jurisdiction: document.getElementById('jurisdiction-page'),
@@ -268,6 +271,7 @@ window.syncTeamRosterEmailsToCompetitions = async (teamName, roster) => {
 
 // --- Roster Auto-Sync Utility ---
 async function fetchAllTeamRosters() {
+    if (!currentUser) { allTeamRosters = {}; return; } // rosters are private to signed-in users
     const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
     
     let conditions = [where("role", "==", "team")];
@@ -285,12 +289,13 @@ async function fetchAllTeamRosters() {
     const teamSnap = await getDocs(qTeams);
     allTeamRosters = {};
     teamSnap.docs.forEach(doc => {
-        const data = doc.data();
+        const data = tidyUser(doc.data());
         allTeamRosters[data.name] = { uid: doc.id, roster: data.roster || [] };
     });
 }
 
 async function syncPlayersToTeamRoster(teamName, playersArray) {
+    teamName = clubCaps(teamName);
     let teamUid;
     let roster = [];
     
@@ -349,17 +354,21 @@ async function syncPlayersToTeamRoster(teamName, playersArray) {
     }
 }
 
+// Club accounts by name, whatever capitals the stored name was typed in.
+async function teamDocsNamed(name) {
+    const snap = await getDocs(query(collection(db, `/artifacts/${__app_id}/public/data/users`), where("role", "==", "team")));
+    return snap.docs.filter(d => clubCaps(d.data().name) === clubCaps(name));
+}
+
 async function syncPlayerProfileToRoster(profileData, userEmail) {
     if (profileData.role !== 'player' && profileData.role !== 'coach') return;
     const teamName = profileData.team;
     if (!teamName || teamName === 'Other' || teamName === 'No-Team-Selected') return;
 
-    const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
-    const qT = query(usersRef, where("role", "==", "team"), where("name", "==", teamName));
-    const snap = await getDocs(qT);
+    const teamDocs = await teamDocsNamed(teamName);
 
-    if (!snap.empty) {
-        for (const teamDoc of snap.docs) {
+    if (teamDocs.length) {
+        for (const teamDoc of teamDocs) {
             let pendingRequests = teamDoc.data().pendingRequests || [];
             let roster = teamDoc.data().roster || [];
 
@@ -377,7 +386,7 @@ async function syncPlayerProfileToRoster(profileData, userEmail) {
                 if (userProfile) userProfile.teamStatus = 'approved';
 
                 // Automatically Link and Sync with Active Competitions
-                window.autoSyncPlayerGlobals(userEmail, profileData.name, teamDoc.data().name);
+                window.autoSyncPlayerGlobals(userEmail, profileData.name, clubCaps(teamDoc.data().name));
             } else {
                 if (!pendingRequests.find(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase())) {
                     pendingRequests.push({
@@ -405,9 +414,8 @@ async function autoLinkPlayerToTeam(userEmail, userUid, currentSelectedTeam) {
         teamSnap.docs.forEach(doc => {
             const roster = doc.data().roster || [];
             const found = roster.find(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase());
-            if (found && doc.data().name === currentSelectedTeam) {
-                matchedTeam = doc.data().name;
-            }
+            const teamName = clubCaps(doc.data().name);
+            if (found && teamName === clubCaps(currentSelectedTeam)) matchedTeam = teamName;
         });
 
         if (matchedTeam) {
@@ -418,9 +426,7 @@ async function autoLinkPlayerToTeam(userEmail, userUid, currentSelectedTeam) {
                 }, { merge: true });
             }
         } else if (userProfile && userProfile.teamStatus === 'approved' && userProfile.team && userProfile.team !== 'No-Team-Selected') {
-            const qT = query(usersRef, where("role", "==", "team"), where("name", "==", userProfile.team));
-            const snap = await getDocs(qT);
-            if (!snap.empty) {
+            if (teamSnap.docs.some(d => clubCaps(d.data().name) === clubCaps(userProfile.team))) {
                 await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, userUid), {
                     teamStatus: 'removed',
                     team: 'No-Team-Selected'
@@ -435,12 +441,9 @@ async function autoLinkPlayerToTeam(userEmail, userUid, currentSelectedTeam) {
 async function removePlayerFromOldTeam(oldTeamName, userEmail) {
     if (!oldTeamName || oldTeamName === 'Other' || oldTeamName === 'No-Team-Selected') return;
 
-    const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
-    const qT = query(usersRef, where("role", "==", "team"), where("name", "==", oldTeamName));
-    const snap = await getDocs(qT);
+    const [teamDoc] = await teamDocsNamed(oldTeamName);
 
-    if (!snap.empty) {
-        const teamDoc = snap.docs[0];
+    if (teamDoc) {
         let roster = teamDoc.data().roster || [];
         let pending = teamDoc.data().pendingRequests || [];
 
@@ -641,6 +644,7 @@ aboutBtn?.addEventListener('click', () => switchPage('about'));
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
 })();
 creatorBtn?.addEventListener('click', () => switchPage('creator'));
+document.getElementById('med-btn')?.addEventListener('click', () => { switchPage('med'); window.scrollTo(0, 0); });
 
 // --- Dark Mode Logic ---
 if (localStorage.getItem('theme') === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
@@ -1546,23 +1550,6 @@ const updateProfileFormVisibility = () => {
 
     document.querySelectorAll('.prof-coach-player-only').forEach(el => el.classList.toggle('hidden', !isCoachOrPlayer));
     document.querySelectorAll('.prof-team-only').forEach(el => el.classList.toggle('hidden', !isTeam));
-
-    checkMumbaiDistrict();
-};
-
-const checkMumbaiDistrict = () => {
-    const districtSelect = document.getElementById('prof-district');
-    const distValue = districtSelect.value === 'Other' ? document.getElementById('prof-district-custom').value.trim().toLowerCase() : districtSelect.value.trim().toLowerCase();
-
-    const role = document.getElementById('profile-role').value;
-    const isCoachOrPlayer = role === 'coach' || role === 'player';
-
-    if (isCoachOrPlayer && (distValue === 'mumbai upanagar' || distValue === 'mumbai suburban')) {
-        document.getElementById('prof-mumbai-wrapper').classList.remove('hidden');
-    } else {
-        document.getElementById('prof-mumbai-wrapper').classList.add('hidden');
-        document.getElementById('prof-mumbai-id').value = '';
-    }
 };
 
 ['country', 'state', 'district'].forEach(field => {
@@ -1582,12 +1569,7 @@ const checkMumbaiDistrict = () => {
             } else if (field === 'state' && select.value !== 'Other') {
                 const country = document.getElementById('prof-country').value;
                 await loadLocationData(country, select.value, null);
-            } else if (field === 'district') {
-                checkMumbaiDistrict();
             }
-        });
-        custom.addEventListener('input', () => {
-            if (field === 'district') checkMumbaiDistrict();
         });
     }
 });
@@ -1684,7 +1666,6 @@ async function loadLocationData(country, state, district) {
         stateSel.innerHTML = '<option value="Other">Other</option>';
         districtSel.innerHTML = '<option value="Other">Other</option>';
     }
-    checkMumbaiDistrict();
 }
 
 async function loadProfileForEditing() {
@@ -1696,13 +1677,13 @@ async function loadProfileForEditing() {
     try {
         const freshDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid));
         if (freshDoc.exists()) {
-            userProfile = freshDoc.data();
+            userProfile = tidyUser(freshDoc.data());
         }
 
         const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
         const qTeams = query(usersRef, where("role", "==", "team"));
         const teamSnap = await getDocs(qTeams);
-        const teams = teamSnap.docs.map(doc => doc.data().name).sort();
+        const teams = [...new Set(teamSnap.docs.map(doc => clubCaps(doc.data().name)).filter(Boolean))].sort();
 
         if (profTeamSelect) {
             profTeamSelect.innerHTML = '<option value="" disabled selected>Select Team...</option>' +
@@ -1715,7 +1696,7 @@ async function loadProfileForEditing() {
             let matchedPlayer = null;
 
             teamSnap.docs.forEach(doc => {
-                const tData = doc.data();
+                const tData = tidyUser(doc.data());
                 const found = (tData.roster || []).find(p => p.email && p.email.toLowerCase() === currentUser.email.toLowerCase());
                 if (found) {
                     matchedTeam = tData.name;
@@ -1782,7 +1763,6 @@ async function loadProfileForEditing() {
             document.getElementById('prof-headcoach').value = userProfile.headCoachName || '';
             document.getElementById('prof-address').value = userProfile.address || '';
             document.getElementById('prof-pincode').value = userProfile.pinCode || '';
-            document.getElementById('prof-mumbai-id').value = userProfile.mumbaiId || '';
 
             await renderUserDashboard();
         } else {
@@ -1830,12 +1810,12 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
     };
 
     if (role === 'team') {
-        profileData.name = document.getElementById('prof-team-name').value.trim();
+        profileData.name = clubCaps(document.getElementById('prof-team-name').value);
     } else {
-        profileData.fname = document.getElementById('prof-fname').value.trim();
-        profileData.fathername = document.getElementById('prof-fathername').value.trim();
-        profileData.mothername = document.getElementById('prof-mothername').value.trim();
-        profileData.lname = document.getElementById('prof-lname').value.trim();
+        profileData.fname = personName(document.getElementById('prof-fname').value);
+        profileData.fathername = personName(document.getElementById('prof-fathername').value);
+        profileData.mothername = personName(document.getElementById('prof-mothername').value);
+        profileData.lname = personName(document.getElementById('prof-lname').value);
 
         profileData.name = [profileData.fname, profileData.fathername, profileData.lname]
             .filter(Boolean)
@@ -1870,7 +1850,6 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
         profileData.gender = document.getElementById('prof-gender').value;
         profileData.mobile = document.getElementById('prof-mobile').value.trim();
         profileData.team = team;
-        profileData.mumbaiId = document.getElementById('prof-mumbai-id').value.trim();
 
         if (team && team !== 'No-Team-Selected' && team !== 'Other') {
             if (userProfile && userProfile.team !== team) {
@@ -1894,7 +1873,7 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
     }
 
     if (role === 'team') {
-        profileData.headCoachName = document.getElementById('prof-headcoach').value.trim();
+        profileData.headCoachName = personName(document.getElementById('prof-headcoach').value);
         profileData.address = document.getElementById('prof-address').value.trim();
         profileData.pinCode = document.getElementById('prof-pincode').value.trim();
         if (!userProfile || !userProfile.roster) profileData.roster = [];
@@ -2454,7 +2433,7 @@ async function loadPublicRegistration(compId) {
             return;
         }
 
-        const comp = docSnap.data();
+        const comp = tidyComp(docSnap.data());
 
         competitionSettings = comp.competitionSettings || {};
         const config = competitionSettings.registrationConfig;
@@ -2479,6 +2458,7 @@ async function loadPublicRegistration(compId) {
             if (userProfile.role === 'district_admin') clubInput.value = `${userProfile.district || 'District'} Team`;
             if (userProfile.role === 'state_admin') clubInput.value = `${userProfile.state || 'State'} Team`;
             if (userProfile.role === 'national_admin') clubInput.value = `National Team`;
+            clubInput.value = clubCaps(clubInput.value);
         } else {
             clubInput.readOnly = true;
             clubInput.classList.add('cursor-not-allowed', 'bg-slate-50', 'dark:bg-slate-900');
@@ -2530,7 +2510,7 @@ async function loadPublicRegistration(compId) {
             buildPublicFormGroups({ ...config, groups: activeGroups }, comp.competitionSettings.teamSize || 6);
 
             try {
-                const regQ = query(collection(db, `/artifacts/${__app_id}/public/data/registrations`), where("competitionId", "==", compId), where("clubName", "==", userProfile.name));
+                const regQ = query(collection(db, `/artifacts/${__app_id}/public/data/registrations`), where("competitionId", "==", compId), where("clubName", "in", [...new Set([userProfile.name || '', userProfile.typedName || userProfile.name || ''])]));
                 const regSnap = await getDocs(regQ);
                 
                 if (!regSnap.empty) {
@@ -2542,7 +2522,7 @@ async function loadPublicRegistration(compId) {
                     });
 
                     if (latestReg && latestReg.athletes) {
-                        populateRegistrationForm(latestReg.athletes, activeGroups, comp.competitionSettings.teamSize || 6);
+                        populateRegistrationForm(latestReg.athletes.map(a => ({ ...a, name: personName(a.name), team: clubCaps(a.team) })), activeGroups, comp.competitionSettings.teamSize || 6);
                     }
 
                     if (config.editCutoffDate) {
@@ -3165,7 +3145,7 @@ async function submitRegistration(compId, config, groups) {
     const err = document.getElementById('reg-submit-error');
     err.classList.add('hidden');
 
-    const clubName = document.getElementById('reg-club-name').value.trim();
+    const clubName = clubCaps(document.getElementById('reg-club-name').value);
     if (!clubName) {
         err.textContent = "Club Name is required (check profile).";
         err.classList.remove('hidden');
@@ -3196,8 +3176,8 @@ async function submitRegistration(compId, config, groups) {
 
             const rows = block.querySelectorAll('.ath-row-container');
             rows.forEach(row => {
-                const fname = row.querySelector('.reg-ath-fname').value.trim();
-                const lname = row.querySelector('.reg-ath-lname').value.trim();
+                const fname = personName(row.querySelector('.reg-ath-fname').value);
+                const lname = personName(row.querySelector('.reg-ath-lname').value);
                 const dobInput = row.querySelector('.reg-ath-dob');
 
                 const name = fname || lname ? `${fname} ${lname}`.trim() : '';
@@ -3264,7 +3244,7 @@ async function submitRegistration(compId, config, groups) {
         const compRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, compId);
         const compSnap = await getDoc(compRef);
         if (compSnap.exists()) {
-            const compData = compSnap.data();
+            const compData = tidyComp(compSnap.data());
             let currentAthletes = compData.allAthletes || [];
             
             // Remove previous entries for this club to prevent duplicates when editing
@@ -3338,7 +3318,7 @@ async function loadAdminUsers() {
     try {
         const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
         const snap = await getDocs(usersRef);
-        allUsersList = snap.docs.map(doc => ({ uid: doc.id, ...doc.data() })).filter(d => !d.isVirtual && d.email);
+        allUsersList = snap.docs.map(doc => tidyUser({ uid: doc.id, ...doc.data() })).filter(d => !d.isVirtual && d.email);
         renderAdminUsers();
     } catch (e) {
         console.error("Error loading users:", e);
@@ -3379,7 +3359,7 @@ async function loadAdminTeams() {
     const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
     const qT = query(usersRef, where("role", "==", "team"));
     const snap = await getDocs(qT);
-    adminTeamsList = snap.docs.map(d => ({ uid: d.id, ...d.data() })).filter(d => !d.isVirtual && d.email);
+    adminTeamsList = snap.docs.map(d => tidyUser({ uid: d.id, ...d.data() })).filter(d => !d.isVirtual && d.email);
 
 
 
@@ -3403,7 +3383,7 @@ async function loadAdminPlayers() {
     const allPlayers = [];
 
     snap.docs.forEach(doc => {
-        const data = doc.data();
+        const data = tidyUser(doc.data());
         if (data.role === 'player') {
             allPlayers.push({
                 uid: doc.id, index: null, name: data.name, dob: data.dob || 'N/A', team: data.team || 'No-Team-Selected', source: 'User Profile', email: data.email || 'N/A'
@@ -4372,8 +4352,8 @@ async function initializeAppWithAuth() {
 
                         const updateData = {
                             role: 'team',
-                            team: preRegData.teamName,
-                            name: preRegData.teamName,
+                            team: clubCaps(preRegData.teamName),
+                            name: clubCaps(preRegData.teamName),
                             roster: mergedRoster,
                             email: user.email
                         };
@@ -4424,8 +4404,8 @@ async function initializeAppWithAuth() {
 
             unsubscribeUser = onSnapshot(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), async (userDocSnap) => {
                 if (userDocSnap.exists()) {
-                    userProfile = userDocSnap.data();
-                    
+                    userProfile = tidyUser(userDocSnap.data());
+
                     try {
                         if (user.email) {
                             const adminRolesQuery = query(collection(db, `/artifacts/${__app_id}/public/data/admin_roles`), where("email", "==", user.email.toLowerCase()));
@@ -4526,14 +4506,14 @@ function listenForCompetitions() {
     unsubscribeLobby = onSnapshot(q, (snapshot) => {
         try {
             competitions = snapshot.docs
-                .map(d => ({ id: d.id, ...d.data() }))
+                .map(d => tidyComp({ id: d.id, ...d.data() }))
                 .filter(c => c.id !== 'global_settings');
 
             if (currentUser && currentUser.email !== ADMIN_EMAIL) {
                 const pubQ = query(compsRef, where("published", "==", true));
                 getDocs(pubQ).then(pubSnap => {
                     try {
-                        const pubComps = pubSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => c.id !== 'global_settings');
+                        const pubComps = pubSnap.docs.map(d => tidyComp({ id: d.id, ...d.data() })).filter(c => c.id !== 'global_settings');
                         pubComps.forEach(pc => {
                             if (!competitions.find(c => c.id === pc.id)) competitions.push(pc);
                         });
@@ -4581,7 +4561,7 @@ function selectCompetition(competitionId, opts = {}) {
         const competitionDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, competitionId);
         unsubscribeCompetition = onSnapshot(competitionDocRef, (docSnap) => {
             if (docSnap.exists()) {
-                const data = docSnap.data();
+                const data = tidyComp(docSnap.data());
                 currentCompetitionData = { id: competitionId, ...data };
                 Hub.updateDisplay(currentCompetitionData);
                 if (pendingDisplay) { const p = pendingDisplay; pendingDisplay = null; Hub.openDisplay(currentCompetitionData, p); }
@@ -4749,8 +4729,8 @@ document.body.addEventListener('click', async (e) => {
 
     if (target.closest('#add-to-roster-btn')) {
         const btn = document.getElementById('add-to-roster-btn');
-        const fname = document.getElementById('new-roster-fname').value.trim();
-        const lname = document.getElementById('new-roster-lname').value.trim();
+        const fname = personName(document.getElementById('new-roster-fname').value);
+        const lname = personName(document.getElementById('new-roster-lname').value);
         const name = fname || lname ? `${fname} ${lname}`.trim() : '';
         const dob = document.getElementById('new-roster-dob').value;
         const email = document.getElementById('new-roster-email').value.trim().toLowerCase();
@@ -5434,8 +5414,12 @@ document.body.addEventListener('click', async (e) => {
             document.getElementById('admin-edit-user-gender').value = u.gender || '';
             document.getElementById('admin-edit-user-mobile').value = u.mobile || '';
             document.getElementById('admin-edit-user-dob').value = u.dob || '';
-            document.getElementById('admin-edit-user-team').value = u.team || '';
-            document.getElementById('admin-edit-user-mumbaiId').value = u.mumbaiId || '';
+            const teamSel = document.getElementById('admin-edit-user-team');
+            const teamNames = new Set(allUsersList.filter(x => x.role === 'team' && x.name).map(x => x.name));
+            if (u.team) teamNames.add(u.team); // keep the current team selectable so saving never clears it
+            teamSel.innerHTML = '<option value="">Select Team...</option>' +
+                [...teamNames].sort().map(t => `<option value="${Hub.esc(t)}">${Hub.esc(t)}</option>`).join('');
+            teamSel.value = u.team || '';
             document.getElementById('admin-edit-user-address').value = u.address || '';
 
             adminEditUserModal.classList.add('active');
@@ -5452,9 +5436,9 @@ document.body.addEventListener('click', async (e) => {
         btn.textContent = 'Saving...';
         btn.disabled = true;
 
-        const fname = document.getElementById('admin-edit-user-fname').value.trim();
-        const lname = document.getElementById('admin-edit-user-lname').value.trim();
-        const name = fname || lname ? `${fname} ${lname}`.trim() : '';
+        // This form also edits clubs, whose names are in capitals.
+        const typed = `${document.getElementById('admin-edit-user-fname').value} ${document.getElementById('admin-edit-user-lname').value}`.trim();
+        const name = document.getElementById('admin-edit-user-role').value === 'team' ? clubCaps(typed) : personName(typed);
 
         const updatedData = {
             name: name,
@@ -5464,7 +5448,6 @@ document.body.addEventListener('click', async (e) => {
             dob: document.getElementById('admin-edit-user-dob').value,
             aadhar: deleteField(),
             team: document.getElementById('admin-edit-user-team').value.trim(),
-            mumbaiId: document.getElementById('admin-edit-user-mumbaiId').value.trim(),
             address: document.getElementById('admin-edit-user-address').value.trim()
         };
 
@@ -5527,7 +5510,7 @@ document.body.addEventListener('click', async (e) => {
         const nameInput = document.getElementById('admin-team-edit-name');
         const uid = emailInput.dataset.uid;
         const newEmail = emailInput.value.trim().toLowerCase();
-        const newName = nameInput.value.trim();
+        const newName = clubCaps(nameInput.value);
 
         // extract roster changes
         const t = adminTeamsList.find(x => x.uid === uid);
@@ -5542,7 +5525,7 @@ document.body.addEventListener('click', async (e) => {
                 if (nameInput && dobInput) {
                     updatedRoster.push({
                         ...t.roster[i],
-                        name: nameInput.value.trim(),
+                        name: personName(nameInput.value),
                         dob: dobInput.value,
                         email: pEmailInput ? pEmailInput.value.trim().toLowerCase() : ''
                     });
@@ -6142,7 +6125,7 @@ addTeamSelect.addEventListener('change', () => {
     const limit = competitionSettings.teamSize || 6;
 
     let currentTeam = addTeamSelect.value;
-    if (currentTeam === '__new__') currentTeam = addTeamCustom.value.trim();
+    if (currentTeam === '__new__') currentTeam = clubCaps(addTeamCustom.value);
 
     // Calculate dynamically based on selected team
     const currentCount = allAthletes.filter(a => a.team === currentTeam && a.agegroup === age && a.gender === gender).length;
@@ -6242,12 +6225,12 @@ document.body.addEventListener('click', (e) => {
 document.getElementById('edit-athlete-save-btn').addEventListener('click', () => {
     const athlete = allAthletes.find(a => a.id === editingAthleteId);
     if (athlete) {
-        const fname = editAthleteFnameInput.value.trim();
-        const lname = editAthleteLnameInput.value.trim();
+        const fname = personName(editAthleteFnameInput.value);
+        const lname = personName(editAthleteLnameInput.value);
         athlete.name = fname || lname ? `${fname} ${lname}`.trim() : '';
 
         let newTeam = editAthleteTeamSelect.value;
-        if (newTeam === '__new__') newTeam = editAthleteTeamCustom.value.trim();
+        if (newTeam === '__new__') newTeam = clubCaps(editAthleteTeamCustom.value);
         if (newTeam) athlete.team = newTeam;
 
         let newAge = editAthleteAgeSelect.value;
@@ -6288,15 +6271,15 @@ document.getElementById('edit-athlete-cancel-btn').addEventListener('click', () 
 // Add Bulk Team Save Logic
 document.getElementById('add-team-save-btn').addEventListener('click', async () => {
     let team = addTeamSelect.value;
-    if (team === '__new__') team = addTeamCustom.value.trim();
+    if (team === '__new__') team = clubCaps(addTeamCustom.value);
 
     // Extract names from dynamically added rows
     const rows = document.querySelectorAll('.bulk-add-row');
     const athletesToAdd = [];
 
     rows.forEach(r => {
-        const f = r.querySelector('.b-fname').value.trim();
-        const l = r.querySelector('.b-lname').value.trim();
+        const f = personName(r.querySelector('.b-fname').value);
+        const l = personName(r.querySelector('.b-lname').value);
         const name = f || l ? `${f} ${l}`.trim() : '';
         if (name) {
             athletesToAdd.push({ name });
@@ -6369,12 +6352,12 @@ document.getElementById('add-team-save-btn').addEventListener('click', async () 
 document.getElementById('add-team-cancel-btn').addEventListener('click', () => addTeamModal.classList.remove('active'));
 
 document.getElementById('add-athlete-save-btn').addEventListener('click', async () => {
-    const fname = addAthleteFname.value.trim();
-    const lname = addAthleteLname.value.trim();
+    const fname = personName(addAthleteFname.value);
+    const lname = personName(addAthleteLname.value);
     const name = fname || lname ? `${fname} ${lname}`.trim() : '';
 
     let team = addAthleteTeamSelect.value;
-    if (team === '__new__') team = addAthleteTeamCustom.value.trim();
+    if (team === '__new__') team = clubCaps(addAthleteTeamCustom.value);
 
     if (!name || !team) {
         addAthleteError.textContent = "Name and Team required.";
@@ -6809,7 +6792,7 @@ if (registerCompId) {
         if (user) {
             const userDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid));
             if (userDoc.exists()) {
-                userProfile = userDoc.data();
+                userProfile = tidyUser(userDoc.data());
                 try {
                     if (user.email) {
                         const adminRolesQuery = query(collection(db, `/artifacts/${__app_id}/public/data/admin_roles`), where("email", "==", user.email.toLowerCase()));
@@ -7021,7 +7004,7 @@ async function loadAdminDirectory() {
             const data = doc.data();
             if (data.mergedInto) return; // merged placeholders live on only as OM-ID aliases
             const uid = doc.id;
-            const item = { uid, ...data };
+            const item = tidyUser({ uid, ...data });
             allSystemUsers.push(item);
             
             const state = item.state || 'Unassigned';
