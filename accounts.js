@@ -553,8 +553,13 @@ export async function decideLinkRequest(reqId, approve) {
 export async function linkFromRoster({ email, name, teamName }) {
     email = (email || '').toLowerCase();
     if (!email || !name || !teamName) return 0;
-    const usersSnap = await getDocs(query(collection(ctx.db, path('users')), where('email', '==', email)));
-    const account = usersSnap.empty ? null : { uid: usersSnap.docs[0].id, ...usersSnap.docs[0].data() };
+    // Player profiles are private: a team can't look one up. The entry is then tagged with the
+    // email only, and becomes a permanent link when the player next opens their record.
+    let account = null;
+    try {
+        const usersSnap = await getDocs(query(collection(ctx.db, path('users')), where('email', '==', email)));
+        if (!usersSnap.empty) account = { uid: usersSnap.docs[0].id, ...usersSnap.docs[0].data() };
+    } catch (e) { if (e.code !== 'permission-denied') throw e; }
     const nk = nameKey(name);
     let total = 0;
     const comps = await getDocs(collection(ctx.db, path('competitions')));

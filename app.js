@@ -226,6 +226,21 @@ window.handleExport = (isDetailed) => {
 
 const normalizeString = (str) => (str || '').replace(/\s+/g, ' ').trim().toLowerCase();
 
+// Player profiles are private, so a team may not be able to look up or update one by email.
+// Returns false instead of failing, so the rest of the team's action still completes.
+async function updateUserByEmail(email, data) {
+    if (!email) return false;
+    try {
+        const snap = await getDocs(query(collection(db, `/artifacts/${__app_id}/public/data/users`), where("email", "==", email)));
+        if (snap.empty) return false;
+        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snap.docs[0].id), data, { merge: true });
+        return true;
+    } catch (e) {
+        if (e.code !== 'permission-denied') throw e;
+        return false;
+    }
+}
+
 // --- Auto-Sync Player Globals ---
 window.autoSyncPlayerGlobals = async (email, name, teamName) => {
     if (!email || !name || !teamName) return;
@@ -233,16 +248,7 @@ window.autoSyncPlayerGlobals = async (email, name, teamName) => {
 
     try {
         // 1. Ensure user profile is properly linked to the team
-        const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
-        const qU = query(usersRef, where("email", "==", email));
-        const snapU = await getDocs(qU);
-        if (!snapU.empty) {
-            const uDoc = snapU.docs[0];
-            const uData = uDoc.data();
-            if (uData.team !== teamName || uData.teamStatus !== 'approved') {
-                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uDoc.id), { team: teamName, teamStatus: 'approved' }, { merge: true });
-            }
-        }
+        await updateUserByEmail(email, { team: teamName, teamStatus: 'approved' });
 
         // 2. Link this player's results in every competition — exact name within this team only,
         //    done transactionally so live scores are never overwritten.
@@ -469,12 +475,7 @@ window.approvePlayerRequest = async (teamUid, index, playerEmail) => {
 
     userProfile.roster = roster;
 
-    const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
-    const qU = query(usersRef, where("email", "==", playerEmail));
-    const snapU = await getDocs(qU);
-    if (!snapU.empty) {
-        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), { teamStatus: 'approved' }, { merge: true });
-    }
+    await updateUserByEmail(playerEmail, { teamStatus: 'approved' });
 
     if (playerEmail) {
         window.autoSyncPlayerGlobals(playerEmail, p.name, userProfile.name);
@@ -491,14 +492,7 @@ window.rejectPlayerRequest = async (teamUid, index, playerEmail) => {
         pendingRequests: userProfile.pendingRequests
     }, { merge: true });
 
-    if (playerEmail) {
-        const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
-        const qU = query(usersRef, where("email", "==", playerEmail));
-        const snapU = await getDocs(qU);
-        if (!snapU.empty) {
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), { teamStatus: 'rejected', team: 'No-Team-Selected' }, { merge: true });
-        }
-    }
+    await updateUserByEmail(playerEmail, { teamStatus: 'rejected', team: 'No-Team-Selected' });
 };
 
 window.editRosterPlayer = (index) => {
@@ -527,13 +521,7 @@ window.deleteRosterPlayer = async (index) => {
     try {
         await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: userProfile.roster }, { merge: true });
 
-        if (p.email) {
-            const qU = query(collection(db, `/artifacts/${__app_id}/public/data/users`), where("email", "==", p.email));
-            const snapU = await getDocs(qU);
-            if (!snapU.empty) {
-                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, snapU.docs[0].id), { teamStatus: 'removed', team: 'No-Team-Selected' }, { merge: true });
-            }
-        }
+        await updateUserByEmail(p.email, { teamStatus: 'removed', team: 'No-Team-Selected' });
     } catch (e) {
         alert("Error removing player.");
     }
@@ -2278,7 +2266,7 @@ function renderManageRegistrationModal() {
         regConfigSection.classList.toggle('hidden', !config.enabled);
         regSaveBtn.classList.toggle('hidden', !config.enabled);
 
-        document.getElementById('reg-public-link').value = `https://onemallakhamb.in/?register=${currentCompetitionId}`;
+        document.getElementById('reg-public-link').value = `${location.origin}${location.pathname}?register=${currentCompetitionId}`;
         document.getElementById('reg-academic-year').value = config.academicYear;
         document.getElementById('reg-allow-multi-team').checked = config.allowMultipleTeams || false;
         document.getElementById('reg-edit-cutoff-date').value = config.editCutoffDate || '';

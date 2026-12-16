@@ -6,6 +6,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OneMallakhamb — Live Mallakhamb Scoring</title>
     <meta name="theme-color" content="#0d0d0c">
+    <link rel="icon" type="image/png" href="favicon.png">
+    <link rel="apple-touch-icon" href="apple-touch-icon.png">
+    <meta property="og:title" content="OneMallakhamb — Live Mallakhamb Scoring">
+    <meta property="og:type" content="website">
+    <meta property="og:image" content="https://mrugankpathare.github.io/onemallakhamb/icon-512.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&display=swap" rel="stylesheet">
@@ -47,13 +52,23 @@
             };
         })();
     </script>
-    <link rel="stylesheet" href="style.css?v=20261213c">
+    <!-- Bump ?v= here, on style.css and on the main script whenever any file changes, so nobody gets a stale mix. -->
+    <script type="importmap">
+        { "imports": {
+            "./accounts.js": "./accounts.js?v=20261216b",
+            "./hub.js": "./hub.js?v=20261216b",
+            "./display.js": "./display.js?v=20261216b",
+            "./scorebook.js": "./scorebook.js?v=20261216b"
+        } }
+    </script>
+    <link rel="stylesheet" href="style.css?v=20261216b">
 </head>
 
 <body class="flex flex-col min-h-screen">
 
     <div id="loading-overlay">
         <div class="text-center">
+            <span class="om-logo om-logo--load" aria-hidden="true"></span>
             <div class="om-brand__word">One<b>Mallakhamb</b></div>
             <div class="om-loader"></div>
         </div>
@@ -62,8 +77,11 @@
     <header id="main-header" class="om-header">
         <div class="container mx-auto px-4 md:px-8 max-w-7xl om-header__bar">
             <div class="om-brand" onclick="location.href = location.pathname">
+                <span class="om-logo" aria-hidden="true"></span>
+                <div class="om-brand__text">
                 <span class="om-brand__word">One<b>Mallakhamb</b></span>
                 <a href="https://instagram.com/mrugankpathare" target="_blank" rel="noopener" class="om-brand__by" onclick="event.stopPropagation()">by Mrugank Pathare</a>
+                </div>
             </div>
 
             <nav class="om-nav">
@@ -116,6 +134,7 @@
                     <p>Sign in once. Every score, rank and medal you earn on OneMallakhamb is linked to your OM-ID automatically.</p>
                 </div>
                 <div class="om-login__form">
+                    <span class="om-logo om-logo--login" aria-hidden="true"></span>
                     <p class="om-label mb-2">Sign in</p>
                     <h3 class="text-3xl uppercase text-slate-900 dark:text-slate-50 mb-6">Welcome back</h3>
                     <div id="login-error" class="text-red-600 mb-4 text-xs font-medium bg-red-50 p-2 rounded hidden"></div>
@@ -1744,7 +1763,7 @@
     <footer class="om-footer">
         <div class="container mx-auto px-4 md:px-8 max-w-7xl om-footer__inner">
             <div>
-                <div class="om-footer__word">One<b>Mallakhamb</b></div>
+                <div class="om-footer__brand"><span class="om-logo" aria-hidden="true"></span><div class="om-footer__word">One<b>Mallakhamb</b></div></div>
                 <p class="mt-3 text-xs">&copy; 2026 · Designed by <a href="https://instagram.com/mrugankpathare" target="_blank" rel="noopener">@mrugankpathare</a></p>
             </div>
             <div class="om-footer__links">
@@ -1755,7 +1774,7 @@
         </div>
     </footer>
 
-    <script type="module" src="app.js?v=20261213c"></script>
+    <script type="module" src="app.js?v=20261216b"></script>
 
 </body>
 

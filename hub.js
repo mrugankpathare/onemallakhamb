@@ -234,10 +234,18 @@ function renderPodiums() {
 }
 
 // --- Season medal table --------------------------------------------------
-let medalYear = null;
-export function medalTable(year) {
+// A sports season runs September to August and is named like "2026-27".
+const SEASON_START_MONTH = 9;
+export function seasonOf(date) {
+    const m = /^(\d{4})-(\d{2})/.exec(String(date || ''));
+    if (!m) return '';
+    const y = Number(m[1]) - (Number(m[2]) < SEASON_START_MONTH ? 1 : 0);
+    return `${y}-${String((y + 1) % 100).padStart(2, '0')}`;
+}
+let medalYear = null;   // season label, or 'all'
+export function medalTable(season) {
     const clubs = new Map();
-    visibleComps().filter(c => !year || startOf(c).startsWith(String(year))).forEach(comp => {
+    visibleComps().filter(c => !season || seasonOf(startOf(c)) === season).forEach(comp => {
         standingsOf(comp).filter(b => b.final).forEach(b => b.rows.forEach(r => {
             if (r.rank > 3) return;
             const club = clubOf(r.a.team);
@@ -257,7 +265,7 @@ export function medalTable(year) {
 function renderMedalTable() {
     const sec = document.getElementById('om-medals');
     if (!sec) return;
-    const years = [...new Set(visibleComps().map(c => startOf(c).slice(0, 4)).filter(Boolean))].sort().reverse();
+    const years = [...new Set(visibleComps().map(c => seasonOf(startOf(c))).filter(Boolean))].sort().reverse();
     if (!years.length) { sec.classList.add('hidden'); return; }
     if (medalYear === null || (medalYear !== 'all' && !years.includes(medalYear))) medalYear = years[0];
     const rows = medalTable(medalYear === 'all' ? null : medalYear);
@@ -304,7 +312,7 @@ async function loadJurisdictionUsers() {
     try {
         const ref = collection(ctx.db, `/artifacts/${ctx.appId}/public/data/users`);
         let q = ref;
-        if (r === 'district_admin') q = query(ref, where('district', '==', profile?.district || ''));
+        if (r === 'district_admin') q = query(ref, where('state', '==', profile?.state || ''), where('district', '==', profile?.district || ''));
         else if (r === 'state_admin') q = query(ref, where('state', '==', profile?.state || ''));
         const snap = await getDocs(q);
         jur.users = snap.docs.map(d => ({ uid: d.id, ...d.data() }))

@@ -263,7 +263,7 @@ export function openDisplay(comp, params = null) {
     }
     el.innerHTML = `
         <header class="om-display__top">
-            <div class="om-brand__word">One<b>Mallakhamb</b></div>
+            <div class="om-display__brand"><span class="om-logo" aria-hidden="true"></span><div class="om-brand__word">One<b>Mallakhamb</b></div></div>
             <div class="om-display__title">${esc(comp.name)}</div>
             <div class="om-display__right"><span class="om-live-dot"></span><span id="om-display-clock">${clock()}</span>
                 <button class="om-display__x" data-display="close" aria-label="Exit display">✕</button></div>
@@ -479,15 +479,15 @@ function paintPanel() {
     const { list, code, live, cur, item } = panelPlan(cat);
     const place = cur ? list.indexOf(cur) + 1 : 0;
     const head = `
-        <section class="om-panel__head">
+        <section class="om-catp__head">
             <div><p class="om-label">${cat.phase === 'comp1' ? 'Category' : 'Final'}</p><h2>${esc(cat.label)}</h2>${cat.apps.length > 1 || cat.phase !== 'comp1' ? `<b>${APP[code]}</b>` : ''}</div>
-            ${cur ? `<div class="om-panel__now"><p class="om-label">${item ? 'Now performing' : 'Team'} · ${APP[code]}</p><h3>${esc(cur.team)}</h3>
+            ${cur ? `<div class="om-catp__now"><p class="om-label">${item ? 'Now performing' : 'Team'} · ${APP[code]}</p><h3>${esc(cur.team)}</h3>
                 <p>Team ${place} of ${list.length} · ${cur.wait.length ? `${cur.done.length} of ${cur.items.length} scored` : `All ${cur.items.length} scored`}</p></div>` : ''}
         </section>`;
-    const runningOrder = (hi) => `<p class="om-label">Running order · ${APP[code]}</p><ol class="om-panel__roster om-panel__roster--teams">
+    const runningOrder = (hi) => `<p class="om-label">Running order · ${APP[code]}</p><ol class="om-catp__roster om-catp__roster--teams">
         ${list.map((b, n) => `<li class="${b === hi ? 'is-now' : ''} ${b.done.length ? '' : 'is-wait'}"><span><i>${n + 1}</i>${esc(b.team)}</span><b>${b.done.length ? score3(b.total) : '—'}</b></li>`).join('')}
     </ol>`;
-    const roster = (b, hiItem) => `<p class="om-label">${esc(b.team)} · ${APP[code]}</p><ol class="om-panel__roster">
+    const roster = (b, hiItem) => `<p class="om-label">${esc(b.team)} · ${APP[code]}</p><ol class="om-catp__roster">
         ${b.items.map(i => `<li class="${i === hiItem ? 'is-now' : ''} ${i.d ? '' : 'is-wait'}"><span>${esc(i.a.name)}</span><b>${i.d ? score3(i.d.final) : 'Awaiting'}</b></li>`).join('')}
     </ol>`;
 
@@ -532,7 +532,7 @@ function paintPanel() {
         side = runningOrder(b);
     }
 
-    main.innerHTML = `<div class="om-panel">${head}<div class="om-panel__body"><section class="om-panel__stage">${stage}</section><aside class="om-panel__side">${side}</aside></div></div>`;
+    main.innerHTML = `<div class="om-catp">${head}<div class="om-catp__body"><section class="om-catp__stage">${stage}</section><aside class="om-catp__side">${side}</aside></div></div>`;
     foot.innerHTML = '';
 }
 
