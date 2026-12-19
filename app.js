@@ -1454,34 +1454,92 @@ function renderLiveStrip() {
 
 let lobbyTab = 'all';
 
+// --- Region selector: a state, then optionally a district, shows only the competitions held there ---
+const placeKey = (v) => String(v || '').trim().toLowerCase();
+const region = (() => {
+    try { return JSON.parse(localStorage.getItem('region')) || { state: '', district: '' }; } catch (e) { return { state: '', district: '' }; }
+})();
+const saveRegion = () => { try { localStorage.setItem('region', JSON.stringify(region)); } catch (e) { /* storage blocked */ } };
+// Show a place the way the official list spells it, whatever capitals it was typed in.
+const placeName = (v, list) => list.find(x => placeKey(x) === placeKey(v)) || String(v || '').trim();
+
+function filterByRegion(list) {
+    return list.filter(c => (!region.state || placeKey(c.state) === placeKey(region.state)) &&
+        (!region.district || placeKey(c.district) === placeKey(region.district)));
+}
+
+function renderRegionPicker() {
+    const stateSel = document.getElementById('region-filter-select');
+    const districtSel = document.getElementById('district-filter-select');
+    const note = document.getElementById('om-region-note');
+    if (!stateSel) return;
+    const visible = competitions.filter(c => !!c.isArchived === !!showArchivedAdmin);
+    const count = (key, pick) => visible.filter(c => placeKey(pick(c)) === key).length;
+    const opt = (value, label, n) => `<option value="${Hub.esc(value)}">${Hub.esc(label)}${n ? ` (${n})` : ''}</option>`;
+
+    // States that have competitions come first, with how many; every other state follows.
+    const held = [...new Set(visible.map(c => placeKey(c.state)).filter(Boolean))]
+        .map(k => placeName(k, INDIA_STATES)).sort();
+    const rest = INDIA_STATES.filter(s => !held.some(h => placeKey(h) === placeKey(s)));
+    stateSel.innerHTML = '<option value="">All of India</option>' +
+        (held.length ? `<optgroup label="With competitions">${held.map(s => opt(s, s, count(placeKey(s), c => c.state))).join('')}</optgroup>` : '') +
+        `<optgroup label="Other states and territories">${rest.map(s => opt(s, s)).join('')}</optgroup>`;
+    stateSel.value = region.state ? placeName(region.state, [...held, ...rest]) : '';
+    if (stateSel.value === '' && region.state) { region.state = ''; region.district = ''; }
+
+    if (!region.state) {
+        districtSel.classList.add('hidden');
+        districtSel.innerHTML = '';
+    } else {
+        const inState = visible.filter(c => placeKey(c.state) === placeKey(region.state));
+        const known = DISTRICTS[placeName(region.state, INDIA_STATES)] || [];
+        const usedKeys = [...new Set(inState.map(c => placeKey(c.district)).filter(Boolean))];
+        const used = usedKeys.map(k => placeName(k, known)).sort();
+        const others = known.filter(d => !usedKeys.includes(placeKey(d)));
+        districtSel.innerHTML = '<option value="">All districts</option>' +
+            (used.length ? `<optgroup label="With competitions">${used.map(d => opt(d, d, count(placeKey(d), c => placeKey(c.state) === placeKey(region.state) ? c.district : ''))).join('')}</optgroup>` : '') +
+            (others.length ? `<optgroup label="Other districts">${others.map(d => opt(d, d)).join('')}</optgroup>` : '');
+        districtSel.value = region.district ? placeName(region.district, [...used, ...others]) : '';
+        if (districtSel.value === '') region.district = '';
+        districtSel.classList.toggle('hidden', !used.length && !others.length);
+    }
+
+    if (region.state) {
+        const where = [region.district, placeName(region.state, INDIA_STATES)].filter(Boolean).join(', ');
+        const n = filterByRegion(visible).length;
+        note.innerHTML = `<span>${n ? `${n} competition${n === 1 ? '' : 's'} in ${Hub.esc(where)}` : `No competitions in ${Hub.esc(where)} yet`}</span> <button type="button" class="om-link" id="om-region-clear">Show all of India</button>`;
+        note.classList.remove('hidden');
+    } else note.classList.add('hidden');
+}
+
+document.getElementById('region-filter-select')?.addEventListener('change', (e) => {
+    region.state = e.target.value; region.district = ''; saveRegion();
+    lobbyCurrentPage = 1; buildLobby();
+});
+document.getElementById('district-filter-select')?.addEventListener('change', (e) => {
+    region.district = e.target.value; saveRegion();
+    lobbyCurrentPage = 1; buildLobby();
+});
+document.addEventListener('click', (e) => {
+    if (!e.target.closest('#om-region-clear')) return;
+    region.state = ''; region.district = ''; saveRegion();
+    lobbyCurrentPage = 1; buildLobby();
+    document.getElementById('region-filter-select').focus();
+});
+
 function buildLobby() {
     startBannerRotation();
     renderLiveStrip();
     Hub.renderHub();
+    renderRegionPicker();
 
-    const regionSelect = document.getElementById('region-filter-select');
     const levelSelect = document.getElementById('level-filter-select');
     const search = String(searchCompInput.value || '').toLowerCase().trim();
 
-    // Region list from the competitions themselves.
-    if (regionSelect) {
-        const currentVal = regionSelect.value;
-        const states = [...new Set(competitions.filter(c => c.state && !c.isArchived).map(c => c.state))].sort();
-        regionSelect.innerHTML = '<option value="all">All regions</option>' + states.map(st => `<option value="${Hub.esc(st)}" ${currentVal === st ? 'selected' : ''}>${Hub.esc(st)}</option>`).join('');
-    }
-
     let pool = competitions.filter(c => !!c.isArchived === !!showArchivedAdmin);
+    pool = filterByRegion(pool);
     if (search) pool = pool.filter(c => [c.name, c.organizerName, c.state, c.district].some(v => String(v || '').toLowerCase().includes(search)));
     if (levelSelect && levelSelect.value !== 'all') pool = pool.filter(c => c.level === levelSelect.value);
-
-    // Region filter. Your own state's events and every National/International event stay visible regardless.
-    const regionNote = document.getElementById('om-region-note');
-    if (regionSelect && regionSelect.value !== 'all') {
-        const myState = userProfile?.state;
-        pool = pool.filter(c => c.state === regionSelect.value || c.level === 'National' || c.level === 'International' || (myState && c.state === myState));
-        regionNote.textContent = `Showing ${regionSelect.value}${myState && myState !== regionSelect.value ? `, plus your state (${myState})` : ''} and all national events.`;
-        regionNote.classList.remove('hidden');
-    } else if (regionNote) regionNote.classList.add('hidden');
 
     const order = { live: 0, upcoming: 1, results: 2 };
     const counts = { all: pool.length, live: 0, upcoming: 0, results: 0 };
@@ -1514,7 +1572,8 @@ function buildLobby() {
 
     if (paginated.length === 0) {
         const what = { all: '', live: 'live ', upcoming: 'upcoming ', results: 'completed ' }[lobbyTab];
-        competitionList.innerHTML = `<p class="om-empty col-span-full">No ${showArchivedAdmin ? 'archived' : what}competitions${search || (levelSelect && levelSelect.value !== 'all') ? ' match your filters' : ' yet'}.</p>`;
+        const where = region.state ? ` in ${[region.district, region.state].filter(Boolean).join(', ')}` : '';
+        competitionList.innerHTML = `<p class="om-empty col-span-full">No ${showArchivedAdmin ? 'archived' : what}competitions${where}${search || (levelSelect && levelSelect.value !== 'all') ? ' match your filters' : ' yet'}.</p>`;
         lobbyPagination.innerHTML = '';
         return;
     }
@@ -5153,8 +5212,8 @@ document.body.addEventListener('click', async (e) => {
             }
 
             const compLevel = document.getElementById('competition-level').value;
-            let compState = document.getElementById('competition-territory-state').value.trim();
-            let compDistrict = document.getElementById('competition-territory-district').value.trim();
+            let compState = placeName(document.getElementById('competition-territory-state').value, INDIA_STATES);
+            let compDistrict = placeName(document.getElementById('competition-territory-district').value, Object.values(DISTRICTS).flat());
             if (!compState) compState = userProfile?.state || '';
             if (!compDistrict) compDistrict = userProfile?.district || '';
             // Associations can only create events inside their own territory.
@@ -5182,6 +5241,16 @@ document.body.addEventListener('click', async (e) => {
             document.getElementById('edit-comp-start-date').value = comp.startDate || comp.date || '';
             document.getElementById('edit-comp-end-date').value = comp.endDate || comp.date || '';
             document.getElementById('edit-comp-level').value = comp.level || 'District';
+            // Associations keep their events inside their own territory.
+            const lock = SETUP_RULES[userProfile?.role] || {};
+            const isAdmin = currentUser?.email === ADMIN_EMAIL;
+            [['edit-comp-state', comp.state, lock.lockState], ['edit-comp-district', comp.district, lock.lockDistrict]].forEach(([id, v, locked]) => {
+                const el = document.getElementById(id);
+                el.value = v || '';
+                el.readOnly = !!locked && !isAdmin;
+                el.classList.toggle('opacity-60', el.readOnly);
+            });
+            fillDistrictList(comp.state);
 
             const preview = document.getElementById('edit-comp-image-preview');
             if (comp.imageUrl) {
@@ -5218,6 +5287,8 @@ document.body.addEventListener('click', async (e) => {
             endDate: endDate,
             date: startDate,
             level: level,
+            state: placeName(document.getElementById('edit-comp-state').value, INDIA_STATES),
+            district: placeName(document.getElementById('edit-comp-district').value, Object.values(DISTRICTS).flat()),
             imageUrl: editingCompImageBase64
         });
         if (!saved) return;
@@ -6113,12 +6184,9 @@ document.body.addEventListener('click', async (e) => {
     }
 
     if (target.closest('#next-page-btn')) {
-        const filteredComps = competitions.filter(comp => String(comp.name || '').toLowerCase().includes(String(searchCompInput.value || '').toLowerCase()));
-        const totalPages = Math.ceil(filteredComps.length / compsPerPage);
-        if (lobbyCurrentPage < totalPages) {
-            lobbyCurrentPage++;
-            buildLobby();
-        }
+        // buildLobby works out the page count from the current filters and stops at the last page.
+        lobbyCurrentPage++;
+        buildLobby();
     }
 });
 
@@ -6592,21 +6660,19 @@ competitionModeSelect.addEventListener('change', () => {
 });
 
 const compLevelSelect = document.getElementById('competition-level');
-compLevelSelect.addEventListener('change', () => {
-    const level = compLevelSelect.value;
-    const stateWrapper = document.getElementById('setup-territory-state-wrapper');
-    const districtWrapper = document.getElementById('setup-territory-district-wrapper');
-    if (level === 'District') {
-        stateWrapper.classList.remove('hidden');
-        districtWrapper.classList.remove('hidden');
-    } else if (level === 'State' || level === 'Zonal') {
-        stateWrapper.classList.remove('hidden');
-        districtWrapper.classList.add('hidden');
-    } else {
-        stateWrapper.classList.add('hidden');
-        districtWrapper.classList.add('hidden');
-    }
-});
+
+// Suggestions for the state and district boxes, so places are spelled the same everywhere.
+document.getElementById('om-state-list').innerHTML = INDIA_STATES.map(s => `<option value="${s}"></option>`).join('');
+function fillDistrictList(state) {
+    const list = DISTRICTS[placeName(state, INDIA_STATES)] || [];
+    document.getElementById('om-district-list').innerHTML = list.map(d => `<option value="${d}"></option>`).join('');
+}
+['competition-territory-state', 'edit-comp-state'].forEach(id =>
+    document.getElementById(id).addEventListener('input', (e) => fillDistrictList(e.target.value)));
+document.getElementById('competition-territory-district').addEventListener('focus', () =>
+    fillDistrictList(document.getElementById('competition-territory-state').value));
+document.getElementById('edit-comp-district').addEventListener('focus', () =>
+    fillDistrictList(document.getElementById('edit-comp-state').value));
 bestPlayerCheckbox.addEventListener('change', () => {
     bestPlayerCountWrapper.classList.toggle('hidden', !bestPlayerCheckbox.checked);
 });
@@ -6702,13 +6768,6 @@ searchCompInput.addEventListener('input', () => {
     buildLobby();
 });
 
-const regionFilterSelect = document.getElementById('region-filter-select');
-if (regionFilterSelect) {
-    regionFilterSelect.addEventListener('change', () => {
-        lobbyCurrentPage = 1;
-        buildLobby();
-    });
-}
 
 
 // --- Role-aware competition setup ---------------------------------------
