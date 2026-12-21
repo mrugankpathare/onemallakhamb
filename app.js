@@ -12,8 +12,23 @@ const __app_id = "mallakkhamb";
 
 // --- Imports ---
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, GoogleAuthProvider, OAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, onSnapshot, setDoc, deleteDoc, addDoc, collection, query, serverTimestamp, where, getDocs, getDoc, deleteField } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getAuth, GoogleAuthProvider, OAuthProvider, signInWithPopup, signOut, onAuthStateChanged, connectAuthEmulator, signInWithCredential } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, doc, onSnapshot, setDoc, deleteDoc, addDoc, collection, query, serverTimestamp, where, getDocs, getDoc, deleteField, runTransaction, connectFirestoreEmulator } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// Local testing only: on localhost with ?emulator=1 the app talks to the Firebase emulators
+// (never the live project) and exposes a test sign-in. It does nothing on the live site.
+function useLocalEmulators(db, auth) {
+    const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+    try { if (local && new URLSearchParams(location.search).has('emulator')) sessionStorage.setItem('om-emulator', '1'); } catch (e) { }
+    let on = false;
+    try { on = local && sessionStorage.getItem('om-emulator') === '1'; } catch (e) { }
+    if (!on) return;
+    connectFirestoreEmulator(db, '127.0.0.1', 8080);
+    connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    window.__omTestSignIn = (email) => signInWithCredential(auth, GoogleAuthProvider.credential(JSON.stringify({ sub: email, email, email_verified: true })));
+    window.__omTestAdminEmail = () => ADMIN_EMAIL;
+    console.info('OneMallakhamb: using local Firebase emulators');
+}
 import * as Accounts from "./accounts.js";
 import * as Scorebook from "./scorebook.js";
 import * as Hub from "./hub.js";
@@ -686,8 +701,64 @@ const isAssignedScorer = (groupKey, app = null) => {
     return false;
 };
 
+// --- Private competition config (passcode + scorer assignments) ---
+// Lives at competitions/{id}/private/config, readable only by owner, admin and the scorers listed
+// in it. It is merged into competitionSettings in memory only, and never saved to the public doc.
+const privateConfigRef = (compId) => doc(db, `/artifacts/${__app_id}/public/data/competitions/${compId}/private/config`);
+let privateConfig = null;
+let unsubscribePrivateConfig = null;
+
+function applyPrivateConfig() {
+    if (!competitionSettings) return;
+    if (privateConfig) {
+        competitionSettings.scorers = privateConfig.scorers || {};
+        competitionSettings.passcode = privateConfig.passcode;
+    }
+    const email = (currentUser?.email || '').toLowerCase();
+    document.body.classList.toggle('is-scorer', !!(email && competitionSettings.scorers && competitionSettings.scorers[email]));
+}
+
+function watchPrivateConfig(compId) {
+    if (unsubscribePrivateConfig) { unsubscribePrivateConfig(); unsubscribePrivateConfig = null; }
+    privateConfig = null;
+    document.body.classList.remove('is-scorer');
+    if (!compId || !currentUser) return;
+    unsubscribePrivateConfig = onSnapshot(privateConfigRef(compId), (snap) => {
+        if (compId !== currentCompetitionId) return;
+        privateConfig = snap.exists() ? snap.data() : null;
+        applyPrivateConfig();
+        if (pages.dashboard?.classList.contains('active')) buildGroupSelectionDashboard();
+    }, () => { /* not owner, admin or a listed scorer: nothing to show */ });
+}
+
+/** Write scorers/passcode to the private doc (owner or admin only). */
+async function savePrivateConfig(changes) {
+    const scorers = changes.scorers ?? competitionSettings?.scorers ?? {};
+    const data = {
+        passcode: changes.passcode ?? competitionSettings?.passcode ?? '',
+        scorers,
+        scorerEmails: Object.keys(scorers).map(e => e.toLowerCase())
+    };
+    try {
+        await setDoc(privateConfigRef(currentCompetitionId), data);
+        privateConfig = data;
+        applyPrivateConfig();
+        return true;
+    } catch (e) {
+        console.error('Error saving private config', e);
+        window.omToast?.('That change was not saved. Only the organiser or admin can change scorers.', 'error');
+        return false;
+    }
+}
+
 const saveStateToFirestore = async (dataToSave) => {
     if (!currentCompetitionId || !currentUser) return;
+
+    // Passcode and scorer emails are private: never write them back to the public competition doc.
+    if (dataToSave.competitionSettings) {
+        const { scorers, passcode, ...publicSettings } = dataToSave.competitionSettings;
+        dataToSave = { ...dataToSave, competitionSettings: publicSettings };
+    }
 
     const isOwner = document.body.classList.contains('is-owner');
     const isAdmin = document.body.classList.contains('is-admin');
@@ -697,6 +768,9 @@ const saveStateToFirestore = async (dataToSave) => {
     }
 
     if (!isOwner && !isAdmin && !isAnyScorer) return;
+
+    // Recalculate totals before saving, so the saved total is never one score behind the screen.
+    if (Array.isArray(dataToSave.allAthletes)) dataToSave.allAthletes.forEach(computeTotals);
 
     const competitionDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, currentCompetitionId);
     try {
@@ -818,7 +892,12 @@ const getQualifiers = (list, scoreFn, tieBreakFn, count) => {
 };
 
 const calculateScores = (inputs, formatType) => {
-    const { j1, j2, j3, j4, superior, time, deductions } = inputs;
+    // Clamp on the calculation side too, so bad data can never inflate a score:
+    // judges 0–10, penalties and time never negative.
+    const judge = (v) => (typeof v === 'number' && !isNaN(v)) ? Math.min(10, Math.max(0, v)) : v;
+    const j1 = judge(inputs.j1), j2 = judge(inputs.j2), j3 = judge(inputs.j3), j4 = judge(inputs.j4), superior = judge(inputs.superior);
+    const time = (typeof inputs.time === 'number' && inputs.time < 0) ? 0 : inputs.time;
+    const deductions = Math.max(0, Number(inputs.deductions) || 0);
     let timeDeduction = 0;
     
     if (time > 90) {
@@ -834,7 +913,7 @@ const calculateScores = (inputs, formatType) => {
         if (averageScore < 0) averageScore = 0;
         if (averageScore > 10) averageScore = 10;
         const tieBreakerScore = j1;
-        return { jScores, superior: j1, time, deductions, timeDeduction, averageScore, tieBreakerScore };
+        return { jScores, superior: j1, time, deductions, timeDeduction: round3(timeDeduction), averageScore: round3(averageScore), tieBreakerScore: round3(tieBreakerScore) };
     } else {
         // Standard Mode (5 Judge)
         const jScores = [j1, j2, j3, j4, superior].filter(s => typeof s === 'number' && !isNaN(s));
@@ -850,7 +929,7 @@ const calculateScores = (inputs, formatType) => {
         if (finalScore < 0) finalScore = 0;
         if (finalScore > 10) finalScore = 10;
         
-        return { jScores, superior, time, deductions, timeDeduction, averageScore: finalScore, baseScore: midAvg, tieBreakerScore: midAvg };
+        return { jScores, superior, time, deductions, timeDeduction: round3(timeDeduction), averageScore: round3(finalScore), baseScore: round3(midAvg), tieBreakerScore: round3(midAvg) };
     }
 };
 
@@ -927,13 +1006,17 @@ const downloadCSV = (csvContent, filename) => {
     document.body.removeChild(link);
 };
 
+// Scores and totals are kept in whole thousandths so the saved total always equals the displayed one.
+const round3 = (x) => Math.round((Number(x) || 0) * 1000) / 1000;
+function computeTotals(a) {
+    const getAppScoreSafe = (c, s, l) => Number(a.scores?.[c]?.[s]?.averageScore ?? a.scores?.[c]?.[s] ?? a.scores?.[c]?.[l]?.averageScore ?? a.scores?.[c]?.[l] ?? 0) || 0;
+    a.comp1_totalScore = round3(getAppScoreSafe('comp1', 'P', 'Pole') + getAppScoreSafe('comp1', 'R', 'Rope') + (isHangingEligible(a) ? getAppScoreSafe('comp1', 'H', 'Hanging') : 0));
+    a.comp2_totalScore = round3(getAppScoreSafe('comp2', 'P', 'Pole') + getAppScoreSafe('comp2', 'R', 'Rope') + (isHangingEligible(a) ? getAppScoreSafe('comp2', 'H', 'Hanging') : 0));
+}
+
 function refreshAllCalculationsAndDisplays() {
     if (!allAthletes || allAthletes.length === 0) return;
-    allAthletes.forEach(a => {
-        const getAppScoreSafe = (c, s, l) => Number(a.scores?.[c]?.[s]?.averageScore ?? a.scores?.[c]?.[s] ?? a.scores?.[c]?.[l]?.averageScore ?? a.scores?.[c]?.[l] ?? 0) || 0;
-        a.comp1_totalScore = getAppScoreSafe('comp1', 'P', 'Pole') + getAppScoreSafe('comp1', 'R', 'Rope') + (isHangingEligible(a) ? getAppScoreSafe('comp1', 'H', 'Hanging') : 0);
-        a.comp2_totalScore = getAppScoreSafe('comp2', 'P', 'Pole') + getAppScoreSafe('comp2', 'R', 'Rope') + (isHangingEligible(a) ? getAppScoreSafe('comp2', 'H', 'Hanging') : 0);
-    });
+    allAthletes.forEach(computeTotals);
     buildGroupSelectionDashboard();
     if (pages.groupScoring.classList.contains('active')) buildGroupScoringPage(currentGroupKey);
     if (pages.finalsScoring.classList.contains('active')) buildFinalsScoringPage(currentGroupKey);
@@ -999,7 +1082,7 @@ function getRankStyle(rank) {
     return 'bg-white text-slate-700 hover:bg-slate-50 border-b border-slate-100';
 }
 
-function getTeamStandingsHtml(athletesInGroup, scoreField, teamCount) {
+function getTeamStandingsHtml(athletesInGroup, scoreField, teamCount, tieFn = () => 0) {
     const teamsMap = {};
     athletesInGroup.forEach(a => {
         if (a[scoreField] > 0) {
@@ -1014,8 +1097,10 @@ function getTeamStandingsHtml(athletesInGroup, scoreField, teamCount) {
         t.athletes.sort((x, y) => y[scoreField] - x[scoreField]);
         t.teamTotal = t.athletes.slice(0, teamCount).reduce((s, a) => s + a[scoreField], 0);
         t.contributors = t.athletes.slice(0, teamCount).length;
+        t.teamTie = t.athletes.slice(0, teamCount).reduce((s, a) => s + tieFn(a), 0);
     });
-    qualifiedTeams.sort((x, y) => y.teamTotal - x.teamTotal);
+    // Same rule as individuals: total, then summed tie-break of the counted athletes, else shared place.
+    Accounts.rankRows(qualifiedTeams, t => t.teamTotal, t => t.teamTie).forEach((r, i) => { r.a.rank = r.rank; qualifiedTeams[i] = r.a; });
 
     return `
         <div class="mt-6 border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
@@ -1027,11 +1112,11 @@ function getTeamStandingsHtml(athletesInGroup, scoreField, teamCount) {
                     </thead>
                     <tbody>
                         ${qualifiedTeams.map((t, i) => {
-        const rStyle = getRankStyle(i + 1);
-        let rankBadge = i + 1;
-        if (i === 0) rankBadge = '🥇 1';
-        else if (i === 1) rankBadge = '🥈 2';
-        else if (i === 2) rankBadge = '🥉 3';
+        const rStyle = getRankStyle(t.rank);
+        let rankBadge = t.rank;
+        if (t.rank === 1) rankBadge = '🥇 1';
+        else if (t.rank === 2) rankBadge = '🥈 2';
+        else if (t.rank === 3) rankBadge = '🥉 3';
         return `<tr class="${rStyle} transition-colors"><td class="px-4 py-2 font-bold text-center w-16 opacity-80">${rankBadge}</td><td class="px-4 py-2 font-bold">${t.team}</td><td class="px-4 py-2 text-right font-mono font-black">${t.teamTotal.toFixed(3)}</td></tr>`
     }).join('')}
                     </tbody>
@@ -1081,7 +1166,7 @@ function displayFancyResults() {
             }
         }
 
-        clubTotals.sort((a, b) => b.total - a.total);
+        Accounts.rankRows(clubTotals, c => c.total).forEach((r, i) => { r.a.rank = r.rank; clubTotals[i] = r.a; });
 
         if (clubTotals.length > 0) {
             overallChampHtml = `
@@ -1097,7 +1182,7 @@ function displayFancyResults() {
                         <tbody class="divide-y divide-amber-200/50">
                             ${clubTotals.map((c, i) => `
                                 <tr class="hover:bg-amber-50/50 transition-colors ${i === 0 ? 'bg-white/60' : ''}">
-                                    <td class="px-6 py-3 font-black text-center text-amber-900 text-lg">${i + 1}</td>
+                                    <td class="px-6 py-3 font-black text-center text-amber-900 text-lg">${c.rank}</td>
                                     <td class="px-6 py-3 font-bold text-slate-800 text-lg">${c.club}</td>
                                     <td class="px-6 py-3 text-right font-mono font-black text-lg text-amber-700">${c.total.toFixed(3)}</td>
                                 </tr>
@@ -1163,10 +1248,11 @@ function displayFancyResults() {
             scoredAthletes = athletes.filter(a => a[scoreField] > 0);
         }
 
-        scoredAthletes.sort((a, b) => {
-            if (b[scoreField] !== a[scoreField]) return b[scoreField] - a[scoreField];
-            return 0;
-        });
+        const rankPhase = scoreField === 'comp2_totalScore' ? 'comp2' : 'comp1';
+        const rankTie = a => Accounts.phaseTieBreak(a, rankPhase, competitionSettings);
+        const rankedRows = Accounts.rankRows(scoredAthletes, a => a[scoreField], rankTie, state.manualRanks);
+        scoredAthletes = rankedRows.map(r => r.a);
+        const rankOf = new Map(rankedRows.map(r => [r.a.id, r.rank]));
 
         const tagClass = isLocked ? 'text-green-700 bg-green-100 border-green-200' : 'text-amber-700 bg-amber-100 border-amber-200';
         const tagText = isLocked ? 'Final Result' : 'Live Standings';
@@ -1215,8 +1301,7 @@ function displayFancyResults() {
                         </thead>
                         <tbody id="tbl-${cleanKey}">
                             ${scoredAthletes.map((a, i) => {
-            let computedRank = i + 1;
-            let actualRank = (state.manualRanks && state.manualRanks[a.id]) ? state.manualRanks[a.id] : computedRank;
+            let actualRank = rankOf.get(a.id);
 
             const rStyle = getRankStyle(actualRank);
             let rankBadge = actualRank;
@@ -1234,7 +1319,7 @@ function displayFancyResults() {
                     ${scoredAthletes.length === 0 ? `<div class="p-6 text-center text-slate-400 text-sm">No scores yet: ${athletes.length} athlete${athletes.length === 1 ? '' : 's'} entered in this category.</div>` : ''}
                 </div>
                 
-                ${getTeamStandingsHtml(athletes, scoreField, competitionSettings.teamCount || 5)}
+                ${getTeamStandingsHtml(athletes, scoreField, competitionSettings.teamCount || 5, rankTie)}
 
                 ${(() => {
                 let extraHtml = '';
@@ -1246,10 +1331,11 @@ function displayFancyResults() {
                     const qualifiers2 = (state.qualifiers?.comp2_all_round || []).map(id => allAthletes.find(a => a.id === id)).filter(Boolean);
                     const scored2 = qualifiers2.filter(a => a.scores?.comp2 && (a.scores.comp2.P || a.scores.comp2.R || a.scores.comp2.H));
                     if (scored2.length > 0) {
-                        scored2.sort((a, b) => {
-                            const getVal = (x, k) => Number(x.scores.comp2?.[k]?.averageScore ?? x.scores.comp2?.[k] ?? 0) || 0;
-                            return (getVal(b, 'P') + getVal(b, 'R') + getVal(b, 'H')) - (getVal(a, 'P') + getVal(a, 'R') + getVal(a, 'H'));
-                        });
+                        const getVal2 = (x, k) => Number(x.scores.comp2?.[k]?.averageScore ?? x.scores.comp2?.[k] ?? 0) || 0;
+                        const tie2 = (x) => Accounts.appTieBreak(x, 'comp2', 'P') + Accounts.appTieBreak(x, 'comp2', 'R') + Accounts.appTieBreak(x, 'comp2', 'H');
+                        const ranked2 = Accounts.rankRows(scored2, x => getVal2(x, 'P') + getVal2(x, 'R') + getVal2(x, 'H'), tie2);
+                        const rank2 = new Map(ranked2.map(r => [r.a.id, r.rank]));
+                        scored2.length = 0; ranked2.forEach(r => scored2.push(r.a));
                         const tagClass = isLocked2 ? 'text-green-700 bg-green-100 border-green-200' : 'text-amber-700 bg-amber-100 border-amber-200';
                         const tagText = isLocked2 ? 'Final Result' : 'Live Standings';
                         extraHtml += `
@@ -1268,10 +1354,11 @@ function displayFancyResults() {
                                         </thead>
                                         <tbody>
                                             ${scored2.map((a, i) => {
-                            let rankBadge = i + 1;
-                            if (i === 0) rankBadge = '🥇 1';
-                            else if (i === 1) rankBadge = '🥈 2';
-                            else if (i === 2) rankBadge = '🥉 3';
+                            const rk = rank2.get(a.id);
+                            let rankBadge = rk;
+                            if (rk === 1) rankBadge = '🥇 1';
+                            else if (rk === 2) rankBadge = '🥈 2';
+                            else if (rk === 3) rankBadge = '🥉 3';
                             const getV = (k, l) => Number(a.scores.comp2?.[k]?.averageScore ?? a.scores.comp2?.[k] ?? a.scores.comp2?.[l]?.averageScore ?? a.scores.comp2?.[l] ?? 0) || 0;
                             const pScore = getV('P', 'Pole');
                             const rScore = getV('R', 'Rope');
@@ -1305,10 +1392,10 @@ function displayFancyResults() {
                     const renderApp = (title, code, qualKey) => {
                         const quals = (state.qualifiers?.[qualKey] || []).map(id => allAthletes.find(a => a.id === id)).filter(Boolean);
                         const scored = quals.filter(a => a.scores?.comp3?.[code] || a.scores?.comp3?.[title]);
-                        scored.sort((a, b) => {
-                            const getV = (x) => Number(x.scores.comp3?.[code]?.averageScore ?? x.scores.comp3?.[code] ?? x.scores.comp3?.[title]?.averageScore ?? x.scores.comp3?.[title] ?? 0) || 0;
-                            return getV(b) - getV(a);
-                        });
+                        const getV3 = (x) => Number(x.scores.comp3?.[code]?.averageScore ?? x.scores.comp3?.[code] ?? x.scores.comp3?.[title]?.averageScore ?? x.scores.comp3?.[title] ?? 0) || 0;
+                        const ranked3 = Accounts.rankRows(scored, getV3, x => Accounts.appTieBreak(x, 'comp3', code));
+                        const rank3 = new Map(ranked3.map(r => [r.a.id, r.rank]));
+                        scored.length = 0; ranked3.forEach(r => scored.push(r.a));
                         if (scored.length === 0) return '';
                         return `<div class="mt-4 border border-slate-200 rounded-xl bg-white shadow-sm overflow-hidden">
                                 <div class="bg-slate-50 border-b border-slate-100 px-4 py-3 flex justify-between items-center">
@@ -1324,10 +1411,11 @@ function displayFancyResults() {
                                         </thead>
                                         <tbody class="divide-y divide-slate-100">
                                             ${scored.map((a, i) => {
-                            let rankBadge = i + 1;
-                            if (i === 0) rankBadge = '🥇 1';
-                            else if (i === 1) rankBadge = '🥈 2';
-                            else if (i === 2) rankBadge = '🥉 3';
+                            const rk = rank3.get(a.id);
+                            let rankBadge = rk;
+                            if (rk === 1) rankBadge = '🥇 1';
+                            else if (rk === 2) rankBadge = '🥈 2';
+                            else if (rk === 3) rankBadge = '🥉 3';
                             const appScore = Number(a.scores.comp3?.[code]?.averageScore ?? a.scores.comp3?.[code] ?? a.scores.comp3?.[title]?.averageScore ?? a.scores.comp3?.[title] ?? 0) || 0;
                             return `<tr class="hover:bg-slate-50 transition-colors">
                                                 <td class="px-4 py-3 font-black text-slate-800">${rankBadge}</td>
@@ -3336,42 +3424,8 @@ async function submitRegistration(compId, config, groups) {
             consent: { version: CONSENT_VERSION, at: Date.now(), by: currentUser.uid }
         });
 
-        const compRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, compId);
-        const compSnap = await getDoc(compRef);
-        if (compSnap.exists()) {
-            const compData = tidyComp(compSnap.data());
-            let currentAthletes = compData.allAthletes || [];
-            
-            // Remove previous entries for this club to prevent duplicates when editing
-            currentAthletes = currentAthletes.filter(a => {
-                const t = a.team || '';
-                return !(t === clubName || t.startsWith(clubName + ' '));
-            });
-
-            let currentMaxId = currentAthletes.length > 0 ? Math.max(...currentAthletes.map(a => a.id)) : -1;
-
-            athletesToSubmit.forEach(a => {
-                currentMaxId++;
-                const newLiveAthlete = {
-                    id: currentMaxId,
-                    name: a.name,
-                    team: a.team,
-                    agegroup: a.agegroup,
-                    gender: a.gender,
-                    scores: { comp1: {}, comp2: {}, comp3: {} }
-                };
-
-                // Competition files are public, so no email or date of birth goes in. Players link
-                // the result to their account through their profile instead.
-                if (compData.competitionSettings.type === 'invitational') {
-                    newLiveAthlete.apparatus = a.apparatus;
-                    newLiveAthlete['best-championship'] = 'No';
-                }
-                currentAthletes.push(newLiveAthlete);
-            });
-
-            await setDoc(compRef, { allAthletes: currentAthletes }, { merge: true });
-        }
+        // Clubs never write into the competition itself: the organiser imports
+        // registrations from the dashboard ("Import entries"), see importRegistrations().
 
         if (userProfile && userProfile.role === 'team') {
             const updatedRoster = userProfile.roster || [];
@@ -3399,6 +3453,97 @@ async function submitRegistration(compId, config, groups) {
         err.classList.remove('hidden');
         btn.disabled = false;
         btn.textContent = "Submit entry";
+    }
+}
+// --- Import registrations into the competition (owner / admin) ---
+// Clubs submit to the registrations collection only. The organiser pulls them in here.
+// Re-importing never duplicates: imported registration ids are remembered on the competition,
+// and athletes already entered (same name, team, category, apparatus) are skipped.
+let pendingRegistrations = [];
+let pendingRegKey = '';
+// Apparatus only tells entries apart in invitational events (one entry per apparatus).
+const regAthleteKey = (a, isInv) => [Accounts.norm(a.name), Accounts.norm(a.team), a.agegroup || '', a.gender || '', isInv ? (a.apparatus || '').toLowerCase() : ''].join('|');
+const hasAnyScore = (a) => ['comp1', 'comp2', 'comp3'].some(c => a.scores?.[c] && Object.keys(a.scores[c]).length);
+
+async function refreshPendingRegistrations(force = false) {
+    const btn = document.getElementById('import-entries-btn');
+    if (!btn) return;
+    const canImport = currentCompetitionId && (document.body.classList.contains('is-owner') || document.body.classList.contains('is-admin'));
+    if (!canImport || Scorebook.isScorebook(currentCompetitionData || {})) { btn.classList.add('hidden'); return; }
+    const key = `${currentCompetitionId}|${(currentCompetitionData?.importedRegistrations || []).length}`;
+    if (!force && key === pendingRegKey) return;
+    pendingRegKey = key;
+    try {
+        const snap = await getDocs(query(collection(db, `/artifacts/${__app_id}/public/data/registrations`), where('competitionId', '==', currentCompetitionId)));
+        const done = new Set(currentCompetitionData?.importedRegistrations || []);
+        pendingRegistrations = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+            .filter(r => !done.has(r.id))
+            .sort((x, y) => (x.submittedAt?.toMillis?.() || 0) - (y.submittedAt?.toMillis?.() || 0));
+        const n = pendingRegistrations.reduce((t, r) => t + (r.athletes?.length || 0), 0);
+        btn.textContent = `Import entries (${n})`;
+        btn.classList.toggle('hidden', pendingRegistrations.length === 0);
+    } catch (e) {
+        console.warn('Could not read registrations', e);
+        btn.classList.add('hidden');
+    }
+}
+
+async function importRegistrations() {
+    await refreshPendingRegistrations(true);
+    if (!pendingRegistrations.length) { window.omToast?.('No new entries to import.', 'ok'); return; }
+    const compRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, currentCompetitionId);
+
+    // Work out the change against the current doc; the same function runs inside the transaction.
+    const plan = (data) => {
+        const done = new Set(data.importedRegistrations || []);
+        let list = [...(data.allAthletes || [])];
+        const isInv = data.competitionSettings?.type === 'invitational';
+        let maxId = Math.max(-1, ...list.map(a => Number(a.id)).filter(n => !isNaN(n)));
+        let added = 0, replaced = 0, skipped = 0;
+        pendingRegistrations.forEach(reg => {
+            if (done.has(reg.id)) return;
+            const key = (a) => regAthleteKey(a, isInv);
+            const incoming = new Set((reg.athletes || []).map(key));
+            // A club's newer entry replaces its earlier imported one, but only unscored athletes that
+            // came from a registration are ever removed (never manual or scored entries).
+            const before = list.length;
+            list = list.filter(a => !(a.fromRegistration && a.fromClub === reg.clubName && !incoming.has(key(a)) && !hasAnyScore(a)));
+            replaced += before - list.length;
+            const existing = new Set(list.map(key));
+            (reg.athletes || []).forEach(a => {
+                if (existing.has(key(a))) { skipped++; return; }
+                maxId++;
+                const entry = { id: maxId, name: a.name, team: a.team, agegroup: a.agegroup, gender: a.gender, scores: { comp1: {}, comp2: {}, comp3: {} }, fromRegistration: reg.id, fromClub: reg.clubName };
+                // Competition files are public, so no email or date of birth goes in.
+                if (isInv) { entry.apparatus = a.apparatus; entry['best-championship'] = 'No'; }
+                list.push(entry);
+                existing.add(key(a));
+                added++;
+            });
+            done.add(reg.id);
+        });
+        return { list, done: [...done], added, replaced, skipped };
+    };
+
+    const preview = plan(currentCompetitionData || {});
+    const msg = `Import ${pendingRegistrations.length} registration(s)?\n\n• ${preview.added} new athlete(s) will be added\n• ${preview.skipped} already entered (skipped)` +
+        (preview.replaced ? `\n• ${preview.replaced} unscored athlete(s) from a club's earlier entry will be replaced by its newer entry` : '');
+    if (!confirm(msg)) return;
+
+    try {
+        const res = await runTransaction(db, async (tx) => {
+            const snap = await tx.get(compRef);
+            if (!snap.exists()) throw new Error('Competition not found');
+            const p = plan(snap.data());
+            p.list.forEach(computeTotals);
+            tx.update(compRef, { allAthletes: p.list, importedRegistrations: p.done });
+            return p;
+        });
+        window.omToast?.(`Imported: ${res.added} added, ${res.skipped} already entered${res.replaced ? `, ${res.replaced} replaced` : ''}.`, 'ok');
+        pendingRegKey = '';
+    } catch (e) {
+        console.error('Import failed', e);
+        window.omToast?.('Entries were not imported. Only the organiser or admin can import. Try again.', 'error');
     }
 }
 // --- End Registration Logic ---
@@ -3686,9 +3831,13 @@ function buildGroupSelectionDashboard() {
     let dbStateChanged = false;
     const isAdmin = document.body.classList.contains('is-admin');
 
+    // Assigned scorers (not owner/admin) see only the categories they score.
+    const scorerOnly = document.body.classList.contains('is-scorer') && !isAdmin && !document.body.classList.contains('is-owner');
+
     sortedGroups.forEach(groupKey => {
         const state = competitionState[groupKey];
         if (!state) return;
+        if (scorerOnly && !isAssignedScorer(groupKey) && !isAssignedScorer(groupKey.replace(/ \(Comp [23]\)$/, ''))) return;
 
         if (groupKey.startsWith('Best Player - ')) {
             hasBestPlayerGroups = true;
@@ -4382,6 +4531,7 @@ async function initializeAppWithAuth() {
     const app = initializeApp(__firebase_config);
     db = getFirestore(app);
     auth = getAuth(app);
+    useLocalEmulators(db, auth);
     Accounts.initAccounts({
         db, appId: __app_id,
         getUser: () => currentUser,
@@ -4415,6 +4565,7 @@ async function initializeAppWithAuth() {
 
     onAuthStateChanged(auth, async user => {
         currentUser = user;
+        if (currentCompetitionId) watchPrivateConfig(currentCompetitionId);
         if (unsubscribeUser) {
             unsubscribeUser();
             unsubscribeUser = null;
@@ -4643,6 +4794,7 @@ function selectCompetition(competitionId, opts = {}) {
     if (!competitionId) { Hub.closeDisplay(); currentCompetitionData = null; }
     currentCompetitionId = competitionId;
     if (unsubscribeCompetition) unsubscribeCompetition();
+    watchPrivateConfig(competitionId);
 
     if (competitionId) {
         loadingOverlay.style.display = 'flex';
@@ -4658,6 +4810,7 @@ function selectCompetition(competitionId, opts = {}) {
                 allAthletes = data.allAthletes || [];
                 competitionSettings = data.competitionSettings || {};
                 competitionState = data.competitionState || {};
+                applyPrivateConfig();
 
                 // Admin scorebook competitions have their own screen (direct final scores, no judges).
                 if (Scorebook.isScorebook(data)) {
@@ -4709,6 +4862,7 @@ function selectCompetition(competitionId, opts = {}) {
                 }
 
                 fetchAllTeamRosters();
+                refreshPendingRegistrations();
 
                 refreshAllCalculationsAndDisplays();
                 loadingOverlay.style.display = 'none';
@@ -4740,7 +4894,10 @@ document.addEventListener('comp-card-click', (e) => {
         const isUpcoming = sortDate && sortDate > todayStr;
 
         if (isUpcoming && !isAdmin && !isOwner) {
-            alert("This competition hasn't started yet. Only the organizer and admins can view the dashboard.");
+            // Assigned scorers can read the private config; everyone else is told to wait.
+            if (!currentUser) { alert("This competition hasn't started yet. Only the organizer, scorers and admins can view the dashboard."); return; }
+            getDoc(privateConfigRef(compId)).then(() => selectCompetition(compId)).catch(() =>
+                alert("This competition hasn't started yet. Only the organizer, scorers and admins can view the dashboard."));
             return;
         }
         selectCompetition(compId);
@@ -5049,6 +5206,11 @@ document.body.addEventListener('click', async (e) => {
         return;
     }
 
+    if (target.closest('#import-entries-btn')) {
+        importRegistrations();
+        return;
+    }
+
     if (target.closest('#manage-scorers-dash-btn')) {
         promptSecurityCode(() => {
             renderManageScorersModal();
@@ -5070,11 +5232,10 @@ document.body.addEventListener('click', async (e) => {
         const selectedGroups = Array.from(document.querySelectorAll('.scorer-group-cb:checked')).map(cb => cb.value);
         if (selectedGroups.length === 0) { alert("Please select at least one group."); return; }
 
-        if (!competitionSettings) competitionSettings = {};
-        if (!competitionSettings.scorers) competitionSettings.scorers = {};
-        competitionSettings.scorers[email] = selectedGroups;
+        const scorers = { ...(competitionSettings?.scorers || {}), [email]: selectedGroups };
 
-        saveStateToFirestore({ competitionSettings }).then(() => {
+        savePrivateConfig({ scorers }).then((ok) => {
+            if (!ok) return;
             emailInput.value = '';
             document.querySelectorAll('.scorer-group-cb').forEach(cb => cb.checked = false);
             renderScorersList();
@@ -5087,8 +5248,9 @@ document.body.addEventListener('click', async (e) => {
         const email = removeScorerBtn.dataset.email;
         if (confirm(`Remove scorer ${email}?`)) {
             if (competitionSettings && competitionSettings.scorers) {
-                delete competitionSettings.scorers[email];
-                saveStateToFirestore({ competitionSettings }).then(() => {
+                const scorers = { ...competitionSettings.scorers };
+                delete scorers[email];
+                savePrivateConfig({ scorers }).then(() => {
                     renderScorersList();
                 });
             }
@@ -5111,9 +5273,11 @@ document.body.addEventListener('click', async (e) => {
 
             const compsRef = collection(db, `/artifacts/${__app_id}/public/data/competitions`);
             const q = query(compsRef, where("name", "==", competitionName));
-            const querySnapshot = await getDocs(q);
+            // Non-admins may not run this query under the list rule; fall back to the competitions they can see.
+            const nameTaken = await getDocs(q).then(s => !s.empty)
+                .catch(() => competitions.some(c => (c.name || '').trim().toLowerCase() === competitionName.toLowerCase()));
 
-            if (!querySnapshot.empty) {
+            if (nameTaken) {
                 setupError.textContent = "A competition with this name already exists.";
                 setupError.classList.remove('hidden');
                 btn.disabled = false;
@@ -5150,9 +5314,7 @@ document.body.addEventListener('click', async (e) => {
             const commonSettings = {
                 teamSize: parseInt(teamMaxSizeInput.value) || 6,
                 teamCount: parseInt(teamCountScoresInput.value) || 5,
-                passcode: passcode,
                 overallChampionship: document.getElementById('setup-overall-champ').checked,
-                scorers: {},
                 groups: groupsToSave
             };
 
@@ -5223,6 +5385,8 @@ document.body.addEventListener('click', async (e) => {
             const newComp = { name: competitionName, organizerName: organizerName, startDate: startDate, endDate: endDate, ownerId: currentUser.uid, createdAt: serverTimestamp(), allAthletes: [], competitionSettings: settings, competitionState: state, imageUrl: competitionImageBase64, published: publishCompCheckbox.checked, isArchived: false, isFeatured: false, level: compLevel, state: compState, district: compDistrict, mode: compMode, official: OFFICIAL_ROLES.includes(userProfile?.role) || currentUser.email === ADMIN_EMAIL, organizerRole: currentUser.email === ADMIN_EMAIL ? 'admin' : (userProfile?.role || '') };
 
             const newDocRef = await addDoc(collection(db, `/artifacts/${__app_id}/public/data/competitions`), newComp);
+            // Passcode and scorers live in the private config doc, never in the public competition.
+            await setDoc(privateConfigRef(newDocRef.id), { passcode, scorers: {}, scorerEmails: [] });
             window.omToast?.(newComp.published ? 'Competition created and published.' : 'Competition created. Press Publish when you want it on the home page.', 'ok');
             selectCompetition(newDocRef.id);
         } catch (error) {
@@ -5321,18 +5485,21 @@ document.body.addEventListener('click', async (e) => {
             scoreField = 'comp2_totalScore';
         }
 
-        const scoredAthletes = athletes.filter(a => a[scoreField] > 0);
-        scoredAthletes.sort((a, b) => b[scoreField] - a[scoreField]);
+        // Automatic ranks (score, then tie-break, else shared) from the shared ranking function.
+        const rankPhase = scoreField === 'comp2_totalScore' ? 'comp2' : 'comp1';
+        const autoRows = Accounts.rankRows(athletes, a => a[scoreField], a => Accounts.phaseTieBreak(a, rankPhase, competitionSettings));
+        const scoredAthletes = autoRows.map(r => r.a);
+        const autoRank = new Map(autoRows.map(r => [r.a.id, r.rank]));
 
         tbody.innerHTML = scoredAthletes.map((a, i) => {
-            const defaultRank = i + 1;
+            const defaultRank = autoRank.get(a.id);
             const manualRank = (state.manualRanks && state.manualRanks[a.id]) ? state.manualRanks[a.id] : defaultRank;
             return `
                 <tr>
                     <td class="px-4 py-2 font-medium">${a.name}</td>
                     <td class="px-4 py-2 text-right font-mono" data-score="${a[scoreField]}">${a[scoreField].toFixed(3)}</td>
                     <td class="px-4 py-2">
-                        <input type="number" min="1" class="manual-rank-input w-full text-center border rounded p-1" data-id="${a.id}" value="${manualRank}">
+                        <input type="number" min="1" class="manual-rank-input w-full text-center border rounded p-1" data-id="${a.id}" data-auto="${defaultRank}" value="${manualRank}">
                     </td>
                 </tr>
             `;
@@ -5355,9 +5522,10 @@ document.body.addEventListener('click', async (e) => {
             const row = input.closest('tr');
             const score = parseFloat(row.querySelector('td[data-score]').dataset.score);
             ranksArray.push({
-                id: parseInt(input.dataset.id),
+                id: /^\d+$/.test(input.dataset.id) ? parseInt(input.dataset.id) : input.dataset.id,
                 score: score,
-                rank: parseInt(input.value) || 1
+                rank: parseInt(input.value) || 1,
+                auto: parseInt(input.dataset.auto) || 0
             });
         });
 
@@ -5380,9 +5548,10 @@ document.body.addEventListener('click', async (e) => {
         }
 
         if (valid) {
+            // Keep only ranks the admin changed; the rest are re-ranked around them automatically.
             const newManualRanks = {};
             ranksArray.forEach(item => {
-                newManualRanks[item.id] = item.rank;
+                if (item.rank !== item.auto) newManualRanks[item.id] = item.rank;
             });
 
             competitionState[editRanksGroupKey].manualRanks = newManualRanks;
@@ -5689,6 +5858,7 @@ document.body.addEventListener('click', async (e) => {
     if (permDeleteBtn) {
         e.stopPropagation();
         if (confirm("Permanently delete this competition? This CANNOT be undone.")) {
+            await deleteDoc(privateConfigRef(permDeleteBtn.dataset.id)).catch(() => {});
             await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, permDeleteBtn.dataset.id));
         }
     }
@@ -6139,13 +6309,14 @@ document.body.addEventListener('click', async (e) => {
         const eventName = { P: 'Pole', R: 'Rope', H: 'Hanging' }[currentScoring.eventType];
         modalTitle.textContent = `Scoring ${eventName} (${currentScoring.scoreType.replace('comp', 'Comp ')}) - ${athlete.name}`;
         const scoreData = athlete.scores?.[currentScoring.scoreType]?.[currentScoring.eventType];
-        Object.keys(modalInputs).forEach(k => modalInputs[k].value = '');
+        Object.keys(modalInputs).forEach(k => { modalInputs[k].value = ''; modalInputs[k].classList.remove('border-red-500'); });
+        document.getElementById('modal-error').classList.add('hidden');
         if (scoreData) {
-            modalInputs.j1.value = scoreData.jScores?.[0] || ''; modalInputs.j2.value = scoreData.jScores?.[1] || '';
-            modalInputs.j3.value = scoreData.jScores?.[2] || '';
+            modalInputs.j1.value = scoreData.jScores?.[0] ?? ''; modalInputs.j2.value = scoreData.jScores?.[1] ?? '';
+            modalInputs.j3.value = scoreData.jScores?.[2] ?? '';
             if (format !== '3_judge') {
-                modalInputs.j4.value = scoreData.jScores?.[3] || '';
-                modalInputs.superior.value = scoreData.superior || '';
+                modalInputs.j4.value = scoreData.jScores?.[3] ?? '';
+                modalInputs.superior.value = scoreData.superior ?? '';
             }
             modalInputs.time.value = scoreData.time || '';
             modalInputs.deductions.value = scoreData.deductions || '0';
@@ -6562,6 +6733,33 @@ document.getElementById('modal-save-btn').addEventListener('click', () => {
     const state = competitionState[groupKey];
     const format = state?.judgeFormat || 'standard';
 
+    // Validate before saving: judges 0–10 (max 2 decimals), penalties and time not negative.
+    const errEl = document.getElementById('modal-error');
+    const judgeKeys = format === '3_judge' ? ['j1', 'j2', 'j3'] : ['j1', 'j2', 'j3', 'j4', 'superior'];
+    const judgeName = { j1: format === '3_judge' ? 'J1 / Superior' : 'Judge 1', j2: 'Judge 2', j3: 'Judge 3', j4: 'Judge 4', superior: 'Superior' };
+    Object.values(modalInputs).forEach(el => el.classList.remove('border-red-500'));
+    const fail = (key, msg) => {
+        errEl.textContent = msg;
+        errEl.classList.remove('hidden');
+        modalInputs[key].classList.add('border-red-500');
+        modalInputs[key].focus();
+    };
+    const allBlank = judgeKeys.every(k => modalInputs[k].value.trim() === '');
+    if (!allBlank) {
+        for (const k of judgeKeys) {
+            const raw = modalInputs[k].value.trim();
+            const v = Number(raw);
+            if (raw === '') return fail(k, `${judgeName[k]}: enter a score.`);
+            if (isNaN(v) || v < 0 || v > 10) return fail(k, `${judgeName[k]}: score must be between 0 and 10.`);
+            if (!/^(\d+(\.\d{0,2})?|\.\d{1,2})$/.test(raw)) return fail(k, `${judgeName[k]}: use at most 2 decimal places.`);
+        }
+    }
+    const timeRaw = modalInputs.time.value.trim();
+    if (timeRaw !== '' && (isNaN(Number(timeRaw)) || Number(timeRaw) < 0)) return fail('time', 'Time cannot be negative.');
+    const dedRaw = modalInputs.deductions.value.trim();
+    if (dedRaw !== '' && (isNaN(Number(dedRaw)) || Number(dedRaw) < 0)) return fail('deductions', 'Penalties cannot be negative.');
+    errEl.classList.add('hidden');
+
     const scores = calculateScores({
         j1: parseFloat(modalInputs.j1.value), j2: parseFloat(modalInputs.j2.value),
         j3: parseFloat(modalInputs.j3.value), j4: parseFloat(modalInputs.j4.value),
@@ -6874,6 +7072,7 @@ if (registerCompId) {
     const app = initializeApp(__firebase_config);
     db = getFirestore(app);
     auth = getAuth(app);
+    useLocalEmulators(db, auth);
     Accounts.initAccounts({
         db, appId: __app_id,
         getUser: () => currentUser,

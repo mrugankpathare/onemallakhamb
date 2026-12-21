@@ -1,0 +1,15 @@
+import { test, before, after } from 'node:test';
+import fs from 'node:fs';
+import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
+import { doc, setDoc, getDoc, addDoc, collection } from 'firebase/firestore';
+const RULES = fs.readFileSync(new URL('../firestore.stage1.rules', import.meta.url), 'utf8');
+const C = 'artifacts/mallakkhamb/public/data/competitions/c1';
+let env;
+before(async () => { env = await initializeTestEnvironment({ projectId: 'demo-s1', firestore: { rules: RULES, host: '127.0.0.1', port: 8085 } });
+  await env.withSecurityRulesDisabled(async c => setDoc(doc(c.firestore(), C), { ownerId: 'o', published: true })); });
+after(async () => env?.cleanup());
+const as = (u, e) => env.authenticatedContext(u, { email: e }).firestore();
+test('stage 1: old client flow (club writes into competition) still works', () => assertSucceeds(setDoc(doc(as('club', 'c@x.com'), C), { allAthletes: [] }, { merge: true })));
+test('stage 1: owner can write private config', () => assertSucceeds(setDoc(doc(as('o', 'o@x.com'), C + '/private/config'), { passcode: '1', scorers: {}, scorerEmails: [] })));
+test('stage 1: guest cannot read private config', () => assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), C + '/private/config'))));
+test('stage 1: random user cannot read private config', () => assertFails(getDoc(doc(as('r', 'r@x.com'), C + '/private/config'))));

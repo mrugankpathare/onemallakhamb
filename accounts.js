@@ -113,12 +113,52 @@ function hangingEligible(a, settings) {
 const phaseTotal = (a, phase, settings) =>
     appScore(a, phase, 'P') + appScore(a, phase, 'R') + (hangingEligible(a, settings) ? appScore(a, phase, 'H') : 0);
 
-function rankList(list, scoreFn, manualRanks) {
-    return list
-        .map(a => ({ a, score: scoreFn(a) }))
+// Tie-break rule = the tieBreakerScore saved with each score by calculateScores() in app.js:
+// 3-judge = Judge 1 (the superior); 5-judge = average of the middle three of five before penalties (scores saved before Dec 2026 hold (superior + average) / 2).
+export const appTieBreak = (a, phase, code) => {
+    const s = a?.scores?.[phase];
+    if (!s) return 0;
+    const l = LONG[code];
+    return Number(s[code]?.tieBreakerScore ?? s[l]?.tieBreakerScore ?? s[l.toLowerCase()]?.tieBreakerScore) || 0;
+};
+// Summed over the same apparatus that count towards the total.
+export const phaseTieBreak = (a, phase, settings) =>
+    appTieBreak(a, phase, 'P') + appTieBreak(a, phase, 'R') + (hangingEligible(a, settings) ? appTieBreak(a, phase, 'H') : 0);
+
+const milli = (x) => Math.round((Number(x) || 0) * 1000);
+
+/**
+ * THE ranking function. Every results view (results page, home podium, medal table,
+ * big screen, player records, team championships) ranks through this.
+ * Sort by score, then tie-break; rows equal on both share the place (1, 1, 3).
+ * manualRanks (admin "Edit Ranks") fix a row's place; the other rows are re-ranked
+ * around them so a manual rank never silently duplicates an automatic one.
+ * @returns Array<{a, score, tie, rank}> best-first, unscored rows dropped.
+ */
+export function rankRows(list, scoreFn, tieFn = null, manualRanks = null) {
+    const rows = list
+        .map(a => ({ a, score: scoreFn(a), tie: tieFn ? tieFn(a) : 0 }))
         .filter(x => x.score > 0)
-        .sort((x, y) => y.score - x.score)
-        .map((x, i) => ({ ...x, rank: Number(manualRanks?.[x.a.id]) || (i + 1) }));
+        .sort((x, y) => (milli(y.score) - milli(x.score)) || (milli(y.tie) - milli(x.tie)));
+    const manualOf = (r) => { const m = Number(manualRanks?.[r.a?.id]); return m > 0 ? m : 0; };
+    const fixed = rows.map(manualOf).filter(Boolean);
+    let placed = 0, prev = null;
+    rows.forEach(r => {
+        if (manualOf(r)) { r.rank = manualOf(r); return; }
+        if (prev && milli(prev.score) === milli(r.score) && milli(prev.tie) === milli(r.tie)) {
+            r.rank = prev.rank;
+        } else {
+            let c = placed + 1;
+            for (;;) { const need = placed + fixed.filter(m => m <= c).length + 1; if (need > c) c = need; else break; }
+            r.rank = c;
+        }
+        placed++; prev = r;
+    });
+    return rows.sort((x, y) => x.rank - y.rank || (milli(y.score) - milli(x.score)) || (milli(y.tie) - milli(x.tie)));
+}
+
+function rankList(list, scoreFn, manualRanks, tieFn = null) {
+    return rankRows(list, scoreFn, tieFn, manualRanks);
 }
 
 const titleCase = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : 'Unknown';
@@ -133,9 +173,7 @@ const close = (x, y) => Math.abs(x - y) < 1e-9;
 
 /** Ranks with shared places for equal scores: 1, 1, 3 … */
 export function rankShared(list, scoreFn) {
-    const rows = list.map(a => ({ a, score: scoreFn(a) })).filter(x => x.score > 0).sort((x, y) => y.score - x.score);
-    rows.forEach((r, i) => { r.rank = (i > 0 && close(r.score, rows[i - 1].score)) ? rows[i - 1].rank : i + 1; });
-    return rows;
+    return rankRows(list, scoreFn);
 }
 
 /** Single source of truth for scorebook rankings — used by the results screen AND the medal tally. */
@@ -216,10 +254,10 @@ export function competitionResults(comp) {
 
         if (isInv) {
             if (gk.startsWith('Best Player')) {
-                push(rankList(members, a => phaseTotal(a, 'comp2', settings), st.manualRanks), 'Best Player', gk, !!st.comp2_locked);
+                push(rankList(members, a => phaseTotal(a, 'comp2', settings), st.manualRanks, a => phaseTieBreak(a, 'comp2', settings)), 'Best Player', gk, !!st.comp2_locked);
             } else {
                 const app = gk.split(' / ')[2] || 'Individual';
-                push(rankList(members, a => phaseTotal(a, 'comp1', settings), st.manualRanks), app, gk, st.phase !== 'comp1_scoring');
+                push(rankList(members, a => phaseTotal(a, 'comp1', settings), st.manualRanks, a => phaseTieBreak(a, 'comp1', settings)), app, gk, st.phase !== 'comp1_scoring');
             }
             return;
         }
@@ -231,11 +269,11 @@ export function competitionResults(comp) {
             if (c2 || st.comp2_declared) {
                 const q = st.qualifiers?.comp2_all_round;
                 const pool = q ? members.filter(a => q.includes(a.id)) : members;
-                push(rankList(pool, a => phaseTotal(a, 'comp2', settings), st.comp2_declared ? st.manualRanks : null),
+                push(rankList(pool, a => phaseTotal(a, 'comp2', settings), st.comp2_declared ? st.manualRanks : null, a => phaseTieBreak(a, 'comp2', settings)),
                     'All-Round', gk, !!(c2?.comp2_locked || st.comp2_locked));
             }
         } else {
-            push(rankList(members, a => phaseTotal(a, 'comp1', settings), st.manualRanks), 'Individual', gk, st.phase !== 'comp1_scoring');
+            push(rankList(members, a => phaseTotal(a, 'comp1', settings), st.manualRanks, a => phaseTieBreak(a, 'comp1', settings)), 'Individual', gk, st.phase !== 'comp1_scoring');
         }
 
         const c3 = state[`${gk} (Comp 3)`];
@@ -243,7 +281,7 @@ export function competitionResults(comp) {
             [['Pole', 'P', 'comp3_pole'], ['Rope', 'R', 'comp3_rope'], ['Hanging', 'H', 'comp3_hanging']].forEach(([title, code, qk]) => {
                 const q = st.qualifiers?.[qk] || [];
                 const pool = members.filter(a => q.includes(a.id));
-                push(rankList(pool, a => appScore(a, 'comp3', code), null), `${title} Final`, gk, !!c3.comp3_locked);
+                push(rankList(pool, a => appScore(a, 'comp3', code), null, a => appTieBreak(a, 'comp3', code)), `${title} Final`, gk, !!c3.comp3_locked);
             });
         }
     });
@@ -338,15 +376,25 @@ export function findSuggestions(competitions, keys) {
 /** Patch athlete entries of one competition atomically. mutate(entry) → true if changed. */
 export async function patchEntries(compId, mutate) {
     const ref = doc(ctx.db, path('competitions'), compId);
-    return runTransaction(ctx.db, async (tx) => {
-        const snap = await tx.get(ref);
-        if (!snap.exists()) throw new Error('Competition not found');
-        const list = snap.data().allAthletes || [];
-        let changed = 0;
-        list.forEach(a => { if (mutate(a)) changed++; });
-        if (changed) tx.update(ref, { allAthletes: list });
-        return changed;
-    });
+    try {
+        return await runTransaction(ctx.db, async (tx) => {
+            const snap = await tx.get(ref);
+            if (!snap.exists()) throw new Error('Competition not found');
+            const list = snap.data().allAthletes || [];
+            let changed = 0;
+            list.forEach(a => { if (mutate(a)) changed++; });
+            if (changed) tx.update(ref, { allAthletes: list });
+            return changed;
+        });
+    } catch (e) {
+        // Only the organiser, admin or a scorer may change a competition (Firestore rules).
+        if (e?.code === 'permission-denied') {
+            const err = new Error('Only the organiser or the admin can change results in this competition. The request stays open for them.');
+            err.code = 'permission-denied';
+            throw err;
+        }
+        throw e;
+    }
 }
 
 const stampEntry = (a, account) => {
@@ -420,15 +468,21 @@ export async function claimEntry(compId, athleteId) {
     if (!sug) throw new Error('This entry cannot be claimed by your account.');
 
     if (sug.strong) {
-        // Same DOB + approved member of the same team: link instantly.
-        const n = await patchEntries(compId, a => {
-            if (String(a.id) !== String(athleteId) || a.uid) return false;
-            stampEntry(a, { uid: user.uid, omId: profile.omId, email: user.email });
-            return true;
-        });
-        if (!n) throw new Error('Someone already linked this entry.');
-        await audit('ENTRY_LINKED_AUTO', `${profile.name} linked to "${athlete.name}" in ${comp.name}`, { competitionId: compId });
-        return 'linked';
+        // Same DOB + approved member of the same team: link instantly (when the rules allow this account
+        // to write the competition; otherwise it becomes a request below).
+        let n = -1;
+        try {
+            n = await patchEntries(compId, a => {
+                if (String(a.id) !== String(athleteId) || a.uid) return false;
+                stampEntry(a, { uid: user.uid, omId: profile.omId, email: user.email });
+                return true;
+            });
+        } catch (e) { if (e.code !== 'permission-denied') throw e; }
+        if (n === 0) throw new Error('Someone already linked this entry.');
+        if (n > 0) {
+            await audit('ENTRY_LINKED_AUTO', `${profile.name} linked to "${athlete.name}" in ${comp.name}`, { competitionId: compId });
+            return 'linked';
+        }
     }
 
     // Otherwise ask the team (or admin) to confirm.

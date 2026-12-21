@@ -1,0 +1,1 @@
+{"firestore":{"rules":"firestore.stage1.rules"},"emulators":{"firestore":{"port":8085},"ui":{"enabled":false}}}

@@ -1,0 +1,16 @@
+{
+  "name": "onemallakhamb-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:rules": "firebase emulators:exec --only firestore --project demo-mallakkhamb --config ../firebase.json \"node --test rules.test.mjs\"",
+    "test:stage1": "firebase emulators:exec --only firestore --project demo-s1 --config ../firebase.stage1.json \"node --test stage1.test.mjs\"",
+    "test:unit": "node --test ranking.test.mjs"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^3.0.4",
+    "firebase": "^10.12.2",
+    "firebase-admin": "^12.7.0",
+    "firebase-tools": "^13.29.0"
+  }
+}

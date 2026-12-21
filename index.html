@@ -62,16 +62,16 @@
     <!-- Bump ?v= here, on style.css and on the main script whenever any file changes, so nobody gets a stale mix. -->
     <script type="importmap">
         { "imports": {
-            "./locations.js": "./locations.js?v=20261219a",
-            "./names.js": "./names.js?v=20261219a",
-            "./accounts.js": "./accounts.js?v=20261219a",
-            "./hub.js": "./hub.js?v=20261219a",
-            "./display.js": "./display.js?v=20261219a",
-            "./scorebook.js": "./scorebook.js?v=20261219a"
+            "./locations.js": "./locations.js?v=20261220a",
+            "./names.js": "./names.js?v=20261220a",
+            "./accounts.js": "./accounts.js?v=20261220a",
+            "./hub.js": "./hub.js?v=20261220a",
+            "./display.js": "./display.js?v=20261220a",
+            "./scorebook.js": "./scorebook.js?v=20261220a"
         } }
     </script>
-    <link rel="stylesheet" href="style.css?v=20261219a">
-    <script src="site.js?v=20261219a" defer></script>
+    <link rel="stylesheet" href="style.css?v=20261220a">
+    <script src="site.js?v=20261220a" defer></script>
 </head>
 
 <body class="flex flex-col min-h-screen">
@@ -726,6 +726,7 @@
                         </div>
                         <div class="flex flex-wrap gap-2 items-center owner-controls">
                             <button id="setup-registration-btn" class="om-btn om-btn--ghost om-btn--sm">Registration link</button>
+                            <button id="import-entries-btn" class="om-btn om-btn--primary om-btn--sm hidden" title="Add athletes that clubs sent through the registration link">Import entries</button>
                             <button id="manage-scorers-dash-btn" class="om-btn om-btn--ghost om-btn--sm">Manage scorers</button>
                             <button id="edit-comp-btn" class="om-btn om-btn--ghost om-btn--sm">Edit details</button>
                             <button id="publish-toggle-btn" class="om-btn om-btn--sm"></button>
@@ -949,7 +950,7 @@
                         </svg>
                     </div>
                     <h1 class="text-2xl font-bold text-slate-800 dark:text-slate-100 mb-2">Entry received</h1>
-                    <p class="text-slate-500 dark:text-slate-400 mb-6">Your athletes are entered in this competition. Any new names were added to your team roster.</p>
+                    <p class="text-slate-500 dark:text-slate-400 mb-6">Your entry has been sent to the organiser, who adds it to the competition. Any new names were added to your team roster.</p>
                 </div>
 
                 <div id="reg-form-container" class="hidden">
@@ -1408,7 +1409,8 @@
                     </div>
                 </div>
             </div>
-            <div class="p-6 bg-slate-50 dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+            <div class="p-6 bg-slate-50 dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 flex justify-end items-center gap-4">
+                <p id="modal-error" class="hidden text-sm font-bold text-red-600 mr-auto" role="alert"></p>
                 <button id="modal-save-btn"
                     class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-8 rounded-xl shadow-md dark:shadow-none transition-colors">Save
                     Score</button>
@@ -1774,7 +1776,7 @@
         </div>
     </footer>
 
-    <script type="module" src="app.js?v=20261219a"></script>
+    <script type="module" src="app.js?v=20261220a"></script>
 
     <datalist id="om-state-list"></datalist>
     <datalist id="om-district-list"></datalist>
