@@ -133,6 +133,19 @@
             el.dataset.omPress = '1'; el.tabIndex = 0;
             if (!el.matches('tr')) el.setAttribute('role', 'button');
         });
+        // Ranked tables (results, standings): on phones each row stacks instead of scrolling sideways
+        // (CSS in style.css, .om-stack). Middle cells get their column name as a label.
+        d.querySelectorAll('table:not(.om-stack)').forEach(t => {
+            const heads = [...(t.tHead?.rows[0]?.cells || [])].map(c => c.textContent.trim());
+            if (heads.length < 3 || !/^(rank|#|pos|place)/i.test(heads[0]) || heads.slice(1, -1).some(h => !h)
+                || t.querySelector('input, select, textarea')) return;
+            t.classList.add('om-stack');
+        });
+        d.querySelectorAll('table.om-stack tbody tr:not([data-om-l])').forEach(r => {
+            r.dataset.omL = '1';
+            const heads = [...(r.closest('table').tHead?.rows[0]?.cells || [])].map(c => c.textContent.trim());
+            [...r.cells].forEach((c, i) => { if (i > 2 && i < r.cells.length - 1 && heads[i]) c.dataset.label = heads[i]; });
+        });
     };
     let queued = false;
     new MutationObserver(() => {

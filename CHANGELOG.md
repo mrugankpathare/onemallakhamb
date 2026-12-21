@@ -1,5 +1,20 @@
 # Changelog
 
+## Design refresh (2026-12-21, version `20261221a`)
+
+- **New look, minimal in the manner of Apple's sites.** White header with a frosted blur, light-grey page, white cards, near-black text and hairline grey dividers. One blue (#0071e3) for links and buttons, and pill-shaped buttons. Near-black tiles are kept for the live card, big screen and scoring desk. Gold, silver and bronze appear only on medals. Dark mode follows the same system.
+- **System font** (San Francisco on iPhone and Mac, Segoe UI on Windows, Roboto on Android) instead of Helvetica. No web-font download.
+- **Phones: no sideways scrolling.**
+  - Results and standings tables stack each row (rank | athlete with team underneath, plus Pole / Rope / Hanging when shown | score) instead of scrolling inside a box.
+  - Less nested padding.
+  - The competition banner sits above a full-width title.
+  - The header fits on 320px screens.
+  - The page can no longer be dragged sideways.
+- Files: `style.css`, `site.js` (marks ranked tables for the stacked layout; no app logic), `index.html` (palette, fonts, radii), theme colour and version on every page. `app.js` is unchanged.
+
+## Phase 1 deploy (2026-12-20 / 21): done
+Stage-1 rules → client `d73baae` → migration (5 competitions; backup in `rules-backups/`, not committed) → final rules. All live.
+
 ## Phase 1 — competition-day fixes (2026-12-20, version `20261220a`, not yet deployed)
 
 ### Scoring

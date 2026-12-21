@@ -7,7 +7,7 @@
     <title>OneMallakhamb | Live mallakhamb scores and results</title>
     <meta name="description" content="Follow mallakhamb competitions on pole, rope and hanging: live scores, results by age group, team totals and medals.">
     <link rel="canonical" href="https://mrugankpathare.github.io/onemallakhamb/">
-    <meta name="theme-color" content="#4d0c83">
+    <meta name="theme-color" content="#ffffff">
     <link rel="icon" type="image/png" href="favicon.png">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <meta property="og:title" content="OneMallakhamb | Live mallakhamb scores and results">
@@ -21,14 +21,14 @@
     <script>
         // Palette. Tailwind's stock palettes are remapped so the
         // thousands of class strings generated in app.js inherit the new look:
-        //   slate/gray/zinc/neutral/stone, purple-tinted neutrals
-        //   blue/indigo/sky/violet/purple/teal/cyan, one purple accent
+        //   slate/gray/zinc/neutral/stone, Apple greys
+        //   blue/indigo/sky/violet/purple/teal/cyan, one blue accent
         (function () {
-            const ink = { 50: '#f6f4f9', 100: '#ece8f3', 200: '#ddd6e9', 300: '#bfb4d3', 400: '#857a9e', 500: '#6c6189', 600: '#574c71', 700: '#433761', 800: '#33224f', 900: '#22163d', 950: '#150a28' };
-            const violet = { 50: '#f7f1fc', 100: '#eee1f9', 200: '#dcc3f2', 300: '#c39be8', 400: '#a066d8', 500: '#7f35c2', 600: '#5f1a9e', 700: '#4d0c83', 800: '#3d0a69', 900: '#2e0850', 950: '#1f0538' };
-            const leaf = { 50: '#f3f9ec', 100: '#e3f1d3', 200: '#c9e3ab', 300: '#a5cf79', 400: '#82b94f', 500: '#639d31', 600: '#4a7d22', 700: '#3b631f', 800: '#31501d', 900: '#2a441c', 950: '#15250c' };
-            const brass = { 50: '#fffaeb', 100: '#fff3c7', 200: '#ffe78f', 300: '#ffdc5e', 400: '#ffce1b', 500: '#a87a00', 600: '#8a6400', 700: '#704f00', 800: '#5b4108', 900: '#4b360c', 950: '#2b1f05' };
-            const bronze = { 50: '#f8f5f2', 100: '#eee5de', 200: '#dccabd', 300: '#c4a794', 400: '#a98570', 500: '#8f6a52', 600: '#7a5844', 700: '#634737', 800: '#523c30', 900: '#463429', 950: '#251b15' };
+            const ink = { 50: '#f5f5f7', 100: '#ebebf0', 200: '#d2d2d7', 300: '#b0b0b5', 400: '#86868b', 500: '#6e6e73', 600: '#515154', 700: '#424245', 800: '#2c2c2e', 900: '#1d1d1f', 950: '#000000' };
+            const violet = { 50: '#eef5fe', 100: '#d9e9fc', 200: '#b3d3f9', 300: '#7fb6f4', 400: '#4596ec', 500: '#147ce5', 600: '#0071e3', 700: '#0066cc', 800: '#0051a2', 900: '#003f80', 950: '#002a57' };
+            const leaf = { 50: '#edfbf1', 100: '#d3f5dd', 200: '#a8eabb', 300: '#6fd98f', 400: '#3ccb67', 500: '#28b14f', 600: '#248a3d', 700: '#1b7535', 800: '#185d2d', 900: '#154d27', 950: '#072a13' };
+            const brass = { 50: '#fff8e6', 100: '#ffefc2', 200: '#ffe08a', 300: '#ffd060', 400: '#f5c542', 500: '#d9a000', 600: '#b07f00', 700: '#8a6300', 800: '#6b4d00', 900: '#563e00', 950: '#2e2100' };
+            const bronze = { 50: '#faf4ef', 100: '#f2e3d6', 200: '#e4c6ad', 300: '#d3a37f', 400: '#c98a5b', 500: '#a0653a', 600: '#85522f', 700: '#6b4227', 800: '#573622', 900: '#482e1e', 950: '#26170e' };
             tailwind.config = {
                 darkMode: 'class',
                 theme: {
@@ -40,19 +40,19 @@
                             ink
                         },
                         fontFamily: {
-                            sans: ['"Helvetica Neue"', 'Helvetica', 'Arial', 'sans-serif'],
-                            display: ['"Helvetica Neue"', 'Helvetica', 'Arial', 'sans-serif'],
-                            mono: ['"Helvetica Neue"', 'Helvetica', 'Arial', 'sans-serif']
+                            sans: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Text"', '"Segoe UI"', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif'],
+                            display: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Text"', '"Segoe UI"', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif'],
+                            mono: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Text"', '"Segoe UI"', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif']
                         },
-                        borderRadius: { sm: '2px', DEFAULT: '3px', md: '4px', lg: '4px', xl: '5px', '2xl': '6px', '3xl': '8px' },
+                        borderRadius: { sm: '6px', DEFAULT: '8px', md: '10px', lg: '12px', xl: '14px', '2xl': '18px', '3xl': '22px' },
                         boxShadow: {
-                            sm: '0 1px 0 rgba(77, 12, 131,0.05)',
-                            DEFAULT: '0 1px 2px rgba(77, 12, 131,0.08)',
-                            md: '0 6px 16px -8px rgba(77, 12, 131,0.25)',
-                            lg: '0 12px 28px -14px rgba(77, 12, 131,0.35)',
-                            xl: '0 18px 40px -18px rgba(77, 12, 131,0.45)',
-                            '2xl': '0 28px 60px -24px rgba(77, 12, 131,0.55)',
-                            inner: 'inset 0 1px 2px rgba(77, 12, 131,0.06)'
+                            sm: '0 1px 0 rgba(0, 0, 0,0.05)',
+                            DEFAULT: '0 1px 2px rgba(0, 0, 0,0.08)',
+                            md: '0 6px 16px -8px rgba(0, 0, 0,0.25)',
+                            lg: '0 12px 28px -14px rgba(0, 0, 0,0.35)',
+                            xl: '0 18px 40px -18px rgba(0, 0, 0,0.45)',
+                            '2xl': '0 28px 60px -24px rgba(0, 0, 0,0.55)',
+                            inner: 'inset 0 1px 2px rgba(0, 0, 0,0.06)'
                         }
                     }
                 }
@@ -62,16 +62,16 @@
     <!-- Bump ?v= here, on style.css and on the main script whenever any file changes, so nobody gets a stale mix. -->
     <script type="importmap">
         { "imports": {
-            "./locations.js": "./locations.js?v=20261220a",
-            "./names.js": "./names.js?v=20261220a",
-            "./accounts.js": "./accounts.js?v=20261220a",
-            "./hub.js": "./hub.js?v=20261220a",
-            "./display.js": "./display.js?v=20261220a",
-            "./scorebook.js": "./scorebook.js?v=20261220a"
+            "./locations.js": "./locations.js?v=20261221a",
+            "./names.js": "./names.js?v=20261221a",
+            "./accounts.js": "./accounts.js?v=20261221a",
+            "./hub.js": "./hub.js?v=20261221a",
+            "./display.js": "./display.js?v=20261221a",
+            "./scorebook.js": "./scorebook.js?v=20261221a"
         } }
     </script>
-    <link rel="stylesheet" href="style.css?v=20261220a">
-    <script src="site.js?v=20261220a" defer></script>
+    <link rel="stylesheet" href="style.css?v=20261221a">
+    <script src="site.js?v=20261221a" defer></script>
 </head>
 
 <body class="flex flex-col min-h-screen">
@@ -146,11 +146,11 @@
             <div class="om-login">
                 <div class="om-login__side">
                     <svg class="om-hero__pole" viewBox="0 0 120 600" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-                        <defs><linearGradient id="omPole" x1="0" x2="1"><stop offset="0" stop-color="#6b2aa5"/><stop offset=".45" stop-color="#ffce1b"/><stop offset="1" stop-color="#5a1893"/></linearGradient></defs>
+                        <defs><linearGradient id="omPole" x1="0" x2="1"><stop offset="0" stop-color="#48484a"/><stop offset=".45" stop-color="#8e8e93"/><stop offset="1" stop-color="#2c2c2e"/></linearGradient></defs>
                         <path d="M52 0 L68 0 L70 470 Q60 500 50 470 Z" fill="url(#omPole)"/>
                         <ellipse cx="60" cy="476" rx="15" ry="22" fill="url(#omPole)"/>
-                        <rect x="47" y="500" width="26" height="100" fill="#6b2aa5"/>
-                        <g stroke="#4d0c83" stroke-opacity=".35" stroke-width="2"><line x1="52" y1="120" x2="68" y2="120"/><line x1="52" y1="240" x2="69" y2="240"/><line x1="51" y1="360" x2="69" y2="360"/></g>
+                        <rect x="47" y="500" width="26" height="100" fill="#48484a"/>
+                        <g stroke="#1d1d1f" stroke-opacity=".35" stroke-width="2"><line x1="52" y1="120" x2="68" y2="120"/><line x1="52" y1="240" x2="69" y2="240"/><line x1="51" y1="360" x2="69" y2="360"/></g>
                     </svg>
                     <p class="om-eyebrow">Your OM-ID</p>
                     <h1>Your results,<br><span>on record.</span></h1>
@@ -1776,7 +1776,7 @@
         </div>
     </footer>
 
-    <script type="module" src="app.js?v=20261220a"></script>
+    <script type="module" src="app.js?v=20261221a"></script>
 
     <datalist id="om-state-list"></datalist>
     <datalist id="om-district-list"></datalist>
