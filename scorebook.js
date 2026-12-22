@@ -69,7 +69,7 @@ function suggestGroup(groups, dob, gender, refDate) {
     return above || gs.find(g => g.prefix === 'OPEN') || gs[0] || null;
 }
 
-const groupLabel = (g) => `${ageLabel(g)} ${g.gender}`;
+const groupLabel = (g) => `${Accounts.groupTitle(ageLabel(g))} ${g.gender}`;
 const fmtDate = (s) => { const d = new Date(s); return s && !isNaN(d) ? d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : ''; };
 const scoreOf = (a, code) => {
     const v = a?.scores?.comp1?.[code];

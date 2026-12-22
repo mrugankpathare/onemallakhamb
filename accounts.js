@@ -169,6 +169,8 @@ const titleCase = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase(
 export const APPS = [['P', 'Pole'], ['R', 'Rope'], ['H', 'Hanging']];
 export const ageLabel = (g) => (g.prefix === 'OPEN' ? 'OPEN' : `${g.prefix}-${g.limit}`) + (g.custom ? ` ${g.custom}` : '');
 export const groupKeyOf = (g) => `${ageLabel(g)} / ${g.gender}`;
+/** Category name for the screen: "OPEN Open / Men / Pole" reads "OPEN / Men / Pole". Saved names and keys never change. */
+export const groupTitle = (key) => String(key ?? '').replace(/^(OPEN|[UA]-\d+)\s+\1(?=\s|$)/i, '$1');
 const close = (x, y) => Math.abs(x - y) < 1e-9;
 
 /** Ranks with shared places for equal scores: 1, 1, 3 … */
@@ -405,13 +407,20 @@ const stampEntry = (a, account) => {
     a.linkedAt = Date.now();
 };
 
+/**
+ * One audit entry: who (uid + email), when, what. `extra` adds the competition, category,
+ * athlete and old → new values. Returns false if it could not be written.
+ */
 export async function audit(action, details, extra = {}) {
+    const user = ctx.getUser();
+    if (!user) return false;
     try {
         await addDoc(collection(ctx.db, path('audit_logs')), {
-            action, details, timestamp: Date.now(),
-            performedBy: ctx.getUser()?.email || 'system', ...extra
+            ...extra, action, details: details || '', timestamp: Date.now(),
+            userId: user.uid, performedBy: user.email || ''
         });
-    } catch (e) { console.warn('audit log failed', e); }
+        return true;
+    } catch (e) { console.warn('audit log failed', e); return false; }
 }
 
 /**
@@ -615,7 +624,8 @@ export async function linkFromRoster({ email, name, teamName }) {
     // must not go into a public competition file. The player confirms it under "Is this you?" instead.
     const me = ctx.getUser();
     let account = me && (me.email || '').toLowerCase() === email ? { uid: me.uid, omId: ctx.getProfile()?.omId } : null;
-    if (!account) try {
+    // Only the admin may look a player up by email (profiles are private).
+    if (!account && ctx.isAdmin?.()) try {
         const usersSnap = await getDocs(query(collection(ctx.db, path('users')), where('email', '==', email)));
         if (!usersSnap.empty) account = { uid: usersSnap.docs[0].id, ...usersSnap.docs[0].data() };
     } catch (e) { if (e.code !== 'permission-denied') throw e; }
@@ -745,7 +755,7 @@ export function renderRecordHtml(record, suggestions, { requests = [] } = {}) {
                     return `<li class="om-list__row">
                         <div>
                             <strong>${esc(s.athlete.name)}</strong>
-                            <span class="om-meta">${esc(s.athlete.team)} · ${esc(s.athlete.agegroup)} · ${esc(s.comp.name)}</span>
+                            <span class="om-meta">${esc(s.athlete.team)} · ${esc(groupTitle(s.athlete.agegroup))} · ${esc(s.comp.name)}</span>
                         </div>
                         <div class="om-actions">
                             ${pending ? `<span class="om-tag">Awaiting team</span>` : `
@@ -768,7 +778,7 @@ export function renderRecordHtml(record, suggestions, { requests = [] } = {}) {
             <header class="om-card__head">
                 <div>
                     <h5>${esc(e.comp.name)}</h5>
-                    <span class="om-meta">${fmtDate(e.comp.startDate)} · ${esc(e.athlete.team)} · ${esc(e.athlete.agegroup)} ${esc(e.athlete.gender || '')}</span>
+                    <span class="om-meta">${fmtDate(e.comp.startDate)} · ${esc(e.athlete.team)} · ${esc(groupTitle(e.athlete.agegroup))} ${esc(e.athlete.gender || '')}</span>
                 </div>
                 <button class="om-link" onclick="OMAccounts.disown('${esc(e.comp.id)}','${esc(e.athlete.id)}', this)" title="Remove this result from your account">Not me?</button>
             </header>
@@ -805,7 +815,7 @@ export function renderRequestsHtml(reqs, { title = 'Result link requests' } = {}
                     <strong>${esc(r.requesterName)}</strong> <span class="om-meta">${esc(r.requesterOmId)} · ${esc(r.requesterEmail)}${r.requesterDob ? ' · DOB ' + esc(r.requesterDob) : ''}</span>
                     <span class="om-meta">${r.kind === 'placeholder'
                         ? `wants to claim profile ${esc(r.placeholderOmId)} (“${esc(r.athleteName)}”, ${esc(r.team)}) and all of its results`
-                        : `wants “${esc(r.athleteName)}” — ${esc(r.team)} · ${esc(r.agegroup)} · ${esc(r.compName)}`}</span>
+                        : `wants “${esc(r.athleteName)}” — ${esc(r.team)} · ${esc(groupTitle(r.agegroup))} · ${esc(r.compName)}`}</span>
                 </div>
                 <div class="om-actions">
                     <button class="om-btn om-btn--primary om-btn--sm" onclick="OMAccounts.decide('${esc(r.id)}', true, this)">Approve</button>

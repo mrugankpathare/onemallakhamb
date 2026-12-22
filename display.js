@@ -128,7 +128,7 @@ function categories(comp) {
         } else {
             entries = routines(ath.filter(a => keyOf(a) === key));
         }
-        if (entries.length) out.push({ key, label, phase, entries, apps: [...new Set(entries.map(e => e.code))], ...partsOf(key) });
+        if (entries.length) out.push({ key, label: Accounts.groupTitle(label), phase, entries, apps: [...new Set(entries.map(e => e.code))], ...partsOf(key) });
     });
     out.sort((x, y) => x.label.localeCompare(y.label, undefined, { numeric: true }));
     catCache.set(comp, out);
@@ -394,7 +394,7 @@ function paintControls() {
     const opt = (v, label, on) => `<option value="${esc(v)}" ${on ? 'selected' : ''}>${esc(label)}</option>`;
     const seg = (v, label) => `<button class="${D.mode === v ? 'is-on' : ''}" data-dmode="${v}">${label}</button>`;
     const boardCtl = `
-        <label><span>Age group</span><select data-dopt="age">${opt('all', 'All age groups', D.opts.age === 'all')}${ages.map(a => opt(a, a, D.opts.age === a)).join('')}</select></label>
+        <label><span>Age group</span><select data-dopt="age">${opt('all', 'All age groups', D.opts.age === 'all')}${ages.map(a => opt(a, Accounts.groupTitle(a), D.opts.age === a)).join('')}</select></label>
         <label><span>Gender</span><select data-dopt="gender">${opt('all', 'All', D.opts.gender === 'all')}${genders.map(g => opt(g, g, D.opts.gender === g)).join('')}</select></label>
         <label><span>List</span><select data-dopt="flow">${opt('pages', 'Page through categories', D.opts.flow !== 'scroll')}${opt('scroll', 'Auto-scroll top to bottom', D.opts.flow === 'scroll')}</select></label>`;
     const panelCtl = `
@@ -427,7 +427,7 @@ function paintBoard() {
     const filtered = D.opts.age !== 'all' || D.opts.gender !== 'all';
 
     const board = pane ? `
-        <div class="om-display__cat"><span>${esc(pane.group)}</span>${eventLabel(pane) ? `<b>${esc(eventLabel(pane))}</b>` : ''}<span class="om-tag ${pane.final ? 'om-tag--final' : 'om-tag--live'}">${pane.final ? 'Final' : 'Live'}</span></div>
+        <div class="om-display__cat"><span>${esc(Accounts.groupTitle(pane.group))}</span>${eventLabel(pane) ? `<b>${esc(eventLabel(pane))}</b>` : ''}<span class="om-tag ${pane.final ? 'om-tag--final' : 'om-tag--live'}">${pane.final ? 'Final' : 'Live'}</span></div>
         <div class="om-display__scroll ${scroll ? 'is-scroll' : ''}" id="om-dscroll"><ol class="om-display__rows">${rows.map(r => `
             <li class="om-display__row ${r.a.id === flashId ? 'is-new' : ''}" data-aid="${esc(r.a.id)}">
                 <span class="om-medal om-medal--${medals[r.rank - 1] || 'none'}">${r.rank}</span>

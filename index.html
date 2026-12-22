@@ -62,16 +62,16 @@
     <!-- Bump ?v= here, on style.css and on the main script whenever any file changes, so nobody gets a stale mix. -->
     <script type="importmap">
         { "imports": {
-            "./locations.js": "./locations.js?v=20261221a",
-            "./names.js": "./names.js?v=20261221a",
-            "./accounts.js": "./accounts.js?v=20261221a",
-            "./hub.js": "./hub.js?v=20261221a",
-            "./display.js": "./display.js?v=20261221a",
-            "./scorebook.js": "./scorebook.js?v=20261221a"
+            "./locations.js": "./locations.js?v=20261223a",
+            "./names.js": "./names.js?v=20261223a",
+            "./accounts.js": "./accounts.js?v=20261223a",
+            "./hub.js": "./hub.js?v=20261223a",
+            "./display.js": "./display.js?v=20261223a",
+            "./scorebook.js": "./scorebook.js?v=20261223a"
         } }
     </script>
-    <link rel="stylesheet" href="style.css?v=20261221a">
-    <script src="site.js?v=20261221a" defer></script>
+    <link rel="stylesheet" href="style.css?v=20261223a">
+    <script src="site.js?v=20261223a" defer></script>
 </head>
 
 <body class="flex flex-col min-h-screen">
@@ -204,9 +204,6 @@
                             <option value="team">Club / Team</option>
                             <option value="coach">Coach</option>
                             <option value="player">Player</option>
-                            <option value="district_admin" disabled hidden>District association (assigned by admin)</option>
-                            <option value="state_admin" disabled hidden>State association (assigned by admin)</option>
-                            <option value="national_admin" disabled hidden>National body (assigned by admin)</option>
                         </select>
                     </div>
 
@@ -692,7 +689,8 @@
                 </div>
 
                 <div class="mt-10 text-center">
-                    <button id="start-comp-btn"
+                    <p id="setup-hint" class="om-fine mb-3" role="status"></p>
+                    <button id="start-comp-btn" aria-describedby="setup-hint"
                         class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 px-10 rounded-xl shadow-lg dark:shadow-none shadow-blue-200 disabled:bg-slate-300 disabled:shadow-none disabled:cursor-not-allowed transition-all transform hover:-translate-y-0.5"
                         disabled>Create Competition</button>
                 </div>
@@ -704,14 +702,14 @@
             <section class="bg-white dark:bg-slate-900 p-6 md:p-8 rounded-3xl shadow-sm dark:shadow-none border border-slate-100 dark:border-slate-800 mb-6 relative">
 
                 <div class="flex flex-col xl:flex-row justify-between items-start gap-6">
-                    <div class="flex gap-6 items-center">
+                    <div class="flex flex-col sm:flex-row gap-4 sm:gap-6 items-start sm:items-center">
                         <img id="dashboard-image" alt=""
                             class="w-24 h-24 object-cover rounded-2xl shadow-md dark:shadow-none border border-slate-100 dark:border-slate-800 hidden" />
-                        <div>
+                        <div class="min-w-0 w-full">
                             <button id="back-to-lobby-btn-dash"
                                 class="text-xs font-bold text-slate-400 hover:text-slate-600 dark:text-slate-300 mb-1 uppercase tracking-wide">← All competitions</button>
                             <div id="admin-organizer-info"
-                                class="text-xs text-rose-600 font-bold mb-1 hidden inline-block bg-rose-50 px-3 py-1 rounded-full border border-rose-200 w-max">
+                                class="text-xs text-rose-600 font-bold mb-1 hidden inline-block bg-rose-50 px-3 py-1 rounded-xl border border-rose-200 max-w-full break-words">
                             </div>
                             <h1 id="dashboard-title"
                                 class="text-3xl md:text-4xl font-extrabold text-slate-900 dark:text-slate-50 tracking-tight"></h1>
@@ -732,7 +730,7 @@
                             <button id="publish-toggle-btn" class="om-btn om-btn--sm"></button>
                             <button id="export-summary-btn" class="om-btn om-btn--ghost om-btn--sm">Summary CSV</button>
                             <button id="export-detailed-btn" class="om-btn om-btn--ghost om-btn--sm">Detailed CSV</button>
-                            <button id="delete-comp-btn" class="om-btn om-btn--ghost om-btn--sm" style="color:#b3243a">Delete</button>
+                            <button id="delete-comp-btn" class="om-btn om-btn--ghost om-btn--sm" style="color:#b3243a">Archive</button>
                         </div>
                         <p class="om-meta owner-controls" style="margin:0">Ties rank automatically. To change ranks or finalists after locking, contact the admin.</p>
                     </div>
@@ -885,13 +883,13 @@
                         <table class="w-full text-left border-collapse min-w-[800px]">
                             <thead>
                                 <tr class="bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-xs uppercase tracking-wider">
-                                    <th class="p-3 font-bold border-b border-slate-200 dark:border-slate-700 w-32">Timestamp</th>
+                                    <th class="p-3 font-bold border-b border-slate-200 dark:border-slate-700 w-32">When</th>
                                     <th class="p-3 font-bold border-b border-slate-200 dark:border-slate-700">Action</th>
-                                    <th class="p-3 font-bold border-b border-slate-200 dark:border-slate-700">User ID / Name</th>
-                                    <th class="p-3 font-bold border-b border-slate-200 dark:border-slate-700">Athlete ID</th>
-                                    <th class="p-3 font-bold border-b border-slate-200 dark:border-slate-700">Event / Score Type</th>
-                                    <th class="p-3 font-bold border-b border-slate-200 dark:border-slate-700 text-right">Old Score</th>
-                                    <th class="p-3 font-bold border-b border-slate-200 dark:border-slate-700 text-right">New Score</th>
+                                    <th class="p-3 font-bold border-b border-slate-200 dark:border-slate-700">Who</th>
+                                    <th class="p-3 font-bold border-b border-slate-200 dark:border-slate-700">Competition</th>
+                                    <th class="p-3 font-bold border-b border-slate-200 dark:border-slate-700">Category and athlete</th>
+                                    <th class="p-3 font-bold border-b border-slate-200 dark:border-slate-700 text-right">Before</th>
+                                    <th class="p-3 font-bold border-b border-slate-200 dark:border-slate-700 text-right">After</th>
                                 </tr>
                             </thead>
                             <tbody id="audit-logs-list" class="text-sm text-slate-700 dark:text-slate-200 divide-y divide-slate-100 dark:divide-slate-800">
@@ -992,6 +990,18 @@
             </div>
         </div>
 
+        <!-- Opened by link before the organiser has published it -->
+        <div id="unpublished-page" class="page">
+            <section class="bg-white dark:bg-slate-900 p-6 md:p-8 rounded-3xl border border-slate-100 dark:border-slate-800 text-center max-w-xl mx-auto mt-8">
+                <h1 class="text-2xl font-bold text-slate-900 dark:text-slate-50 mb-2">This competition isn't published yet</h1>
+                <p id="unpublished-note" class="text-sm text-slate-600 dark:text-slate-300 mb-6"></p>
+                <div class="flex flex-wrap gap-2 justify-center">
+                    <button id="unpublished-login-btn" class="om-btn om-btn--primary om-btn--sm">Sign in</button>
+                    <button id="unpublished-home-btn" class="om-btn om-btn--ghost om-btn--sm">All competitions</button>
+                </div>
+            </section>
+        </div>
+
         <div id="scorebook-page" class="page"></div>
         <div id="group-scoring-page" class="page"></div>
         <div id="finals-scoring-page" class="page"></div>
@@ -1059,7 +1069,7 @@
             <div class="flex justify-between items-center mb-6">
                 <div>
                     <h3 class="text-2xl font-bold text-slate-900 dark:text-slate-50">All Registered Players</h3>
-                    <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">Combined list from CSVs, Registrations, and Team Rosters.</p>
+                    <p id="admin-players-count" class="text-sm text-slate-500 dark:text-slate-400 mt-1" role="status">Player accounts, competition athletes and club registrations.</p>
                 </div>
                 <button id="close-admin-players-btn"
                     class="text-slate-400 hover:text-slate-600 dark:text-slate-300 font-bold text-3xl leading-none">&times;</button>
@@ -1312,6 +1322,7 @@
                     <img id="edit-comp-image-preview" alt="Preview of the competition image" class="mt-4 rounded-xl max-h-32 object-cover shadow-sm dark:shadow-none hidden" />
                 </div>
             </div>
+            <p class="om-fine mt-4">Age groups, apparatus and the competition mode are set when the competition is created and can't be changed here. If they are wrong, archive this competition and create it again.</p>
             <div class="mt-6 flex justify-end gap-3">
                 <button id="cancel-comp-edit-btn"
                     class="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-200 font-medium px-4">Cancel</button>
@@ -1776,7 +1787,7 @@
         </div>
     </footer>
 
-    <script type="module" src="app.js?v=20261221a"></script>
+    <script type="module" src="app.js?v=20261223a"></script>
 
     <datalist id="om-state-list"></datalist>
     <datalist id="om-district-list"></datalist>

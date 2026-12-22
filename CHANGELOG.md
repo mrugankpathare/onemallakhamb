@@ -1,5 +1,86 @@
 # Changelog
 
+## Phase 4 — polish (2026-12-23, version `20261223a`, site pushed 2026-12-23)
+No rules changes. Released together with Phases 2 and 3.
+
+- **4.1 Category titles** no longer repeat the age group: "OPEN Open / Men / Pole" shows as "OPEN / Men / Pole" (`groupTitle()` in `accounts.js`). Display only: stored category names, scorer assignments and results keep the original name.
+- **4.2 Owner on the dashboard** is the account's name and email instead of its id. Admin only.
+- **4.3 CSV exports.** Both have a Rank column (same ranking and shared places as the results page, manual ranks included) and are sorted by category and rank. "Detailed" adds each judge's score, superior, time, time penalty and penalty per apparatus. Unscored athletes have a blank rank. Marathi names open correctly in Excel, and a name starting with "=" can't run as a formula. As before, exports cover Comp 1 only.
+- **4.4 Unpublished competitions** show "This competition isn't published yet" to everyone except the organiser, its scorers and the admin. It opens by itself once published. The registration link still works. Share and big-screen links need the competition to be published. This is a page-level check only: the rules still allow reading a competition by its exact id, which the registration page needs.
+- **4.5 Profile.** Association account types are no longer in the list, except the assigned one on an association official's own profile.
+- **4.6 Phone header.** The poster sits above the title.
+- **4.7 Tailwind CDN: not replaced.** Many class names are put together while the page runs, so a built file could silently miss some. Left for a separate change.
+
+### Also fixed, found while testing
+- **Organiser's saves silently dropped (also in the live version).** When an organiser added an athlete to their own club, the club roster changed, the page forgot they were the organiser, and that save and every later one in the tab was lost without a message until a refresh.
+- Two quick page changes could leave two pages showing at once.
+- Two leftover UTC dates (upcoming entries, age check on the registration form) now use the viewer's own date.
+
+### Tests
+- `npm run test:rules`: 77/77. `npm run test:unit`: 8/8.
+- Browser, against the local emulators with test data: guest, unrelated club, scorer, organiser, admin, district official and new account. Both CSVs with ties, 3 and 5 judges and manual ranks. Scoring, rejected scores and penalties, and locking as a scorer. No sideways scroll at 375px.
+- Not repeated in this phase: Delete forever and registration import (tested in Phase 3, code unchanged).
+- Podiums: no ranking code changed, so no podium changes.
+
+## Phase 3 — broken flows (2026-12-22, version `20261222a`, site pushed 2026-12-23)
+No rules changes. Sits on top of Phase 2, so the two are released together.
+
+- **3.1 Delete forever** now deletes instead of opening the competition. The card ignored which button was pressed; it now reacts only to clicks outside its buttons. Restore and Feature had the same fault.
+- **3.2 Delete → Archive** on the dashboard and the home-page bin icon. Archiving now returns to the home page and shows an error if it fails.
+- **3.3 Setup form.** An end date before the start date is blocked. An incomplete category row (no age limit, or no apparatus) is outlined and named, and nothing is created. A line above "Create Competition" says what is still missing. "Edit details" states that categories and mode can't be changed after creation.
+- **3.4 Edit Format** is hidden once a category is locked, and comes back after an admin unlock.
+- **3.5 All players** (admin) lists player accounts, club rosters, registrations and competition athletes, one row per person (same name and club; kept apart if dates of birth differ). Details and Delete appear only for player accounts.
+- **3.6 Team dropdown** on the profile lists club accounts plus clubs seen in published competitions, squads A / B rolled into one club.
+- **3.7 Sign-in.** Google always asks which account to use. The admin account opening a `?register=` link stays on the registration page instead of being sent to create a profile; a new club returns to it after saving its profile.
+- **3.8 Address bar.** Leaving a competition for any other page (home, admin pages, profile, sign-in, sign-out, archive) drops `?c=`, and live updates no longer pull the user back. The browser's Back button still returns to the competition.
+- **3.9 Dates** use the viewer's own clock (`todayStr()` in `hub.js`), not UTC, which was a day behind in India until 05:30.
+- **3.10 Medal table, podiums and home-page counts** use published, non-archived competitions for everyone, admin included. The admin desk still counts unpublished ones.
+
+### Also fixed, found while testing
+- A competition with no athletes yet showed the categories and results of the competition opened before it (or none at all). It now shows its own.
+- The first athlete added to an empty category was saved with a blank age group and gender. It now takes them from the category.
+- "View results" on an upcoming competition follows the same check as clicking its card: organiser, scorers and admin only.
+- The judge-format box no longer overflows its card.
+
+### Tests
+- `npm run test:rules`: 77/77. `npm run test:unit`: 8/8.
+- Browser, against the local emulators with test data: each item above as guest, admin, new club and new player. Phone width: no sideways scroll on home, setup and dashboard. Guest on live data: home page loads. No console errors.
+- Not tested: the real Google account chooser (the emulator has none).
+- Podiums: no ranking code changed, so no podium changes.
+
+## Phase 2 — security and data (2026-12-21, version `20261221b`, site pushed 2026-12-23)
+Site pushed 2026-12-23; `firestore.rules` is a separate deploy that follows it (the site works with both the old and the new rules).
+
+### 2.1 No self-promotion
+- Rules: on their own profile a user may set `role` only to player, coach or team (or leave it unchanged). Only the admin sets other roles.
+- Client: the district / state / national role and territory now come only from `admin_roles/{email}` (`applyOfficialRole`). This drives the official desk, official competition creation and registration on behalf of an area. A profile that claims an official role without an assignment goes back to choosing player, coach or club. The client no longer copies the role into the profile.
+
+### 2.2 Tighter rules
+- `registrations`: read only by the club that sent it (`submittedBy`), the competition's organiser and the admin. Create only as yourself. Delete by organiser or admin. The registration form's "edit my entry" query now filters on `submittedBy`.
+- `pre_registered_teams`: admin only. A club may read and clear its own email's doc at first sign-in. The "Team email" box in Add Team is shown to the admin only.
+- `link_requests`: decided only by the requester, the club concerned (its account name matches the team, or its B / C team) or the admin. Only `status`, `decidedBy` and `decidedAt` may change.
+- `audit_logs`: create needs `userId` = your uid, an `action` and a numeric `timestamp`. Still append-only, admin-read.
+
+### 2.3 Audit log
+- One entry for each score save or edit, lock (Comp 1/2/3), admin unlock, rank edit, judge-format set and format reopen. Each entry records who (uid and email), when, the competition, the category, the athlete and before → after. Entries are written only after the save succeeds. The admin **Audit log** page lists them, newest first; older-format entries still show.
+
+### 2.4 Orphaned registrations
+- **Delete forever** now deletes the competition's registrations first, then its private config, then the competition.
+- `tests/cleanup-orphan-registrations.mjs`: dry run by default; `--apply` writes a backup and then deletes. Dry run on 21 Dec, read-only: all 22 live registrations point at deleted competitions; none belong to the 5 existing ones. Applied 22 Dec after approval, through the Firebase tools rather than the script: all 22 deleted, backup in `rules-backups/` (not committed).
+
+### 2.5 Athlete ids
+- New athletes get `crypto.randomUUID()` ids. This covers Import entries, Add athlete and Add team. Existing numeric ids are untouched. Ids read back from the page (score, edit, delete, finalists, ranks) keep numbers as numbers and text as text, instead of `parseInt`.
+
+### 2.6 Writes the rules always blocked
+- Clubs no longer write player profiles or look players up by email. A player's own sign-in sets their club status from the club's lists: on the roster = approved; gone from roster and requests = rejected or removed. A roster entry with no email now matches by name.
+- Players no longer write a club's roster. They may add or withdraw one join request in the club's `pendingRequests` (new narrow rule).
+- Placeholder player profiles (Add athlete) and placeholder club accounts are created by the admin only. Organisers' athletes stay in the competition and are claimed later.
+- Each of these paths now shows an error toast or message on failure instead of only logging it.
+
+### Tests
+- `npm run test:rules`: 77/77 (44 new: role escalation, registrations, pre-registration, link requests, audit, orphan delete, cross-account profile writes; guest, random, club, player, scorer, owner, official, admin). `npm run test:unit`: 8/8.
+- Browser (local, guest, live data): lobby and a results page load with `?v=20261221b`, no console errors. Signed-in flows were not clicked through in a browser.
+
 ## Design refresh (2026-12-21, version `20261221a`)
 
 - **New look, minimal in the manner of Apple's sites.** White header with a frosted blur, light-grey page, white cards, near-black text and hairline grey dividers. One blue (#0071e3) for links and buttons, and pill-shaped buttons. Near-black tiles are kept for the live card, big screen and scoring desk. Gold, silver and bronze appear only on medals. Dark mode follows the same system.

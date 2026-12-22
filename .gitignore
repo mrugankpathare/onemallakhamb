@@ -3,3 +3,4 @@ tests/migration-backup-*.json
 *.log
 .DS_Store
 rules-backups/
+tests/orphan-registrations-backup-*.json

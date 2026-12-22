@@ -92,23 +92,49 @@ service cloud.firestore {
                     || resource.data.email == request.auth.token.email
                     || (exists(roleDocPath()) && inMyTerritory(resource.data)));
 
-      // Users can edit their OWN profile OR the Admin can edit anyone's profile
-      allow write: if signedIn() && (request.auth.uid == userId || isAdmin());
+      // Users edit their OWN profile, the admin anyone's. On their own profile a user
+      // may only choose player, coach or team: association roles come from admin_roles.
+      allow create: if isAdmin()
+                    || (signedIn() && request.auth.uid == userId
+                        && (!('role' in request.resource.data) || request.resource.data.role in selfRoles()));
+      allow update: if isAdmin()
+                    || (signedIn() && request.auth.uid == userId
+                        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['role'])
+                            || request.resource.data.role in selfRoles()))
+                    // A player asks to join a club (or leaves it): only the club's pending list
+                    // changes, by one entry at a time.
+                    || (signedIn() && resource.data.role == 'team'
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pendingRequests'])
+                        && request.resource.data.pendingRequests is list
+                        && request.resource.data.pendingRequests.size() - resource.data.get('pendingRequests', []).size() <= 1
+                        && resource.data.get('pendingRequests', []).size() - request.resource.data.pendingRequests.size() <= 1);
+      allow delete: if signedIn() && (request.auth.uid == userId || isAdmin());
     }
+    function selfRoles() { return ['player', 'coach', 'team']; }
 
     // ==========================================
-    // 3. REGISTRATIONS COLLECTION  (unchanged)
+    // 3. REGISTRATIONS COLLECTION
+    // Entries hold athletes' dates of birth: readable only by the club that sent
+    // them, the competition's organiser and the admin. The organiser may delete
+    // them (deleting a competition removes its registrations).
     // ==========================================
     match /artifacts/mallakkhamb/public/data/registrations/{regId} {
-      allow read, create: if signedIn();
-      allow update, delete: if isAdmin();
+      allow read: if isAdmin()
+                  || (signedIn() && (resource.data.submittedBy == request.auth.uid
+                                     || isOwnerOf(resource.data.competitionId)));
+      allow create: if signedIn() && request.resource.data.submittedBy == request.auth.uid;
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || (signedIn() && isOwnerOf(resource.data.competitionId));
     }
 
     // ==========================================
-    // 4. PRE-REGISTERED TEAMS COLLECTION  (unchanged)
+    // 4. PRE-REGISTERED TEAMS COLLECTION
+    // The admin pre-registers a club's email; doc id is that email. The club
+    // reads and clears its own doc the first time it signs in.
     // ==========================================
     match /artifacts/mallakkhamb/public/data/pre_registered_teams/{email} {
-      allow read, write: if signedIn();
+      allow read, write: if isAdmin();
+      allow get, delete: if signedIn() && email == myEmail();
     }
 
     // ==========================================
@@ -125,8 +151,12 @@ service cloud.firestore {
     // ==========================================
     // 6. AUDIT LOGS  (NEW — append-only)
     // ==========================================
+    // Every entry names who made it (their own uid), what and when.
     match /artifacts/mallakkhamb/public/data/audit_logs/{logId} {
-      allow create: if signedIn();
+      allow create: if signedIn()
+                    && request.resource.data.userId == request.auth.uid
+                    && request.resource.data.action is string
+                    && request.resource.data.timestamp is int;
       allow read: if isAdmin();
       allow update, delete: if false;
     }
@@ -146,8 +176,24 @@ service cloud.firestore {
     match /artifacts/mallakkhamb/public/data/link_requests/{reqId} {
       allow read: if signedIn();
       allow create: if signedIn() && request.resource.data.requesterUid == request.auth.uid;
-      allow update: if signedIn();
+      // Decided only by the person who asked, the club concerned, or the admin,
+      // and only the decision fields change.
+      allow update: if isAdmin()
+                    || (signedIn()
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedBy', 'decidedAt'])
+                        && (resource.data.requesterUid == request.auth.uid
+                            || isClubFor(resource.data.get('teamKey', ''))));
       allow delete: if isAdmin();
+    }
+    function myUserPath() {
+      return /databases/$(database)/documents/artifacts/mallakkhamb/public/data/users/$(request.auth.uid);
+    }
+    // The signed-in club account whose name is this team (or its B / C team).
+    function isClubFor(teamKey) {
+      let me = get(myUserPath()).data;
+      let name = me.get('name', '').lower();
+      return exists(myUserPath()) && me.get('role', '') == 'team' && name != ''
+          && (teamKey == name || (teamKey.size() == name.size() + 2 && teamKey.matches('.* [a-z]') && teamKey[0:name.size()] == name));
     }
   }
 }

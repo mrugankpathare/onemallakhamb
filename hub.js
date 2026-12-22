@@ -28,7 +28,11 @@ export const ROLE_LABEL = {
 };
 
 export const esc = (t) => String(t ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-const todayStr = () => new Date().toISOString().slice(0, 10);
+/** Today as YYYY-MM-DD on the viewer's own clock (toISOString is UTC: still yesterday in India until 05:30). */
+export const todayStr = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 export const startOf = c => String(c.startDate || c.date || '').slice(0, 10);
 export const endOf = c => String(c.endDate || c.startDate || c.date || '').slice(0, 10);
 export function statusOf(c) {
@@ -79,6 +83,8 @@ export function inJurisdiction(comp, profile, r = profile?.role) {
 }
 
 const visibleComps = () => (ctx.getCompetitions() || []).filter(c => !c.isArchived && c.id !== 'global_settings');
+// Medals and podiums are public: they count the same published competitions for everyone, admin included.
+const publicComps = () => visibleComps().filter(c => c.published);
 
 // Standings are recomputed only when a competition snapshot object changes.
 const standingsCache = new WeakMap();
@@ -188,7 +194,7 @@ function renderDesk() {
 let podiumCompId = null;
 function podiumCandidates() {
     const rank = { live: 0, results: 1, upcoming: 2 };
-    return visibleComps()
+    return publicComps()
         .filter(c => standingsOf(c).length)
         .sort((a, b) => rank[statusOf(a)] - rank[statusOf(b)] || endOf(b).localeCompare(endOf(a)));
 }
@@ -198,7 +204,7 @@ function podiumCard(comp, b) {
     const top = b.rows.slice(0, 3);
     return `<article class="om-pod" ${openAttr(comp.id)}>
         <header class="om-pod__head">
-            <div><span class="om-pod__group">${esc(b.group)}</span>${eventLabel(b) ? `<span class="om-pod__event">${esc(eventLabel(b))}</span>` : ''}</div>
+            <div><span class="om-pod__group">${esc(Accounts.groupTitle(b.group))}</span>${eventLabel(b) ? `<span class="om-pod__event">${esc(eventLabel(b))}</span>` : ''}</div>
             <span class="om-tag ${b.final ? 'om-tag--final' : 'om-tag--live'}">${b.final ? 'Final' : 'Live'}</span>
         </header>
         <ol class="om-pod__list">${top.map(r => `
@@ -246,7 +252,7 @@ export function seasonOf(date) {
 let medalYear = null;   // season label, or 'all'
 export function medalTable(season) {
     const clubs = new Map();
-    visibleComps().filter(c => !season || seasonOf(startOf(c)) === season).forEach(comp => {
+    publicComps().filter(c => !season || seasonOf(startOf(c)) === season).forEach(comp => {
         standingsOf(comp).filter(b => b.final).forEach(b => b.rows.forEach(r => {
             if (r.rank > 3) return;
             const club = clubOf(r.a.team);
@@ -266,7 +272,7 @@ export function medalTable(season) {
 function renderMedalTable() {
     const sec = document.getElementById('om-medals');
     if (!sec) return;
-    const years = [...new Set(visibleComps().map(c => seasonOf(startOf(c))).filter(Boolean))].sort().reverse();
+    const years = [...new Set(publicComps().map(c => seasonOf(startOf(c))).filter(Boolean))].sort().reverse();
     if (!years.length) { sec.classList.add('hidden'); return; }
     if (medalYear === null || (medalYear !== 'all' && !years.includes(medalYear))) medalYear = years[0];
     const rows = medalTable(medalYear === 'all' ? null : medalYear);
