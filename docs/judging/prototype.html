@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OneMallakhamb judging and analytics</title>
+<meta name="claude:search" content="Clickable mock-up of a Mallakhamb scoring app. Shows a judge marking a routine on a digital slip, the Superior Judge reviewing the panel and confirming the score, statistics about judges for a judge, a Superior Judge and an admin, and a player's performance page. Uses made-up sample data. Also called a judging prototype or judge analytics dashboard.">
+<style>
+:root{color-scheme:light dark;--ink:#1d1d1f;--paper:light-dark(#f5f5f7,#000);--surface:light-dark(#fff,#1c1c1e);--line:light-dark(#e5e5ea,#38383a);--line2:light-dark(#c7c7cc,#545458);--text:light-dark(#1d1d1f,#f5f5f7);--t2:light-dark(#424245,#d1d1d6);--t3:light-dark(#6e6e73,#a1a1a6);--accent:light-dark(#0071e3,#2997ff);--btn:light-dark(#0071e3,#0a6fd6);--soft:light-dark(#e6f1fc,#12304c);--ok:light-dark(#1f7a34,#30d158);--bad:light-dark(#c4001a,#ff7a72);--bads:light-dark(#ffeceb,#3d1a1c);--warn:light-dark(#8f5100,#ffb340);--warns:light-dark(#fff1da,#3a2a10);--grey:light-dark(#aeaeb2,#636366)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--paper);color:var(--text);font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer;touch-action:manipulation;padding:0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(26px,4vw,34px);line-height:1.08;letter-spacing:-.025em}h2{font-size:19px;letter-spacing:-.015em;line-height:1.2}
+small{font-size:13px;color:var(--t3);font-weight:400}
+.wrap{max-width:1160px;margin:0 auto;padding:0 16px}
+header{background:var(--ink);color:#f5f5f7;border-bottom:3px solid #2997ff}
+header .wrap{display:flex;align-items:center;justify-content:space-between;gap:10px 24px;flex-wrap:wrap;padding-block:10px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:22px;letter-spacing:-.02em}.brand svg{width:27px;height:29px;flex:none}.brand b{color:#2997ff}
+.roles{display:flex;gap:2px}.roles button{min-height:44px;padding:0 14px;border-radius:9px;font-weight:600;font-size:15px;color:#d2d2d7;white-space:nowrap}
+.roles button:not([aria-current=true]):hover{background:#2c2c2e}.roles [aria-current=true]{background:#fff;color:#1d1d1f}
+.demo{border-bottom:1px solid var(--line);font-size:14px;color:var(--t3)}.demo .wrap{display:flex;gap:4px 18px;align-items:center;flex-wrap:wrap;min-height:44px}.demo span{flex:1 1 260px;padding:4px 0}
+.link{color:var(--accent);font-weight:600;min-height:44px;text-align:left}.link:hover{text-decoration:underline}
+.top{display:flex;justify-content:space-between;align-items:end;gap:14px 24px;flex-wrap:wrap;margin:24px 0 16px}.top p{color:var(--t3);margin-top:5px;max-width:68ch}
+.tabs{display:flex;gap:22px;border-bottom:1px solid var(--line2);margin-top:14px}.tabs button{min-height:44px;font-weight:600;color:var(--t3);border-bottom:3px solid transparent;margin-bottom:-1px}.tabs [aria-current=true]{color:var(--text);border-color:var(--accent)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.card>p.n,.n{color:var(--t3);font-size:14px;margin-top:4px;max-width:72ch}
+.hd{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:12px}.hd span{font-weight:700;white-space:nowrap}.hd i{font-style:normal;color:var(--t3);font-weight:400}
+.g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 14px;align-items:start}.g3{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);gap:0 14px;align-items:start}
+/* slip */
+.cnt{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.c{border:1px solid var(--line2);border-radius:11px;overflow:hidden;text-align:center}.c.done{border-color:var(--ok);box-shadow:inset 0 0 0 1px var(--ok)}
+.c p{padding-top:7px;font-size:14px;color:var(--t3)}.c p b{color:var(--text);font-size:16px}.c strong{display:block;font-size:34px;line-height:1.1;letter-spacing:-.02em}.c strong i{font-style:normal;font-size:16px;color:var(--t3);font-weight:500;letter-spacing:0}.c.done strong{color:var(--ok)}
+.c small{display:block;min-height:19px;color:var(--warn);font-weight:600}
+.c div{display:grid;grid-template-columns:1fr 1.6fr;border-top:1px solid var(--line)}.c div button{height:54px;font-size:26px;font-weight:600}.c div button+button{background:var(--soft);color:var(--accent)}.c div button:active{background:var(--line)}
+.ck{display:grid;grid-template-columns:1fr 1fr;gap:8px}.ck.one{grid-template-columns:1fr}
+.ck button{display:flex;align-items:center;gap:7px;min-height:52px;border:1px solid var(--line2);border-radius:10px;padding:5px 9px;text-align:left;font-size:14px;line-height:1.2}
+.ck span{flex:1}.ck em{font-style:normal;color:var(--t3);font-size:13px}.ck i{width:20px;height:20px;border:1.5px solid var(--line2);border-radius:6px;flex:none;display:grid;place-items:center}.ck svg{width:14px;display:none}
+.ck [aria-pressed=true]{background:var(--soft);border-color:var(--accent)}.ck [aria-pressed=true] i{background:var(--btn);border-color:var(--btn);color:#fff}.ck [aria-pressed=true] svg{display:block}
+.ex{display:grid;grid-template-columns:54px minmax(0,1fr) 54px;gap:9px}.ex button{height:54px;border-radius:10px;background:var(--soft);color:var(--accent);font-size:26px;font-weight:600}
+.ex input,.in{height:54px;width:100%;border:1px solid var(--line2);border-radius:10px;background:var(--paper);text-align:center;font-size:26px;font-weight:700}
+input[type=range]{width:100%;height:44px;margin:4px 0 0;accent-color:var(--btn);display:block}
+textarea,select{width:100%;border:1px solid var(--line2);border-radius:10px;background:var(--surface);padding:10px;font-size:16px;min-height:44px}
+.bar{position:sticky;bottom:0;z-index:5;background:var(--surface);border:1px solid var(--line2);border-radius:14px 14px 0 0;padding:10px 14px;display:flex;align-items:center;gap:16px}
+.bar>div{flex:1}.bar strong{font-size:32px;line-height:1;letter-spacing:-.025em;display:block}.bar small{display:block;margin-top:3px}
+.go{min-height:50px;border-radius:12px;background:var(--btn);color:#fff;font-weight:700;padding:0 24px}.go:disabled{background:var(--line);color:var(--t3);cursor:default}.go:not(:disabled):hover{filter:brightness(1.08)}
+.gh{min-height:44px;border-radius:10px;border:1px solid var(--line2);font-weight:600;padding:0 16px;background:var(--surface)}.gh:hover{border-color:var(--accent)}
+.act{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.q{list-style:none;margin:0;padding:0}.q li{display:grid;grid-template-columns:26px 1fr auto;gap:8px;align-items:center;padding:9px 8px;border-top:1px solid var(--line);margin:0 -8px}.q li:first-child{border:0}.q .now{background:var(--soft);border-radius:9px;border-color:transparent}.q .now+li{border-color:transparent}.q b{display:block;line-height:1.25}
+.big{font-size:52px;font-weight:750;letter-spacing:-.035em;line-height:1}
+/* tables */
+table{width:100%;border-collapse:collapse;font-size:15px}th{font-size:13px;color:var(--t3);font-weight:600;text-align:right;padding:6px;vertical-align:bottom}td{text-align:right;padding:10px 6px;border-top:1px solid var(--line)}th:first-child,td:first-child{text-align:left;padding-left:0}td small{display:block}td .link{min-height:28px}
+.scroll{overflow-x:auto}.scroll table{min-width:640px}
+tfoot td{color:var(--t3)}
+.pan small i{font-style:normal}.mk{background:var(--warns);color:var(--warn);border-radius:5px;padding:2px 6px;font-weight:700}.mr{background:var(--bads);color:var(--bad);border-radius:5px;padding:2px 6px;font-weight:700}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:8px 0;color:var(--t2);border-top:1px solid var(--line)}.kv:first-of-type{border:0}.kv b,.srt small{flex:none}.kv b{color:var(--text);white-space:nowrap}.kv.f{font-size:24px;font-weight:700;color:var(--text);align-items:baseline}
+.fl{padding:11px 13px;border-radius:9px;background:var(--warns);margin-top:8px}.fl.r{background:var(--bads)}.fl b{color:var(--warn)}.fl.r b{color:var(--bad)}.fl p{font-size:14px;color:var(--t2);margin-top:2px}
+.find{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px}.find button{text-align:left;padding:13px 14px;border-radius:10px;background:var(--bads);display:flex;flex-direction:column}.me{text-align:right}.find button:hover b{text-decoration:underline}.find b{color:var(--bad);display:block}.find span{font-size:15px;color:var(--t2)}
+.kp{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--surface);border:1px solid var(--line);border-radius:12px;margin-bottom:14px}.kp div{padding:14px 16px;border-left:1px solid var(--line)}.kp div:first-child{border:0}.kp strong{display:block;font-size:30px;letter-spacing:-.025em;line-height:1.15}.kp span{font-size:14px;color:var(--t2);font-weight:600}.kp small{display:block}
+/* rows with a centre line */
+.dv{display:grid;grid-template-columns:minmax(110px,190px) minmax(0,1fr) 62px;gap:12px;align-items:center;width:100%;text-align:left;padding:7px 0;min-height:44px;font-size:15px}button.dv:hover span:first-child{color:var(--accent)}.dv>span:last-child{text-align:right;font-weight:700}.dv small{display:block}
+.tr{height:14px;position:relative;background:var(--paper);border-radius:4px}.tr::after{content:"";position:absolute;left:50%;top:-5px;bottom:-5px;width:1px;background:var(--t3)}
+.tr i{position:absolute;top:0;bottom:0;background:var(--accent);border-radius:0 4px 4px 0}.tr i.l{border-radius:4px 0 0 4px}.tr i.rv{background:var(--bad)}
+.tr u{position:absolute;top:5px;height:4px;border-radius:2px;background:var(--grey)}.tr s{position:absolute;top:0;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--surface);z-index:1}.tr s.rv{background:var(--bad)}
+.ends{display:flex;justify-content:space-between;font-size:13px;color:var(--t3);padding:0 74px 0 calc(min(190px,36%) + 12px)}
+.fil{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}.fil label{font-size:13px;color:var(--t3);flex:1 1 170px}.fil select{margin-top:3px;display:block;color:var(--text)}
+.seg{display:flex;gap:2px;background:var(--line);padding:3px;border-radius:11px}.seg button{min-height:40px;padding:0 18px;border-radius:9px;font-weight:600;color:var(--t2)}.seg [aria-pressed=true]{background:var(--surface);color:var(--text)}
+.key{display:flex;gap:6px 18px;flex-wrap:wrap;font-size:14px;color:var(--t2);margin:2px 0 8px}.key i{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--accent);margin-right:6px;vertical-align:-1px}.key i.a{background:var(--grey)}.key i.r{background:var(--bad)}.key i.ln{height:4px;width:20px;border-radius:2px;background:var(--grey);vertical-align:3px}
+svg text{fill:var(--t3);font-size:13px}svg .v{fill:var(--text);font-weight:700;font-size:14px}.plot{display:block;width:100%}
+.ps{padding:11px 0;border-top:1px solid var(--line)}.ps:first-of-type{border:0}.ps>div:first-child{display:flex;justify-content:space-between;gap:10px;margin-bottom:9px}.ps>div:last-child{display:flex;gap:2px 16px;flex-wrap:wrap;font-size:14px;color:var(--t3);margin-top:8px}.ps>div:last-child b{color:var(--text)}
+.rg{height:14px;position:relative;margin:0 7px}.rg u{position:absolute;top:4px;height:6px;border-radius:3px;background:var(--line2)}.rg q{quotes:none;position:absolute;top:-2px;height:18px;width:2px;background:var(--t2)}.rg s{position:absolute;top:0;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--surface)}
+.pt{padding:9px 0}.pt div:first-child{display:flex;justify-content:space-between;gap:8px;margin-bottom:5px}.mt{height:12px;border-radius:4px;background:var(--line);position:relative}.mt i{position:absolute;inset:0 auto 0 0;border-radius:4px;background:var(--accent)}.mt q{quotes:none;position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--text)}
+#tip{position:fixed;z-index:50;pointer-events:none;background:var(--ink);color:#fff;border:1px solid #545458;border-radius:8px;padding:7px 10px;font-size:14px;line-height:1.35;max-width:250px;white-space:pre-line}
+#toast{position:fixed;z-index:40;left:50%;bottom:96px;transform:translateX(-50%);background:var(--ink);color:#fff;border:1px solid #545458;border-radius:12px;padding:6px 8px 6px 16px;display:flex;gap:14px;align-items:center;width:max-content;max-width:calc(100vw - 24px)}#toast button{color:#64b5ff;font-weight:700;min-height:40px;padding:0 8px;white-space:nowrap}
+[hidden]{display:none!important}
+dialog{border:0;border-radius:16px;background:var(--surface);color:var(--text);width:min(600px,calc(100vw - 24px));max-height:82vh;padding:20px;overflow:auto}dialog::backdrop{background:rgba(0,0,0,.55)}dialog h2{margin-bottom:10px}dialog>p{margin-bottom:11px;color:var(--t2);font-size:15px}
+main{padding-bottom:40px}main.slip{padding-bottom:0}
+@media(max-width:820px){.g2,.g3{grid-template-columns:minmax(0,1fr)}.roles{width:100%}.roles button{flex:1;padding:0 4px;font-size:14px}header .wrap{padding-bottom:6px}.kp{grid-template-columns:1fr 1fr}.kp div:nth-child(3){border-left:0}.kp div:nth-child(n+3){border-top:1px solid var(--line)}main.slip .side{display:none}.wrap{padding:0 12px}.card{padding:13px}}
+@media(max-width:480px){.pan .o{display:none}.dv{grid-template-columns:112px minmax(0,1fr) 50px;gap:9px}.ends{padding:0 59px 0 121px}.ck button{font-size:14px;gap:7px;padding:4px 7px}.ck em{font-size:13px}.kp strong{font-size:25px}.seg{width:100%}.seg button{flex:1;padding:0 6px}.go{padding:0 16px}table{font-size:14px}.bar small{font-size:13px}.top{margin-top:16px}.me{text-align:left}.me br{display:none}.bar{gap:8px;padding:10px}.bar .go{padding:0 13px}.pan th,.pan td{padding-inline:3px}.pan td small i{display:none}.srt small{display:none!important}}
+@media(max-width:350px){.pan .dd{display:none}.ck em{display:none}.fil label{flex-basis:130px}.ck button{gap:5px;padding:4px 5px}}
+</style></head><body>
+<header><div class="wrap"><div class="brand"><svg viewBox="316 342 1160 1248" aria-hidden="true"><path d="M428 730 788 456V1297.5A179 179 0 1 1 609 1118.5H1321" fill="none" stroke="currentColor" stroke-width="137.5" stroke-linejoin="round"/><path fill="currentColor" d="M1212 1545V877a109 109 0 0 1 69.5-101.5V597.5a109 109 0 1 1 79.5 0V775.5A109 109 0 0 1 1430 877V1545Z"/></svg><span>One<b>Mallakhamb</b></span></div><nav class="roles" id="roles" aria-label="View as"></nav></div></header>
+<div class="demo"><div class="wrap" id="demo"></div></div>
+<div class="wrap"><main id="m"></main></div>
+<div id="tip" hidden></div><div id="toast" role="status" hidden></div><dialog id="dlg"></dialog>
+<script>{
+"use strict";
+// ===== judging.js, copied unchanged from the site (J) =====
+const J = (() => {
+// judging.js — the judging rules as pure functions: no Firebase, no page code.
+// Marks are whole numbers in hundredths (8.30 is 830), because 8.30 − 8.10 is slightly more
+// than 0.20 in JavaScript and would warn on the rulebook's own example.
+// Seats: J1 is always the Superior Judge.
+
+// ---------------------------------------------------------------------
+// Choices kept in one place
+// ---------------------------------------------------------------------
+/** The final score always comes from the Average. The Base Score only breaks ties, even over the limit. */
+const BASE_SCORE_USE = 'tie-break only';
+/** A judge is "far from the panel" beyond this many times the tolerance limit. */
+const FAR_MULTIPLIER = 2;
+
+const VALUE = { a: 20, b: 40, c: 60 };
+const CLASSES = ['a', 'b', 'c'];
+const MAX = { difficulty: 380, combination: 160, execution: 440, originality: 20, total: 1000 };
+const MAX_COUNT = 60; // far above any real routine; stops a stuck finger
+const REQUIRED = { comp1: { a: 4, b: 6, c: 1 }, comp2: { a: 1, b: 6, c: 2 }, comp3: { a: 1, b: 6, c: 2 } };
+/** Best Player finals of a regular competition are stage comp2, so they use the Comp 2 set. */
+const requiredFor = (stage) => ({ ...(REQUIRED[stage] || REQUIRED.comp1) });
+const requiredIsFull = (r) => CLASSES.every(k => Number.isInteger(r?.[k]) && r[k] >= 0) && CLASSES.reduce((s, k) => s + r[k] * VALUE[k], 0) === MAX.difficulty;
+
+const item = (id, label, no, points, rule) => ({ id, label, no, points, rule });
+/** Order and labels as the judges see them. The ids are saved with each mark: never change or reuse one. */
+const COMBINATION = {
+    P: [
+        item('p_mount_b', 'Mount B', 7, 10, 'At least B mount.'),
+        item('p_full', 'Full pole used', 1, 10, 'All parts of the Pole should be properly utilized.'),
+        item('p_both_sides', 'Both Side Bs', 2, 20, "One Acrobatic element of 'B' part should be executed from both sides."),
+        item('p_combo_aab', 'Combination A-A-B', 3, 20, "Continuous 3 Acrobatic elements of which at least one should be 'B' part."),
+        item('p_vertical', 'Vertical hold', 4, 20, 'At least one Vertical Hold part.'),
+        item('p_horizontal', 'Horizontal hold', 5, 20, 'At least one Horizontal Hold part.'),
+        item('p_backbend', 'Back-bend hold', 6, 10, 'One Hold part demonstrating flexibility of back bone.'),
+        item('p_transitions', '2 hold-to-hold transitions', 9, 20, 'At least two transitions from one hold position to another Hold position.'),
+        item('p_dismount_c', 'Dismount C', 8, 20, 'At least C dismounts.'),
+        item('p_elements', '16+ elements', 10, 10, 'Minimum 16 elements in one Set.')
+    ],
+    H: [
+        item('h_mount_b', 'Mount B', 7, 10, 'At least B mount.'),
+        item('h_full', 'Full apparatus used', 1, 10, 'All parts of the Hanging Mallakhamb should be properly utilized.'),
+        item('h_both_sides', 'Both Side As', 2, 20, "Acrobatic element of 'A' part from both sides."),
+        item('h_combo_aab', 'Combination A-A-B', 3, 20, "Continuous 3 Acrobatic elements of which at least 1 should be 'B' part."),
+        item('h_vertical', 'Vertical hold', 4, 20, 'At least one Vertical Hold part.'),
+        item('h_horizontal', 'Horizontal hold', 5, 20, 'At least one Horizontal Hold part.'),
+        item('h_backbend', 'Back flexibility', 6, 10, 'Back bone flexibility.'),
+        item('h_transitions', '1 hold-to-hold transition', 9, 20, 'At least one transition from one hold position to another Hold position.'),
+        item('h_dismount_c', 'Dismount C', 8, 20, 'At least C dismounts.'),
+        item('h_elements', '14+ elements', 10, 10, 'Minimum 14 elements in one Set.')
+    ],
+    R: [
+        item('r_mount_b', 'Mount B', 4, 20, 'At least B-Part mount.'),
+        item('r_foot_4m', '4 meters Foot', 1, 20, 'At least once the rope should be held in legs at 4 meter height.'),
+        item('r_flexibility', 'Forward + backward flexibility', 2, 30, 'At least 2 hold parts showing forward & backward flexibility (both elements should be performed).'),
+        item('r_holds', 'Vertical + horizontal hold', 3, 30, 'At least one Vertical and one Horizontal Hold part.'),
+        item('r_strength', 'Strength element', 6, 20, 'At least one Strength Part.'),
+        item('r_dismount_c', 'Dismount C', 5, 20, 'At least C-Part Dismount.'),
+        item('r_elements', '18+ elements', 7, 20, 'Minimum 18 elements in one Set.')
+    ]
+};
+const ITEM = Object.fromEntries(Object.values(COMBINATION).flat().map(i => [i.id, i]));
+const itemLabel = (id) => ITEM[id]?.label || id;
+
+const toCents = (x) => Math.round(Number(x) * 100);
+const fmt = (cents, d = 2) => (cents / 100).toFixed(d);
+const round3 = (x) => Math.round((Number(x) || 0) * 1000) / 1000;
+
+// ---------------------------------------------------------------------
+// One judge's mark
+// ---------------------------------------------------------------------
+/**
+ * Difficulty. A higher element may fill a missing lower place (C→B, then B→A, then C→A) and
+ * earns that place's value, so the part never passes 3.80.
+ * @returns {{points, need, spare, from}} from.b.c = how many Cs were used as a B.
+ */
+function difficulty(counts, required) {
+    const need = {}, spare = {}, from = { a: { b: 0, c: 0 }, b: { c: 0 } };
+    CLASSES.forEach(k => { need[k] = Math.max(0, required[k] - counts[k]); spare[k] = Math.max(0, counts[k] - required[k]); });
+    [['c', 'b'], ['b', 'a'], ['c', 'a']].forEach(([hi, lo]) => {
+        const n = Math.min(spare[hi], need[lo]);
+        spare[hi] -= n; need[lo] -= n; from[lo][hi] += n;
+    });
+    return { points: CLASSES.reduce((s, k) => s + (required[k] - need[k]) * VALUE[k], 0), need, spare, from };
+}
+
+const combination = (code, ticks) => (COMBINATION[code] || []).reduce((s, i) => s + (ticks.includes(i.id) ? i.points : 0), 0);
+
+/** A typed or dragged execution value, in range and on the nearest 0.05. */
+const snapExecution = (cents) => Math.min(MAX.execution, Math.max(0, Math.round((Number(cents) || 0) / 5) * 5));
+
+/** The full mark saved for one judge. Raw counts are kept, never the filled-in ones. */
+function buildMark({ counts, ticks, execution, originality }, required, code) {
+    const kept = COMBINATION[code].map(i => i.id).filter(id => ticks.includes(id));
+    const d = difficulty(counts, required).points, c = combination(code, kept), o = originality ? MAX.originality : 0;
+    return {
+        counts: { a: counts.a, b: counts.b, c: counts.c }, ticks: kept, execution, originality: !!originality,
+        difficulty: d, combination: c, total: d + c + execution + o
+    };
+}
+
+// ---------------------------------------------------------------------
+// The panel's score
+// ---------------------------------------------------------------------
+const SEATS = (size) => Array.from({ length: size }, (_, i) => `J${i + 1}`);
+
+/** Tolerance limit for an average given in half-hundredths, so 8.995 stays in the 8.00 row. */
+const limitForHalves = (h) => h >= 1800 ? 10 : h >= 1600 ? 20 : h >= 1400 ? 30 : h >= 1200 ? 40 : h >= 1000 ? 50 : 100;
+const toleranceLimit = (averageCents) => limitForHalves(averageCents * 2);
+
+/**
+ * Average, tolerance and Base Score from marks in seat order (J1 first), in hundredths.
+ * 5: middle two of J2–J5. 4: middle two of all four. 3: all three, no tolerance or Base Score.
+ */
+function panelResult(marks) {
+    const j1 = marks[0];
+    if (marks.length === 3) return { size: 3, average: (marks[0] + marks[1] + marks[2]) / 3, gap: null, limit: null, over: false, base: null, dropped: [] };
+    const pool = marks.map((v, i) => ({ v, i })).slice(marks.length === 5 ? 1 : 0).sort((x, y) => x.v - y.v || x.i - y.i);
+    const halves = pool[1].v + pool[2].v;             // twice the average: always a whole number
+    const gapHalves = Math.abs(halves - 2 * j1), limit = limitForHalves(halves);
+    return {
+        size: marks.length, average: halves / 2, gap: gapHalves / 2, limit, over: gapHalves > 2 * limit,
+        base: (halves + 2 * j1) / 4, dropped: [pool[0].i, pool[3].i] // seat indexes: lowest, highest
+    };
+}
+
+/** Existing time rule: 0.10 for every full 3 seconds past 90. In hundredths. */
+const timeDeduction = (seconds) => seconds > 90 ? Math.floor((seconds - 90) / 3) * 10 : 0;
+
+/** Final score and tie-break in points (not hundredths), rounded once, at the end. */
+function finalScore(marks, seconds = 0, otherCents = 0) {
+    const r = panelResult(marks), off = timeDeduction(seconds) + otherCents;
+    const clamp = (c) => round3(Math.min(MAX.total, Math.max(0, c)) / 100);
+    return { ...r, off, score: clamp(r.average - off), tieBreak: r.base === null ? round3(marks[0] / 100) : clamp(r.base - off) };
+}
+
+/**
+ * The score object the rest of the site already reads (results, CSV, big screen, tie-breaks).
+ * With 5 judges the site stores the four execution judges first and the Superior last, so the
+ * new J2–J5 go to the site's J1–J4 and the new J1 to `superior`.
+ * `baseScore` is the site's old name for the average before deductions, which the big screen
+ * shows. It is NOT the rulebook's Base Score: that one is never saved, only worked out.
+ */
+function toSiteScore(marks, seconds, otherCents = 0) {
+    const f = finalScore(marks, seconds, otherCents), pts = marks.map(m => m / 100);
+    return {
+        jScores: marks.length === 5 ? [...pts.slice(1), pts[0]] : pts, superior: pts[0],
+        time: seconds, deductions: otherCents / 100, timeDeduction: timeDeduction(seconds) / 100,
+        averageScore: f.score, baseScore: round3(f.average / 100), tieBreakerScore: f.tieBreak, panelSize: marks.length
+    };
+}
+
+/** Marks of any saved score in seat order (J1 the Superior), or null when there are none. */
+function seatMarks(score) {
+    const j = (score?.jScores || []).map(Number);
+    if (j.length < 3 || j.length > 5 || j.some(n => Number.isNaN(n))) return null;
+    return (j.length === 5 ? [Number(score.superior ?? j[4]), ...j.slice(0, 4)] : j).map(toCents);
+}
+
+/** Tolerance and Base Score for any saved score, past competitions included. */
+function toleranceOf(score) {
+    const m = seatMarks(score);
+    return m && m.length > 3 ? panelResult(m) : null;
+}
+
+// ---------------------------------------------------------------------
+// Changes and flags
+// ---------------------------------------------------------------------
+/** What a judge's mark is now: the original, or the newest approved change. */
+function effectiveMark(original, changes = []) {
+    const ok = changes.filter(c => c.status === 'approved' && c.judgeUid === original.judgeUid)
+        .sort((x, y) => (x.decidedAt || x.at || 0) - (y.decidedAt || y.at || 0) || (x.at || 0) - (y.at || 0));
+    return ok.length ? { ...original, ...ok.at(-1).mark } : original;
+}
+
+const median = (list) => {
+    const s = [...list].sort((x, y) => x - y), n = s.length;
+    return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : 0;
+};
+
+/** Flags from one full set of marks. panel: [{ seat, uid, name, mark }], J1 first. */
+function flagsFrom(panel) {
+    const out = [], who = (list) => list.map(p => p.seat).join(' and ');
+    const parts = CLASSES.map(k => {
+        const by = new Map();
+        panel.forEach(p => { const v = p.mark.counts[k]; by.set(v, [...(by.get(v) || []), p]); });
+        if (by.size < 2) return null;
+        const vals = [...by.keys()].sort((x, y) => y - x);
+        return { k, spread: vals[0] - vals.at(-1), text: `${k.toUpperCase()}: ${vals.map(v => `${who(by.get(v))} counted ${v}`).join(', ')}.` };
+    }).filter(Boolean);
+    if (parts.length) {
+        const spread = Math.max(...parts.map(p => p.spread));
+        out.push({ id: 'counts', type: 'counts', level: spread === 1 ? 'quiet' : 'strong', title: spread === 1 ? 'Element counts differ by one' : 'Element counts differ', text: parts.map(p => p.text).join(' ') });
+    }
+    const all = [...new Set(panel.flatMap(p => p.mark.ticks))];
+    const uneven = all.filter(id => panel.some(p => !p.mark.ticks.includes(id)));
+    if (uneven.length) {
+        const same = new Set(panel.map(p => p.mark.combination)).size === 1;
+        out.push({
+            id: 'combination', type: 'combination', level: 'strong', items: uneven, title: same ? 'Same points, different boxes' : 'Combination differs',
+            text: uneven.map(id => `${itemLabel(id)}: ticked by ${who(panel.filter(p => p.mark.ticks.includes(id)))}, not by ${who(panel.filter(p => !p.mark.ticks.includes(id)))}.`).join(' ')
+        });
+    }
+    const totals = panel.map(p => p.mark.total), r = panelResult(totals), limit = toleranceLimit(r.average);
+    panel.forEach((p, i) => {
+        const mid = median(totals.filter((_, n) => n !== i)), gap = totals[i] - mid;
+        if (Math.abs(gap) > FAR_MULTIPLIER * limit) out.push({
+            id: `far_${p.uid}`, type: 'far', level: 'red', judgeUid: p.uid, title: `${p.seat} is far ${gap < 0 ? 'below' : 'above'} the panel`,
+            text: `${fmt(totals[i])} against a panel middle of ${fmt(mid, Number.isInteger(mid) ? 2 : 3)}.`
+        });
+    });
+    if (r.over) out.push({ id: 'tolerance', type: 'tolerance', level: 'strong', judgeUid: panel[0].uid, title: 'Outside the tolerance limit', text: `J1 ${fmt(totals[0])} and the average ${fmt(r.average, 3)} are ${fmt(r.gap, 3)} apart. The limit is ${fmt(r.limit)}.` });
+    return out;
+}
+
+/**
+ * Every flag for one athlete, worked out only from the permanent marks and changes, so a view can
+ * always rebuild them. Original marks first; a flag only the changed marks raise is added too.
+ * @param seats { J1: uid, … }  @param marks { uid: mark }  @param changes [{ id, judgeUid, kind, status, old, mark, reason, afterSeen }]
+ */
+function computeFlags(seats, marks, changes = [], names = {}) {
+    const order = SEATS(Object.keys(seats).length).map(s => ({ seat: s, uid: seats[s], name: names[s] || s }));
+    const out = [];
+    if (order.length >= 3 && order.every(p => marks[p.uid])) {
+        out.push(...flagsFrom(order.map(p => ({ ...p, mark: marks[p.uid] }))));
+        if (changes.some(c => c.status === 'approved')) {
+            const have = new Set(out.map(f => f.id));
+            flagsFrom(order.map(p => ({ ...p, mark: effectiveMark({ ...marks[p.uid], judgeUid: p.uid }, changes) })))
+                .filter(f => !have.has(f.id)).forEach(f => out.push({ ...f, text: `After a change. ${f.text}` }));
+        }
+    }
+    changes.filter(c => c.status !== 'pending').forEach(c => { // a request raises its flag once it is decided
+        const seat = order.find(p => p.uid === c.judgeUid)?.seat || 'A replaced judge';
+        const when = c.kind === 'superior' ? ` Changed ${c.afterSeen ? 'after' : 'before'} seeing the other marks.` : ` Request ${c.status}.`;
+        out.push({ id: `changed_${c.id}`, type: 'changed', level: 'strong', judgeUid: c.judgeUid, title: `Mark changed: ${seat}`, text: `${fmt(c.old.total)} → ${fmt(c.mark.total)}.${when}${c.reason ? ` Reason: ${c.reason}` : ''}` });
+    });
+    return out;
+}
+
+// ---------------------------------------------------------------------
+// Panels
+// ---------------------------------------------------------------------
+/**
+ * New seats for a score that is not confirmed yet. Whoever has marked keeps a place (their own
+ * seat where possible) and every other seat follows the category's new panel.
+ * Returns null when nothing changes or the marked judges do not fit the new panel.
+ */
+function replaceSeats(oldSeats, markedUids, panelSeats) {
+    const size = Object.keys(panelSeats).length, out = {}, homeless = [];
+    for (const s of SEATS(5)) {
+        const uid = oldSeats[s];
+        if (!uid || !markedUids.includes(uid)) continue;
+        if (panelSeats[s]) out[s] = uid; else homeless.push(uid);
+    }
+    const spare = SEATS(size).filter(s => !out[s]);
+    if (homeless.length > spare.filter(s => s !== 'J1').length) return null;
+    homeless.forEach(uid => { const s = [...spare].reverse().find(x => x !== 'J1' && !out[x]); out[s] = uid; });
+    SEATS(size).forEach(s => { if (!out[s]) out[s] = panelSeats[s]; });
+    if (new Set(Object.values(out)).size !== size) return null;
+    return SEATS(5).every(s => out[s] === oldSeats[s]) ? null : out;
+}
+
+/** "Declare" copies a Comp 1 score as it is, so a copy has the same marks and the same time stamp. */
+function isCopiedScore(athlete, stage, code) {
+    const a = athlete?.scores?.comp1?.[code], b = athlete?.scores?.[stage]?.[code];
+    return stage !== 'comp1' && !!a?.timestamp && !!b && a.timestamp === b.timestamp && a.averageScore === b.averageScore && same(a.jScores, b.jScores);
+}
+
+// ---------------------------------------------------------------------
+// Public and private halves of a saved score
+// ---------------------------------------------------------------------
+// Anyone can read the competition document, so it holds what the big screen shows (main points, time,
+// penalties, final score) and the tie-break value. The judges' marks go to competitions/{id}/private/scores.
+const PRIVATE_FIELDS = ['jScores', 'superior'];
+const eachScore = (athletes, fn) => (athletes || []).forEach(a => Object.entries(a.scores || {}).forEach(([st, codes]) => Object.entries(codes || {}).forEach(([code, s]) => {
+    if (s && typeof s === 'object') fn(s, `${a.id}|${st}|${code}`);
+})));
+
+/** { athletes: a copy that is safe to publish, marks: { 'athlete|stage|apparatus': private half } } */
+function splitMarks(athletes) {
+    const out = JSON.parse(JSON.stringify(athletes || [])), marks = {};
+    eachScore(out, (s, key) => {
+        // Some older scores hold a Superior mark and no others: that one is kept as well.
+        if (s.jScores?.length || (s.superior ?? null) !== null) {
+            marks[key] = { ...Object.fromEntries(PRIVATE_FIELDS.map(f => [f, s[f] ?? null])), final: s.averageScore ?? null, ts: s.timestamp ?? null };
+            if (s.jScores?.length) s.panelSize = s.jScores.length;
+            // The older site did not save the main points of a 3-judge score.
+            if (typeof s.baseScore !== 'number' && s.jScores?.length === 3) s.baseScore = round3(s.jScores.reduce((t, v) => t + Number(v), 0) / 3);
+        }
+        PRIVATE_FIELDS.forEach(f => delete s[f]);
+    });
+    return { athletes: out, marks };
+}
+
+/** Is this private half already stored as it is? */
+const sameMarks = (a, b) => !!b && [...PRIVATE_FIELDS, 'final', 'ts'].every(f => same(a[f], b[f]));
+
+/** Puts the private halves back, in place. A half that belongs to an earlier version of the score is ignored. */
+function joinMarks(athletes, marks) {
+    eachScore(athletes, (s, key) => {
+        const m = marks?.[key];
+        if (m && m.final === (s.averageScore ?? null) && m.ts === (s.timestamp ?? null)) PRIVATE_FIELDS.forEach(f => { if (m[f] !== null && m[f] !== undefined) s[f] = m[f]; });
+    });
+    return athletes;
+}
+
+// ---------------------------------------------------------------------
+// Saving safely beside other scorers
+// ---------------------------------------------------------------------
+const same = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
+/**
+ * Three-way merge of the athlete list. `base` is what this device last received, `local` what it
+ * wants to save and `server` what is stored now. Only what this device changed is applied, so a
+ * score confirmed by another panel in between is kept.
+ */
+function mergeAthletes(base, local, server) {
+    const key = (a) => String(a.id), byId = (l) => new Map((l || []).map(a => [key(a), a]));
+    const B = byId(base), L = byId(local), out = [];
+    (server || []).forEach(s => {
+        const l = L.get(key(s)), b = B.get(key(s));
+        if (!l) { if (!b) out.push(s); return; }      // added elsewhere: keep. Deleted here: drop.
+        const m = { ...s };
+        Object.keys({ ...b, ...l }).forEach(k => { if (k !== 'scores' && !same(l[k], b?.[k])) { if (l[k] === undefined) delete m[k]; else m[k] = l[k]; } });
+        const scores = { ...(s.scores || {}) };
+        Object.keys({ ...b?.scores, ...l.scores }).forEach(st => {
+            const ls = l.scores?.[st], bs = b?.scores?.[st];
+            if (same(ls, bs)) return;
+            const merged = { ...(scores[st] || {}) };
+            Object.keys({ ...bs, ...ls }).forEach(c => { if (!same(ls?.[c], bs?.[c])) { if (ls?.[c] === undefined) delete merged[c]; else merged[c] = ls[c]; } });
+            scores[st] = merged;
+        });
+        m.scores = scores;
+        out.push(m);
+    });
+    const onServer = byId(server);
+    (local || []).forEach(l => { if (!onServer.has(key(l)) && !B.has(key(l))) out.push(l); });
+    return out;
+}
+return { BASE_SCORE_USE, FAR_MULTIPLIER, VALUE, CLASSES, MAX, MAX_COUNT, REQUIRED, requiredFor, requiredIsFull, COMBINATION, itemLabel, toCents, fmt, difficulty, combination, snapExecution, buildMark, SEATS, toleranceLimit, panelResult, timeDeduction, finalScore, toSiteScore, seatMarks, toleranceOf, effectiveMark, median, computeFlags, replaceSeats, isCopiedScore, splitMarks, sameMarks, joinMarks, mergeAthletes };
+})();
+
+// ===== judge-stats.js, copied unchanged from the site (T) =====
+const T = (() => {
+const { panelResult, computeFlags, SEATS, CLASSES, COMBINATION, itemLabel } = J;
+// judge-stats.js — judge statistics as pure functions (no Firebase, no page code).
+// A "routine" is one athlete on one apparatus with every mark in:
+//   { compId, compName, date, stage, app, category, gender, agegroup, athleteId, name, club, district, state,
+//     size, seats:{J1:uid}, names, clubs, off, timeAt, marks:{uid:mark + at}, changes:[…] }
+// Original marks are used throughout. Marks are in hundredths. Positive gaps are more generous.
+
+const MIN = 5, MIN_LONG = 10;   // below this many marks a figure shows "Not enough marks"
+const REVIEW_GAP = 30;          // 0.30 away from the judge's own usual gap needs a review
+const MEDALS = 3, CONTENDERS = 6;
+
+const mean = (l) => l.length ? l.reduce((s, x) => s + x, 0) / l.length : null;
+const med = (l) => { const s = [...l].sort((a, b) => a - b), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : null; };
+const sd = (l) => { const m = mean(l); return l.length > 1 ? Math.sqrt(l.reduce((s, x) => s + (x - m) ** 2, 0) / l.length) : null; };
+const group = (l, f) => { const m = new Map(); l.forEach(x => { const k = f(x); m.has(k) ? m.get(k).push(x) : m.set(k, [x]); }); return m; };
+const norm = (s) => String(s || '').trim().toLowerCase();
+
+/** One entry per judge per routine, compared with the OTHER judges on that athlete only. */
+function entriesOf(routines) {
+    return routines.flatMap(r => {
+        const seats = SEATS(r.size), all = seats.map(s => r.marks[r.seats[s]]), res = panelResult(all.map(m => m.total));
+        return seats.map((seat, i) => {
+            const m = all[i], others = all.filter((_, n) => n !== i), gap = (f) => f(m) - mean(others.map(f));
+            return {
+                r, seat, uid: r.seats[seat], name: r.names?.[seat] || seat, club: r.clubs?.[seat] || '', m, others, res,
+                gap: gap(x => x.total), d: gap(x => x.difficulty), c: gap(x => x.combination), e: gap(x => x.execution),
+                high: res.dropped[1] === i, low: res.dropped[0] === i, canDrop: res.dropped.length > 0 && !(r.size === 5 && i === 0)
+            };
+        });
+    });
+}
+
+/** The Average with one judge left out. With 5 judges the remaining execution judges are averaged. */
+function averageWithout(r, uid) {
+    const seats = SEATS(r.size), t = (s) => r.marks[r.seats[s]].total, i = seats.findIndex(s => r.seats[s] === uid);
+    if (i < 0 || (r.size === 5 && i === 0)) return panelResult(seats.map(t)).average;
+    return mean(seats.filter((s, n) => n !== i && !(r.size === 5 && n === 0)).map(t));
+}
+
+// Comp 1 and 2 rank on the all-round total; Comp 3 and regular categories rank per apparatus.
+const rankKey = (r) => [r.compId, r.category, r.stage, r.stage === 'comp3' ? r.app : ''].join('|');
+function ranking(routines, without) {
+    const by = group(routines, r => r.athleteId);
+    return [...by.values()].map(l => ({ id: l[0].athleteId, r: l[0], total: Math.round(l.reduce((s, r) => s + Math.max(0, (without ? averageWithout(r, without) : panelResult(SEATS(r.size).map(x => r.marks[r.seats[x]].total)).average) - (r.off || 0)), 0) * 10) }))
+        .sort((a, b) => b.total - a.total || String(a.id).localeCompare(String(b.id)));
+}
+const places = (list) => { let rank = 0; return list.map((x, i) => { if (!i || x.total < list[i - 1].total) rank = i + 1; return { ...x, rank }; }); };
+/** Finals places in Comp 1: the best `n`, at most two from one team. */
+const finalists = (list, n) => { const out = new Set(), team = {}; for (const x of list) { if (out.size >= n) break; const t = x.r.team || x.r.club; if ((team[t] || 0) < 2) { out.add(x.id); team[t] = (team[t] || 0) + 1; } } return out; };
+
+/** Athletes who would gain or lose a medal or a finals place without this judge. */
+function changedResults(routines, uid) {
+    const out = [];
+    group(routines, rankKey).forEach(l => {
+        if (!l.some(r => SEATS(r.size).some(s => r.seats[s] === uid))) return;
+        const a = places(ranking(l)), b = places(ranking(l, uid)), rb = new Map(b.map(x => [x.id, x.rank])), n = l[0].stage === 'comp1' ? l[0].finals || 0 : 0;
+        const fa = finalists(a, n), fb = finalists(b, n);
+        a.forEach(x => { const medal = (x.rank <= MEDALS) !== (rb.get(x.id) <= MEDALS), final = fa.has(x.id) !== fb.has(x.id); if (medal || final) out.push({ r: x.r, text: `Place ${x.rank} → ${rb.get(x.id)}${medal ? ', medal' : ''}${final ? ', finals place' : ''}` }); });
+    });
+    return out;
+}
+function contenders(routines) {
+    const out = new Set();
+    group(routines, rankKey).forEach((l, k) => places(ranking(l)).filter(x => x.rank <= CONTENDERS).forEach(x => out.add(`${k}|${x.id}`)));
+    return (e) => out.has(`${rankKey(e.r)}|${e.r.athleteId}`);
+}
+
+const session = (e) => `${e.r.compId}|${new Date(e.m.at || 0).toDateString()}`;
+const inOrder = (l) => [...l].sort((a, b) => (a.m.at || 0) - (b.m.at || 0));
+const abc = (m) => CLASSES.map(k => m.counts[k]);
+/** Most common value among the other judges; null when none is more common than the rest. */
+const majority = (l) => { const n = new Map(); l.forEach(v => n.set(v, (n.get(v) || 0) + 1)); const s = [...n].sort((a, b) => b[1] - a[1]); return s.length > 1 && s[0][1] === s[1][1] ? null : s[0][0]; };
+function boxes(e) {
+    return COMBINATION[e.r.app].map(i => { const yes = e.others.filter(o => o.ticks.includes(i.id)).length, no = e.others.length - yes; return yes === no ? null : { id: i.id, same: e.m.ticks.includes(i.id) === yes > no }; }).filter(Boolean);
+}
+const rowsOf = (l, f = (e) => e.gap) => l.map(e => ({ r: e.r, v: f(e) }));
+
+/**
+ * Every plain figure for one judge's entries. Each: { id, group, label, kind, value, n, min, rows, watch }
+ * kind: gap | size | share | secs | num | text.  watch: how far from all judges starts "needs a review".
+ */
+function figures(l, routines, isContender) {
+    const F = [], add = (grp, id, label, kind, value, n, rows, o = {}) => F.push({ group: grp, id, label, kind, value: value ?? null, n, min: o.min || MIN, watch: o.watch ?? null, rows: rows || [], plain: !!o.plain, note: o.note || '' });
+    const uid = l[0]?.uid, share = (x) => l.length ? x.length / l.length : null, abs = (k) => mean(l.map(e => Math.abs(e[k])));
+    const own = l.filter(e => e.club && norm(e.club) !== 'no club' && norm(e.club) === norm(e.r.club)), away = l.filter(e => !own.includes(e));
+    const top = l.filter(isContender), rest = l.filter(e => !isContender(e));
+    add('Fairness', 'usual', 'Usual gap from the panel', 'gap', mean(l.map(e => e.gap)), l.length, rowsOf(l), { watch: 20 });
+    add('Fairness', 'own', 'Gap for their own club', 'gap', mean(own.map(e => e.gap)), own.length, rowsOf(own), { plain: true });
+    add('Fairness', 'away', 'Gap for other clubs', 'gap', mean(away.map(e => e.gap)), away.length, rowsOf(away), { plain: true });
+    add('Fairness', 'top', 'Gap for medal contenders', 'gap', mean(top.map(e => e.gap)), top.length, rowsOf(top), { min: MIN_LONG, watch: 20 });
+    add('Fairness', 'rest', 'Gap for everyone else', 'gap', mean(rest.map(e => e.gap)), rest.length, rowsOf(rest), { min: MIN_LONG, watch: 20 });
+    const ch = changedResults(routines, uid);
+    add('Fairness', 'results', 'Results that would change without this judge', 'num', ch.length, l.length, ch, { watch: 2 });
+
+    [['gap', 'Average gap, total'], ['d', 'Average gap, difficulty'], ['c', 'Average gap, combination'], ['e', 'Average gap, execution']].forEach(([k, t]) => add('Accuracy', `abs_${k}`, t, 'size', abs(k), l.length, rowsOf(l, e => e[k]), { watch: 15 }));
+    let same = 0, pairs = 0; const odd = [];
+    group(l, e => `${rankKey(e.r)}|${e.r.app}`).forEach(g => { for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) { const a = g[i].m.total - g[j].m.total, b = mean(g[i].others.map(o => o.total)) - mean(g[j].others.map(o => o.total)); if (!a || !b) continue; pairs++; if (a * b > 0) same++; else odd.push({ r: g[i].r, text: `Placed the other way round with ${g[j].r.name}` }); } });
+    add('Accuracy', 'order', 'Same athlete order as the panel', 'share', pairs ? same / pairs : null, l.length, odd, { min: MIN_LONG, watch: .1 });
+    const can = l.filter(e => e.canDrop), low = can.filter(e => e.low), high = can.filter(e => e.high);
+    add('Accuracy', 'low', 'Mark dropped as the lowest', 'share', can.length ? low.length / can.length : null, can.length, rowsOf(low), { watch: .15 });
+    add('Accuracy', 'high', 'Mark dropped as the highest', 'share', can.length ? high.length / can.length : null, can.length, rowsOf(high), { watch: .15 });
+    const exact = (e) => CLASSES.every((k, i) => { const m = majority(e.others.map(o => o.counts[k])); return m === null || m === abc(e.m)[i]; }), missed = l.filter(e => !exact(e));
+    add('Accuracy', 'counts', 'Exact A/B/C count match', 'share', share(l.filter(exact)), l.length, missed.map(e => ({ r: e.r, text: `Counted ${abc(e.m).join('/')}, others ${e.others.map(o => abc(o).join('/')).join(', ')}` })), { watch: .15 });
+    CLASSES.forEach(k => { const f = (e) => 100 * (e.m.counts[k] - mean(e.others.map(o => o.counts[k]))); add('Accuracy', `more_${k}`, `${k.toUpperCase()} elements counted, more or fewer`, 'gap', mean(l.map(f)), l.length, rowsOf(l, f), { watch: 50 }); });
+    const bx = l.flatMap(e => boxes(e).map(b => ({ ...b, r: e.r }))), miss = bx.filter(b => !b.same);
+    add('Accuracy', 'boxes', 'Combination boxes that match', 'share', bx.length ? 1 - miss.length / bx.length : null, l.length, miss.map(b => ({ r: b.r, text: itemLabel(b.id) })), { watch: .05 });
+    const worst = [...group(miss, b => b.id)].sort((a, b) => b[1].length - a[1].length)[0];
+    add('Accuracy', 'worst', 'Most often disagrees on', 'text', worst ? itemLabel(worst[0]) : 'Nothing', l.length, worst ? worst[1].map(b => ({ r: b.r, text: itemLabel(b.id) })) : []);
+    const orig = l.filter(e => e.m.originality);
+    add('Accuracy', 'orig', 'Originality given', 'share', share(orig), l.length, rowsOf(orig), { watch: .2 });
+    add('Accuracy', 'orig_o', 'Originality given by the others', 'share', mean(l.map(e => e.others.filter(o => o.originality).length / e.others.length)), l.length, [], { plain: true });
+    const sup = l.filter(e => e.seat === 'J1' && e.r.size > 3), out = sup.filter(e => e.res.over);
+    if (sup.length) ['above', 'below'].forEach((w, n) => { const x = out.filter(e => (e.m.total > e.res.average) === !n); add('Accuracy', `tol_${w}`, `As Superior: outside the limit, ${w}`, 'share', x.length / sup.length, sup.length, rowsOf(x, e => e.m.total - e.res.average), { watch: .15 }); });
+
+    add('Consistency', 'swing', 'Usual swing in the gap', 'size', sd(l.map(e => e.gap)), l.length, rowsOf(l), { watch: 10 });
+    const drift = [...group(l, session).values()].map(inOrder).filter(g => g.length >= 6).map(g => { const n = Math.floor(g.length / 3); return { first: g.slice(0, n), last: g.slice(-n) }; });
+    add('Consistency', 'drift', 'First third against last third', 'gap', drift.length ? mean(drift.map(x => mean(x.last.map(e => e.gap)) - mean(x.first.map(e => e.gap)))) : null, drift.length ? l.length : 0, drift.flatMap(x => rowsOf(x.last)), { min: MIN_LONG, watch: 15 });
+    const tot = l.map(e => e.m.total);
+    add('Consistency', 'range', 'Range of marks used', 'text', l.length ? `${(Math.min(...tot) / 100).toFixed(2)} to ${(Math.max(...tot) / 100).toFixed(2)}` : null, l.length, rowsOf(l, e => e.m.total));
+    let twice = 0, steps = 0; const again = [];
+    group(l, session).forEach(g => inOrder(g).forEach((e, i, a) => { if (!i) return; steps++; if (e.m.total === a[i - 1].m.total) { twice++; again.push({ r: e.r, text: `${(e.m.total / 100).toFixed(2)}, same as ${a[i - 1].r.name}` }); } }));
+    add('Consistency', 'twice', 'Same total given twice in a row', 'share', steps ? twice / steps : null, l.length, again, { watch: .15 });
+
+    const timed = l.filter(e => e.r.timeAt && e.m.at), secs = (e) => Math.max(0, (e.m.at - e.r.timeAt) / 1000);
+    add('Conduct', 'speed', 'Usual time to submit (rule: 20 s)', 'secs', med(timed.map(secs)), timed.length, timed.map(e => ({ r: e.r, text: `${Math.round(secs(e))} s` })), { watch: 15 });
+    const mine = l.flatMap(e => (e.r.changes || []).filter(c => c.judgeUid === uid).map(c => ({ ...c, r: e.r, by: c.mark.total - c.old.total }))), asks = mine.filter(c => c.kind === 'request');
+    const txt = (c) => ({ r: c.r, text: `${(c.old.total / 100).toFixed(2)} → ${(c.mark.total / 100).toFixed(2)}, ${c.kind === 'superior' ? (c.afterSeen ? 'own change after seeing the marks' : 'own change before seeing the marks') : c.status}` });
+    add('Conduct', 'asked', 'Changes asked for', 'num', asks.length, l.length, asks.map(txt), { watch: 3 });
+    ['approved', 'rejected'].forEach(s => { const x = asks.filter(c => c.status === s); add('Conduct', s, `Changes ${s}`, 'num', x.length, l.length, x.map(txt)); });
+    add('Conduct', 'size', 'Average size of a change', 'size', mean(mine.map(c => Math.abs(c.by))), mine.length ? l.length : 0, mine.map(txt), { watch: 20 });
+    if (l.some(e => e.seat === 'J1')) { const x = mine.filter(c => c.kind === 'superior' && c.afterSeen); add('Conduct', 'after', 'As Superior: own changes after seeing the marks', 'num', x.length, l.length, x.map(txt), { watch: 2 }); }
+    const flags = l.flatMap(e => flagsOf(e.r).filter(f => f.judgeUid === uid).map(f => ({ ...f, r: e.r })));
+    [['far', 'Far-from-panel flags', 2], ['tolerance', 'Outside-tolerance flags', 3], ['changed', 'Mark-changed flags', 3]].forEach(([t, label, w]) => { const x = flags.filter(f => f.type === t); add('Conduct', `flag_${t}`, label, 'num', x.length, l.length, x.map(f => ({ r: f.r, text: f.text })), { watch: w }); });
+    [['counts', 'Panels where element counts differed'], ['combination', 'Panels where combination differed']].forEach(([t, label]) => { const x = l.filter(e => flagsOf(e.r).some(f => f.type === t)); add('Conduct', `flag_${t}`, label, 'num', x.length, l.length, x.map(e => ({ r: e.r, text: flagsOf(e.r).find(f => f.type === t).text })), { plain: true }); });
+    return F;
+}
+const flagCache = new WeakMap();
+const flagsOf = (r) => { if (!flagCache.has(r)) flagCache.set(r, computeFlags(r.seats, r.marks, r.changes || [], r.names)); return flagCache.get(r); };
+
+/** Gap for one group against the same judge's usual gap for everyone else: strict overall is not the same as strict with one club. */
+function gapsBy(l, keyOf) {
+    return [...group(l.filter(e => keyOf(e)), keyOf)].map(([key, g]) => {
+        const rest = l.filter(e => keyOf(e) !== key), own = mean(g.map(e => e.gap)), diff = rest.length ? own - mean(rest.map(e => e.gap)) : null;
+        return { key, n: g.length, gap: own, diff, enough: g.length >= MIN && rest.length > 0, review: g.length >= MIN && diff !== null && Math.abs(diff) > REVIEW_GAP, rows: rowsOf(g) };
+    }).sort((a, b) => b.n - a.n || String(a.key).localeCompare(String(b.key)));
+}
+const GROUPS = [['club', 'By club', e => e.r.club], ['athlete', 'By athlete', e => e.r.name], ['place', 'By district or state', e => e.r.district || e.r.state], ['gender', 'By gender', e => e.r.gender], ['age', 'By age group', e => e.r.agegroup], ['app', 'By apparatus', e => ({ P: 'Pole', R: 'Rope', H: 'Hanging' }[e.r.app])]];
+
+/** Which clubs a judge's approved changes helped or hurt, in total points. */
+const changesByClub = (l) => [...group(l.flatMap(e => (e.r.changes || []).filter(c => c.judgeUid === e.uid && c.status === 'approved').map(c => ({ club: e.r.club || 'No club', by: c.mark.total - c.old.total, r: e.r }))), x => x.club)].map(([key, g]) => ({ key, n: g.length, sum: g.reduce((s, x) => s + x.by, 0), rows: g.map(x => ({ r: x.r, v: x.by })) }));
+const trend = (l) => [...group(l, e => e.r.compId)].map(([, g]) => ({ name: g[0].r.compName, date: g[0].r.date, n: g.length, gap: mean(g.map(e => e.gap)), rows: rowsOf(g) })).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+
+/** Judges who often share a panel: how closely their totals match. */
+function pairs(routines) {
+    const m = new Map();
+    routines.forEach(r => { const s = SEATS(r.size); s.forEach((x, i) => s.slice(i + 1).forEach(y => { const [a, b] = [x, y].sort((p, q) => r.seats[p].localeCompare(r.seats[q])), k = `${r.seats[a]}|${r.seats[b]}`; if (!m.has(k)) m.set(k, { a: r.names?.[a] || a, b: r.names?.[b] || b, rows: [] }); m.get(k).rows.push({ r, v: Math.abs(r.marks[r.seats[a]].total - r.marks[r.seats[b]].total) }); })); });
+    const list = [...m.values()].map(p => ({ ...p, n: p.rows.length, apart: mean(p.rows.map(x => x.v)) })).filter(p => p.n >= MIN), all = mean(list.map(p => p.apart));
+    return { all, list: list.map(p => ({ ...p, review: list.length > 2 && p.n >= MIN_LONG && p.apart < all / 2 })).sort((a, b) => a.apart - b.apart) };
+}
+
+/** Everything for the list and the judge page: { judges: [{ uid, name, n, entries, figures }], all: { id: average } } */
+function report(routines) {
+    const isContender = contenders(routines);
+    const judges = [...group(entriesOf(routines), e => e.uid)].map(([uid, l]) => ({ uid, name: l.at(-1).name, club: l.at(-1).club, n: l.length, entries: l, figures: figures(l, routines, isContender) }));
+    const all = {};
+    judges.flatMap(j => j.figures).forEach(f => { if (typeof f.value === 'number' && f.n >= f.min) (all[f.id] ||= []).push(f.value); });
+    Object.keys(all).forEach(k => { all[k] = { value: mean(all[k]), judges: all[k].length }; });
+    judges.forEach(j => j.figures.forEach(f => { f.enough = f.n >= f.min; f.review = f.enough && !f.plain && f.watch !== null && typeof f.value === 'number' && all[f.id]?.judges > 1 && Math.abs(f.value - all[f.id].value) > f.watch; }));
+    return { judges: judges.sort((a, b) => a.name.localeCompare(b.name)), all };
+}
+
+const DEFINITIONS = [
+    ['Gap from the panel', "This judge's mark less the average of the other judges on the same athlete. Minus is stricter, plus is more generous. The judge's own mark is never part of the comparison."],
+    ['Gap by club, athlete, district', "How this judge marks that group, less how the same judge marks everyone else. A judge who is strict with everybody shows no gap here."],
+    ['Medal contenders', 'Athletes who finish in the top 6 of their category.'],
+    ['Results that would change', 'The ranking is worked out again without this judge. Counts athletes who would gain or lose a medal, or a finals place in Comp 1 (at most two per team). With 5 judges the remaining execution judges are averaged. The Superior is not in that average, so for a Superior of 5 this stays 0.'],
+    ['Same athlete order', 'Out of every two athletes in a category, how often this judge put them in the same order as the other judges. Equal marks are left out.'],
+    ['Mark dropped', 'How often this mark was the highest or lowest and so was left out of the average. Only panels where it can happen: J2 to J5 of five judges, and everyone on a panel of four.'],
+    ['Exact count match', "The judge's A, B and C counts are the same as the most common count among the others."],
+    ['Usual swing', 'How much the gap goes up and down from athlete to athlete. A small swing means steady marking, strict or generous.'],
+    ['First third against last third', 'The change in the gap from the start to the end of a day. It can show tiredness.'],
+    ['Usual time to submit', "From the moment the scorer first saves the time to the mark arriving, middle value. The rulebook allows 20 seconds."],
+    ['Needs a review', 'A figure that is well away from the other judges, or a group more than 0.30 from the same judge\'s usual gap. It is a reason to look, not proof of anything.'],
+    ['Not enough marks', `Fewer than ${MIN} marks. Medal contenders, athlete order and first against last third need ${MIN_LONG}.`],
+    ['What is counted', 'First marks only, on athletes where every judge has submitted. Changes are counted separately. Scores copied by "Declare" and scores entered by hand are left out.']
+];
+return { MIN, REVIEW_GAP, entriesOf, averageWithout, changedResults, figures, gapsBy, GROUPS, changesByClub, trend, pairs, report, DEFINITIONS };
+})();
+// ---------- Sample data (made up, the same on every load) ----------
+const RNG = s => () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const rnd = RNG(20261), normal = () => (rnd() + rnd() + rnd() + rnd() - 2) * 1.7;
+const APPS = { P: 'Pole', H: 'Hanging', R: 'Rope' };
+const CLUBS = ['Sahyadri Club', 'Godavari Club', 'Konkan Academy', 'Deccan Mandal', 'Panchganga Club'];
+// bias and club bias in hundredths; noise = swing in execution; miss = how often a count or box is wrong
+const JUDGES = [
+    { uid: 'meera', name: 'Meera Kulkarni', bias: 1, noise: 6, miss: .03, secs: 15 },
+    { uid: 'rohan', name: 'Rohan Deshmukh', bias: 3, noise: 7, miss: .05, secs: 16 },
+    { uid: 'sneha', name: 'Sneha Jadhav', bias: -4, noise: 8, miss: .06, secs: 18 },
+    { uid: 'vikram', name: 'Vikram Shelke', bias: 0, noise: 8, miss: .06, secs: 17, clubBias: -52 },
+    { uid: 'anita', name: 'Anita More', bias: 2, noise: 6, miss: .04, secs: 14 },
+    { uid: 'suresh', name: 'Suresh Gaikwad', bias: 1, noise: 7, miss: .04, secs: 17 },
+    { uid: 'prachi', name: 'Prachi Nene', bias: -2, noise: 6, miss: .04, secs: 15 },
+    { uid: 'nilesh', name: 'Nilesh Pawar', bias: 30, noise: 9, miss: .06, secs: 19 },
+    { uid: 'farhan', name: 'Farhan Shaikh', bias: 2, noise: 7, miss: .05, secs: 38 },
+    { uid: 'kavita', name: 'Kavita Rane', bias: 4, noise: 24, miss: .16, secs: 21, drift: -26 }
+];
+const JB = Object.fromEntries(JUDGES.map(j => [j.uid, j]));
+JUDGES.forEach((j, i) => j.club = ['Nashik', 'Pune', 'Satara', 'Mumbai', 'Kolhapur', 'Nagpur', 'Thane', 'Solapur', 'Pune', 'Ratnagiri'][i] + ' district');
+const COMPS = [
+    ['c1', 'Pune District Open', '2026-04-18'], ['c2', 'Monsoon Cup', '2026-07-11'], ['c3', 'Inter-Club Trophy', '2026-08-29'],
+    ['c4', 'Zonal Championship', '2026-10-17'], ['c5', 'State Championship', '2026-12-20']
+].map(([id, name, date]) => ({ id, name, date }));
+const PANELS = { // J1 first
+    c1: [['suresh', 'sneha', 'nilesh', 'vikram', 'kavita'], ['meera', 'rohan', 'anita', 'prachi', 'farhan']],
+    c2: [['meera', 'vikram', 'sneha', 'farhan', 'prachi'], ['anita', 'rohan', 'nilesh', 'suresh', 'kavita']],
+    c3: [['anita', 'nilesh', 'vikram', 'rohan', 'sneha'], ['suresh', 'kavita', 'prachi', 'farhan', 'meera']],
+    c4: [['suresh', 'farhan', 'sneha', 'kavita', 'rohan'], ['meera', 'vikram', 'nilesh', 'prachi', 'anita']],
+    c5: [['meera', 'rohan', 'sneha', 'vikram', 'kavita'], ['suresh', 'anita', 'nilesh', 'farhan', 'prachi']]
+};
+const CATS = [
+    { category: 'U-14 Boys', gender: 'Boys', agegroup: 'U-14', names: ['Ishaan Bhosale', 'Dev Sawant', 'Kabir Mane', 'Aarav Patil', 'Om Chavan', 'Yash Kadam', 'Arnav Joshi', 'Reyansh Salvi'], clubs: [0, 2, 1, 0, 2, 3, 4, 1], skill: [318, 345, 300, 326, 352, 296, 330, 312] },
+    { category: 'U-16 Girls', gender: 'Girls', agegroup: 'U-16', names: ['Tara Gokhale', 'Diya Shinde', 'Anvi Kale', 'Riya Thorat', 'Myra Pandit', 'Saanvi Lad', 'Isha Bapat', 'Nitya Surve'], clubs: [1, 2, 0, 3, 2, 4, 0, 1], skill: [350, 322, 338, 310, 344, 302, 328, 315] }
+];
+const ME_PLAYER = 'b3', REQ = J.requiredFor('comp1');
+const clampE = v => J.snapExecution(Math.min(425, Math.max(200, v)));
+
+function truth(app, skill, up) { // what the athlete really did
+    const p = rnd(), counts = { a: 4 + (rnd() < .25 ? 1 : 0) - (rnd() < .1 ? 1 : 0), b: p < .16 ? 5 : p < .85 ? 6 : 7, c: rnd() < .16 ? 0 : rnd() < .2 ? 2 : 1 };
+    const ticks = J.COMBINATION[app].map(i => i.id).filter(id => rnd() > (/backbend|transitions|flexibility/.test(id) ? .3 : .08));
+    return { counts, ticks, execution: skill + up + normal() * 12, originality: rnd() < .15 };
+}
+function judged(t, app, j, club, progress) { // what one judge wrote down
+    const counts = { ...t.counts };
+    if (rnd() < j.miss) { const k = rnd() < .75 ? 'b' : 'a'; counts[k] = Math.max(0, counts[k] + (rnd() < .7 ? -1 : 1)); }
+    const ticks = J.COMBINATION[app].map(i => i.id).filter(id => t.ticks.includes(id) !== (rnd() < j.miss / 4));
+    const e = t.execution + j.bias + normal() * j.noise + (JC[j.uid] === club ? j.clubBias : 0) + (j.drift || 0) * progress;
+    return J.buildMark({ counts, ticks, execution: clampE(e), originality: rnd() < .03 ? !t.originality : t.originality }, REQ, app);
+}
+const JC = { vikram: 'Konkan Academy' };
+
+function routine(ci, k, ai, app, n, total) {
+    const comp = COMPS[ci], cat = CATS[k], panel = PANELS[comp.id][k], club = CLUBS[cat.clubs[ai]];
+    const isMe = !k && ai === 3, t = truth(app, cat.skill[ai], (isMe ? 9 : 2) * ci + (isMe && app === 'R' ? -22 : 0));
+    const timeAt = new Date(`${comp.date}T09:30:00`).getTime() + n * 240000, marks = {}, changes = [];
+    panel.forEach(uid => {
+        const j = JB[uid], m = judged(t, app, j, club, n / total);
+        marks[uid] = { ...m, at: timeAt + Math.max(6, j.secs + normal() * 4) * 1000 };
+        const right = J.buildMark({ ...m, counts: t.counts }, REQ, app);
+        if (right.total !== m.total && rnd() < .3 && uid !== panel[0]) changes.push({ id: `${comp.id}${k}${ai}${app}${uid}`, judgeUid: uid, kind: 'request', status: rnd() < .75 ? 'approved' : 'rejected', old: m, mark: right, reason: 'Missed one element', at: timeAt + 60000, decidedAt: timeAt + 90000 });
+    });
+    const seats = Object.fromEntries(panel.map((u, i) => [`J${i + 1}`, u])), time = Math.round(84 + normal() * 6 + (isMe ? 5 - ci : 0));
+    const other = rnd() < .08 ? 20 : 0;
+    return {
+        compId: comp.id, compName: comp.name, date: comp.date, stage: 'comp1', app, category: cat.category, gender: cat.gender, agegroup: cat.agegroup,
+        athleteId: (k ? 'g' : 'b') + ai, name: cat.names[ai], club, district: '', state: '', size: 5, seats, names: Object.fromEntries(Object.entries(seats).map(([s, u]) => [s, JB[u].name])),
+        clubs: Object.fromEntries(Object.entries(seats).map(([s, u]) => [s, JB[u].club])), time, other, off: J.timeDeduction(time) + other, timeAt, finals: 0, marks, changes
+    };
+}
+const HISTORY = [], LIVE = [];
+COMPS.forEach((c, ci) => CATS.forEach((cat, k) => ['R', 'H', 'P'].forEach((app, x) => cat.names.forEach((_, ai) => (ci === 4 && !k && app === 'P' ? LIVE : HISTORY).push(routine(ci, k, ai, app, x * 8 + ai, 24))))));
+// The athlete on the mat when the mock-up opens: one judge is clearly low, so the flags have something to show.
+{
+    const r = LIVE[3], all = J.COMBINATION.P.map(i => i.id), mk = (b, miss, execution, c = 1) => J.buildMark({ counts: { a: 4, b, c }, ticks: all.filter(id => !miss.includes(id)), execution, originality: false }, REQ, 'P');
+    const m = { J1: mk(6, ['p_backbend'], 340), J2: mk(6, ['p_backbend'], 345), J3: mk(5, ['p_backbend'], 345), J4: mk(6, ['p_backbend'], 330), J5: mk(5, ['p_backbend', 'p_vertical'], 295) };
+    Object.entries(m).forEach(([s, v]) => { r.marks[r.seats[s]] = { ...v, at: r.marks[r.seats[s]].at }; });
+    Object.assign(r, { time: 94, other: 0, off: J.timeDeduction(94), changes: [] });
+    LIVE.slice(4).forEach(x => { x.changes = []; });
+}
+// ---------- Screens ----------
+const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const f2 = c => (c / 100).toFixed(2), sg = c => { const t = f2(Math.abs(c)); return t === '0.00' ? '0.00' : (c > 0 ? '+' : '−') + t; };
+/** Two decimals, or three when the half-hundredth matters. */
+const f3 = c => (c / 100).toFixed(3).replace(/0$/, '');
+const avg = l => l.length ? l.reduce((s, x) => s + x, 0) / l.length : 0;
+const nth = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+const clock = s => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
+const day = d => new Date(d + 'T12:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+const show = (k, v) => v == null ? '–' : k === 'gap' ? sg(v) : k === 'size' ? f2(v) : k === 'share' ? Math.round(v * 100) + '%' : k === 'secs' ? Math.round(v) + ' s' : k === 'num' ? String(Math.round(v * 10) / 10) : v;
+const TICK = '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.5 5.6 10.5 11.5 3.5"/></svg>';
+const SEAT = J.SEATS(5), EMPTY = () => ({ counts: { a: 0, b: 0, c: 0 }, ticks: [], execution: 0, originality: false });
+const pick = m => ({ counts: { ...m.counts }, ticks: [...m.ticks], execution: m.execution, originality: m.originality });
+const simOf = (i, seat) => LIVE[i].marks[LIVE[i].seats[seat]];
+const START = () => ({
+    i: 3, sent: {}, edit: null, changes: {}, done: { 0: 1, 1: 1, 2: 1 }, app: 'P', f: { comp: '', app: '', club: '' }, sort: 'review',
+    draft: { '3J3': { counts: { a: 3, b: 4, c: 0 }, ticks: ['p_mount_b', 'p_full', 'p_vertical'], execution: 300, originality: false }, '3J1': pick(simOf(3, 'J1')) }
+});
+let S = START();
+try { const x = JSON.parse(sessionStorage.getItem('om-mock')); if (x?.draft) S = { ...S, ...x }; } catch { /* storage not available */ }
+let route = '', reg = [], toastT;
+const save = () => { try { sessionStorage.setItem('om-mock', JSON.stringify(S)); } catch { /* fine without */ } };
+
+// ----- the live competition -----
+const seatUid = (i, s) => LIVE[i].seats[s];
+/** A live routine with the marks typed in this mock-up. J2, J4 and J5 are played by sample marks. */
+function live(i) {
+    const r = LIVE[i];
+    if (i < 3) return r;
+    const marks = {}; SEAT.forEach(s => { const m = s === 'J1' || s === 'J3' ? S.sent[i + s] : simOf(i, s); if (m) marks[seatUid(i, s)] = m; });
+    return { ...r, marks, changes: S.changes[i] || [] };
+}
+const now = (r, s) => J.effectiveMark({ ...r.marks[r.seats[s]], judgeUid: r.seats[s] }, r.changes);
+const resultOf = r => J.finalScore(SEAT.map(s => now(r, s).total), r.time, r.other);
+const routines = () => [...HISTORY, ...LIVE.map((_, i) => i).filter(i => S.done[i]).map(live)];
+const standing = () => { const l = LIVE.map((r, i) => ({ r, i })).filter(x => S.done[x.i]).map(x => ({ ...x, s: resultOf(live(x.i)) })).sort((a, b) => b.s.score - a.s.score || b.s.tieBreak - a.s.tieBreak); return new Map(l.map((x, n) => [x.i, { place: n + 1, score: x.s.score }])); };
+const queue = () => { const st = standing(); return `<section class="card side"><div class="hd"><h2>U-14 Boys, Pole</h2><span><i>${st.size} of 8 done</i></span></div><ul class="q">${LIVE.map((r, i) => `<li class="${i === S.i ? 'now' : ''}"><small>${i + 1}</small><span><b>${r.name}</b><small>${r.club}</small></span><span>${st.has(i) ? `<b>${st.get(i).score.toFixed(3)}</b><small>${nth(st.get(i).place)}</small>` : i === S.i ? 'On now' : '<small>Waiting</small>'}</span></li>`).join('')}</ul></section>`; };
+
+const TABS = { judge: [['judge', 'Mark'], ['judge-stats', 'My statistics']], superior: [['superior', 'Panel'], ['superior-stats', 'Judge statistics']] };
+const top = (title, sub, role, right = '') => `<div class="top"><div><h1>${title}</h1><p>${sub}</p></div>${right}</div>${TABS[role] ? `<nav class="tabs" style="margin:0 0 16px">${TABS[role].map(([h, t]) => `<button data-a="go" data-v="${h}" aria-current="${route === h}">${t}</button>`).join('')}</nav>` : ''}`;
+
+// ----- marking slip -----
+function slip(seat, d, editing) {
+    const r = LIVE[S.i], D = J.difficulty(d.counts, REQ), L = { a: 'A', b: 'B', c: 'C' };
+    const note = k => { const used = J.CLASSES.filter(x => D.from[x]?.[k]).map(x => `${D.from[x][k]} used as ${L[x]}`), got = Object.entries(D.from[k] || {}).filter(x => x[1]).map(([x, n]) => `${n} from ${L[x]}`); return [...used, ...got].join(', ') || (D.spare[k] ? `${D.spare[k]} extra` : ''); };
+    const m = J.buildMark(d, REQ, r.app);
+    return `<div class="g3"><div><div class="g2"><div>
+    <section class="card"><div class="hd"><h2>Difficulty</h2><span>${f2(m.difficulty)} <i>/ 3.80</i></span></div><div class="cnt">${J.CLASSES.map(k => `<div class="c ${D.need[k] ? '' : 'done'}"><p><b>${L[k]}</b> ${f2(J.VALUE[k])}</p><strong>${d.counts[k]}<i> / ${REQ[k]}</i></strong><small>${note(k)}</small><div><button data-a="cnt" data-v="${k}-1" aria-label="Remove one ${L[k]}">−</button><button data-a="cnt" data-v="${k}+1" aria-label="Add one ${L[k]}">+</button></div></div>`).join('')}</div></section>
+    <section class="card"><div class="hd"><h2>Execution</h2><span><i>out of 4.40</i></span></div><div class="ex"><button data-a="ex" data-v="-5" aria-label="0.05 less">−</button><input id="ei" inputmode="decimal" aria-label="Execution points" value="${f2(d.execution)}"><button data-a="ex" data-v="5" aria-label="0.05 more">+</button></div><input id="er" type="range" min="0" max="440" step="5" value="${d.execution}" aria-label="Execution slider"></section>
+    <div class="ck one" style="margin-bottom:14px"><button style="background:${d.originality ? 'var(--soft)' : 'var(--surface)'}" data-a="orig" aria-pressed="${d.originality}"><i>${TICK}</i><span><b>Originality bonus</b></span><em>0.20</em></button></div></div>
+    <section class="card"><div class="hd"><h2>Combination</h2><span>${f2(m.combination)} <i>/ 1.60</i></span></div><div class="ck">${J.COMBINATION[r.app].map(x => `<button data-a="tick" data-v="${x.id}" aria-pressed="${d.ticks.includes(x.id)}" title="${esc(x.rule)}"><i>${TICK}</i><span>${x.label}</span><em>${f2(x.points)}</em></button>`).join('')}</div></section></div>
+    ${editing ? `<section class="card"><label for="why"><b>Why does the mark need to change?</b></label><textarea id="why" rows="2" style="margin-top:8px" placeholder="For example: missed one B on the left side">${esc(S.edit.reason)}</textarea></section>` : ''}
+    <div class="bar"><div id="tot">${tot(m)}</div>${editing ? '<button class="gh" data-a="cancel">Cancel</button>' : ''}<button class="go" data-a="${editing ? 'sendedit' : 'submit'}">${editing ? (seat === 'J1' ? 'Save change' : 'Send request') : 'Submit mark'}</button></div></div>${queue()}</div>`;
+}
+const tot = m => `<strong>${f2(m.total)}</strong><small>D ${f2(m.difficulty)}, C ${f2(m.combination)}, E ${f2(m.execution)}, O ${f2(m.originality ? 20 : 0)}</small>`;
+const who = () => { const r = LIVE[S.i]; return [`${r.name}`, `No. ${S.i + 1}, ${r.club}. Under 14 Boys, Pole, Comp 1 at the State Championship.`]; };
+const mySeat = () => route.startsWith('superior') ? 'J1' : 'J3';
+const curDraft = () => S.edit ? S.edit.draft : (S.draft[S.i + mySeat()] ||= EMPTY());
+const markRow = m => `<div class="kv"><span>Difficulty</span><b>${f2(m.difficulty)}</b></div><div class="kv"><span>Combination</span><b>${f2(m.combination)}</b></div><div class="kv"><span>Execution</span><b>${f2(m.execution)}</b></div><div class="kv"><span>Originality</span><b>${f2(m.originality ? 20 : 0)}</b></div>`;
+const nextBtn = () => LIVE.some((_, i) => !S.done[i]) ? '<button class="go" data-a="next">Next athlete</button>' : '<p class="n">Every athlete in this category has a score.</p>';
+
+function judgeView() {
+    const [a, b] = who(), mine = S.sent[S.i + 'J3'];
+    const h = top(a, b, 'judge', '<div class="me"><b>Sneha Jadhav</b><br> <small>Seat J3</small></div>');
+    if (S.edit?.seat === 'J3') return h + slip('J3', S.edit.draft, true);
+    if (!mine) return h + slip('J3', curDraft());
+    const r = live(S.i), done = S.done[S.i], req = (S.changes[S.i] || []).filter(c => c.judgeUid === 'sneha').at(-1), cur = now(r, 'J3');
+    return h + `<div class="g3"><section class="card"><div class="g2"><div><h2>${done ? 'Score confirmed' : 'Your mark is with the Superior Judge'}</h2><p class="big" style="margin:14px 0 6px">${done ? resultOf(r).score.toFixed(3) : f2(cur.total)}</p><p class="n">${done ? `Final score. Your mark was ${f2(cur.total)}.` : "You can't see the other judges' marks until the score is confirmed."}</p>
+        ${req ? `<div class="fl"><b>${{ pending: 'Change request sent', approved: 'Change approved', rejected: 'Change not approved' }[req.status]}</b><p>${f2(req.old.total)} to ${f2(req.mark.total)}. ${esc(req.reason)}</p></div>` : ''}
+        <div class="act">${done ? nextBtn() : `${req?.status === 'pending' ? '' : '<button class="gh" data-a="ask">Ask for a change</button>'}<button class="gh" data-a="go" data-v="superior">See it as the Superior Judge</button>`}</div></div><div>${markRow(cur)}</div></div></section>${queue()}</div>`;
+}
+
+function superiorView() {
+    const [a, b] = who(), h = top(a, b, 'superior', '<div class="me"><b>Meera Kulkarni</b><br> <small>Superior Judge, seat J1</small></div>');
+    if (S.edit?.seat === 'J1') return h + slip('J1', S.edit.draft, true);
+    if (!S.sent[S.i + 'J1']) return h + '<p class="n" style="margin:-4px 0 12px">Submit your own mark first. The panel\'s marks open after that.</p>' + slip('J1', curDraft());
+    const r = live(S.i), names = r.names;
+    if (!r.marks.sneha) return h + `<div class="g3"><section class="card"><h2>4 of 5 marks are in</h2><p class="n" style="margin-bottom:10px">The marks open when the whole panel has submitted.</p>${SEAT.map(s => `<div class="kv"><span>${s} ${names[s]}</span><b>${r.marks[r.seats[s]] ? 'In' : '<span class="mk">Waiting</span>'}</b></div>`).join('')}<div class="act"><button class="gh" data-a="go" data-v="judge">Mark as J3</button></div></section>${queue()}</div>`;
+    const eff = SEAT.map(s => now(r, s)), K = J.finalScore(eff.map(m => m.total), r.time, r.other), flags = J.computeFlags(r.seats, r.marks, r.changes, names), done = S.done[S.i];
+    const cls = m => J.CLASSES.map(k => m.counts[k]).join('/'), top3 = l => { const n = {}; l.forEach(v => n[v] = (n[v] || 0) + 1); return Object.entries(n).sort((x, y) => y[1] - x[1])[0][0]; };
+    const cm = top3(eff.map(cls)), bm = top3(eff.map(m => m.combination)), pend = r.changes.filter(c => c.status === 'pending');
+    return h + `<div class="g3"><div>
+    ${done ? `<section class="card"><h2>Score confirmed</h2><p class="big" style="margin:12px 0 4px">${K.score.toFixed(3)}</p><p class="n">${r.name} is ${nth(standing().get(S.i).place)} of ${standing().size} so far.</p><div class="act">${nextBtn()}${S.i === 3 ? '<button class="gh" data-a="go" data-v="player">See it as the player</button>' : ''}</div></section>` : ''}
+    ${pend.map(c => `<section class="card"><h2>${r.seats.J3 === c.judgeUid ? 'J3' : ''} ${JB[c.judgeUid].name} asks for a change</h2><p style="margin:8px 0 2px"><b>${f2(c.old.total)} to ${f2(c.mark.total)}</b></p><p class="n">${esc(c.reason)}</p><div class="act"><button class="go" data-a="decide" data-v="approved">Approve</button><button class="gh" data-a="decide" data-v="rejected">Reject</button></div></section>`).join('')}
+    <section class="card"><div class="hd"><h2>Panel marks</h2>${done ? '' : '<button class="link" data-a="ask">Edit my mark</button>'}</div><table class="pan"><thead><tr><th>Judge</th><th>A/B/C</th><th class="dd">Diff.</th><th>Comb.</th><th>Exec.</th><th class="o">Orig.</th><th>Total</th></tr></thead><tbody>${SEAT.map((s, n) => { const m = eff[n], far = flags.some(f => f.type === 'far' && f.judgeUid === r.seats[s]); return `<tr><td><b>${s}</b>${n ? '' : ' You'}<small>${names[s]}</small></td><td>${cls(m) === cm ? cls(m) : `<span class="mk">${cls(m)}</span>`}</td><td class="dd">${f2(m.difficulty)}</td><td>${String(m.combination) === bm ? f2(m.combination) : `<span class="mk">${f2(m.combination)}</span>`}</td><td>${f2(m.execution)}</td><td class="o">${f2(m.originality ? 20 : 0)}</td><td><b class="${far ? 'mr' : ''}">${f2(m.total)}</b><small>${K.dropped.includes(n) ? (n === K.dropped[0] ? 'Lowest<i>, left out</i>' : 'Highest<i>, left out</i>') : ''}</small></td></tr>`; }).join('')}</tbody></table></section>
+    <section class="card"><div class="hd"><h2>Flags</h2><span><i>Other judges can't see these</i></span></div>${flags.length ? flags.map(f => `<div class="fl ${f.level === 'red' ? 'r' : ''}"><b>${f.title}</b><p>${esc(f.text)}</p></div>`).join('') : '<p class="n">Nothing to check. The panel agrees.</p>'}${r.changes.length ? '<p class="n" style="margin-top:10px">Flags from the first marks stay on record after a change.</p>' : ''}</section></div>
+    <div><section class="card"><h2 style="margin-bottom:8px">Final score</h2><div class="kv"><span>Average of the middle two, J2 to J5</span><b>${f3(K.average)}</b></div><div class="kv"><span>Set time ${clock(r.time)}, limit 1:30</span><b>${J.timeDeduction(r.time) ? '−' + f2(J.timeDeduction(r.time)) : '0.00'}</b></div>${r.other ? `<div class="kv"><span>Other penalty</span><b>−${f2(r.other)}</b></div>` : ''}<div class="kv f"><span>Final</span><b>${K.score.toFixed(3)}</b></div>${done ? '' : `<button class="go" style="width:100%;margin-top:8px" data-a="confirm" ${pend.length ? 'disabled' : ''}>${pend.length ? 'Answer the request first' : 'Confirm score'}</button>`}</section>
+    <section class="card"><h2 style="margin-bottom:8px">Your mark against the average</h2><div class="kv"><span>Apart by</span><b class="${K.over ? 'mk' : ''}">${f3(K.gap)}</b></div><div class="kv"><span>Tolerance limit</span><b>${f2(K.limit)}</b></div><div class="kv"><span>Base score, only breaks ties</span><b>${(K.base / 100).toFixed(3)}</b></div></section>${queue()}</div></div>`;
+}
+
+// ----- judge statistics -----
+const WORSE_LOW = ['order', 'counts', 'boxes'], WORSE_HIGH = /^(abs_|flag_|swing|low|high|results|speed|asked|size|after|tol_|twice)/;
+/** Outliers on the good side (fewer flags, faster) are not something to review. */
+const isBad = (f, R) => f.review && (WORSE_LOW.includes(f.id) ? f.value < R.all[f.id].value : WORSE_HIGH.test(f.id) ? f.value > R.all[f.id].value : true);
+const fig = (j, id) => j.figures.find(f => f.id === id);
+function findings(j, R) {
+    const out = T.gapsBy(j.entries, e => e.r.club).filter(g => g.review).map(g => `Marks ${g.key} ${f2(Math.abs(g.diff))} ${g.diff < 0 ? 'lower' : 'higher'} than everyone else`);
+    const add = (id, t) => { const f = fig(j, id); if (f && isBad(f, R)) out.push(t(f.value, R.all[id].value)); };
+    add('usual', v => `Usually ${f2(Math.abs(v))} ${v < 0 ? 'below' : 'above'} the panel`);
+    add('swing', (v, a) => `Marks go up and down by ${f2(v)}, others by ${f2(a)}`);
+    add('drift', v => `Gets ${f2(Math.abs(v))} ${v < 0 ? 'stricter' : 'more generous'} through the day`);
+    add('order', (v, a) => `Same athlete order as the panel ${show('share', v)} of the time, others ${show('share', a)}`);
+    add('speed', v => `Takes ${show('secs', v)} to submit, the rule is 20 s`);
+    return out;
+}
+const rowsBtn = (label, title, rows, kind) => { reg.push({ title, rows, kind }); return `<button class="link" data-a="rows" data-v="${reg.length - 1}">${label}</button>`; };
+const dot = (v, w, max, rv) => { const p = x => 50 + Math.max(-50, Math.min(50, x / max * 50)); return `<span class="tr">${w ? `<u style="left:${p(v - w)}%;width:${p(v + w) - p(v - w)}%"></u>` : ''}<s class="${rv ? 'rv' : ''}" style="left:${p(v)}%"></s></span>`; };
+
+function judgeList(R, base, scopeAll) {
+    const L = R.judges.map(j => ({ j, find: findings(j, R) })), V = (j, id) => fig(j, id).value ?? 0;
+    const order = { review: (a, b) => b.find.length - a.find.length, name: (a, b) => a.j.name.localeCompare(b.j.name), gap: (a, b) => V(b.j, 'usual') - V(a.j, 'usual'), swing: (a, b) => V(b.j, 'swing') - V(a.j, 'swing') };
+    L.sort(order[S.sort] || order.review);
+    const rv = L.filter(x => x.find.length), all = [...new Set(R.judges.flatMap(j => j.entries.map(e => e.r)))], over = all.filter(r => J.panelResult(SEAT.map(s => r.marks[r.seats[s]].total)).over).length;
+    if (!L.length) return '<section class="card"><h2>No marks match</h2><p class="n">Change a filter to see judges again.</p></section>';
+    const max = 60, cell = (j, id) => { const f = fig(j, id); return `<td>${f.enough ? (isBad(f, R) ? `<span class="mk">${show(f.kind, f.value)}</span>` : show(f.kind, f.value)) : '<small>Too few</small>'}</td>`; };
+    return `<div class="kp"><div><span>Judges</span><strong>${L.length}</strong><small>${all.length} routines marked</small></div><div><span>Need a review</span><strong>${rv.length}</strong><small>of ${L.length} judges</small></div><div><span>Superior outside limit</span><strong>${Math.round(over / all.length * 100)}%</strong><small>${over} of ${all.length} routines</small></div><div><span>Usual time to submit</span><strong>${show('secs', R.all.speed?.value)}</strong><small>the rule is 20 s</small></div></div>
+    ${rv.length ? `<section class="card"><h2 style="margin-bottom:12px">Look at these judges first</h2><div class="find">${rv.map(x => `<button data-a="go" data-v="${base}-${x.j.uid}"><b>${x.j.name}</b><span>${x.find[0]}</span></button>`).join('')}</div><p class="n" style="margin-top:12px">A reason to look, not proof of anything.</p></section>` : ''}
+    <section class="card"><h2>Strict or generous</h2><p class="n">Each judge's mark against the other judges on the same athlete.</p><div class="key" style="margin-top:8px"><span><i></i>Usual gap</span><span><i class="r"></i>Needs a review</span><span><i class="ln"></i>How much it swings</span></div>
+    ${L.map(({ j, find }) => `<button class="dv" data-a="go" data-v="${base}-${j.uid}" data-tip="${esc(`${j.name}\nUsual gap ${sg(V(j, 'usual'))}\nSwing ${f2(V(j, 'swing'))}\n${j.n} marks`)}"><span>${j.name}</span>${fig(j, 'usual').enough ? `${dot(V(j, 'usual'), V(j, 'swing'), max, find.length)}<span>${sg(V(j, 'usual'))}</span>` : '<small>Too few marks</small><span></span>'}</button>`).join('')}<div class="ends"><span>Stricter</span><span>More generous</span></div></section>
+    <section class="card"><div class="hd"><h2>${scopeAll ? 'All judges' : 'Judges on your panel'}</h2><label class="srt" style="display:flex;gap:8px;align-items:center"><small style="white-space:nowrap">Sort by</small><select id="sort">${[['review', 'Needs a review'], ['name', 'Name'], ['gap', 'Most generous'], ['swing', 'Biggest swing']].map(([v, t]) => `<option value="${v}" ${S.sort === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
+    <div class="scroll"><table><thead><tr><th>Judge</th><th>Marks</th><th>Usual gap</th><th>Swing</th><th>Same order as panel</th><th>Exact A/B/C count</th><th>Time to submit</th><th>Far from panel</th></tr></thead><tbody>${L.map(({ j }) => `<tr><td><button class="link" data-a="go" data-v="${base}-${j.uid}">${j.name}</button><small>${j.club}</small></td><td>${j.n}</td>${['usual', 'swing', 'order', 'counts', 'speed', 'flag_far'].map(id => cell(j, id)).join('')}</tr>`).join('')}</tbody><tfoot><tr><td>All judges</td><td></td>${['usual', 'swing', 'order', 'counts', 'speed', 'flag_far'].map(id => `<td>${show(fig(L[0].j, id).kind, R.all[id]?.value)}</td>`).join('')}</tr></tfoot></table></div>
+    <div class="act"><button class="gh" data-a="defs">What these figures mean</button></div></section>
+    ${scopeAll ? pairCard(all) : ''}`;
+}
+function pairCard(all) {
+    const P = T.pairs(all); if (!P.list.length) return '';
+    return `<section class="card"><h2>Judges who mark most alike</h2><p class="n">How far apart two judges' totals usually are. All pairs: ${f2(P.all)}. A very close pair can mean two good judges, or two judges who talk.</p><table style="margin-top:8px"><tbody>${P.list.slice(0, 5).map(p => `<tr><td>${rowsBtn(`${p.a} and ${p.b}`, `${p.a} and ${p.b}`, p.rows.map(x => ({ r: x.r, text: f2(x.v) + ' apart' })))}</td><td>${f2(p.apart)}<small>${p.n} athletes</small></td></tr>`).join('')}</tbody></table></section>`;
+}
+function judgePage(R, uid, base) {
+    const j = R.judges.find(x => x.uid === uid), back = `<button class="link" style="margin-top:10px" data-a="go" data-v="${base}">All judges</button>`;
+    if (!j) return back + '<section class="card"><h2>No marks here</h2><p class="n">This judge has no marks in the current filter.</p></section>';
+    const F = findings(j, R), NAME = { P: 'Pole', R: 'Rope', H: 'Hanging' };
+    const bars = (title, key, note) => { const g = T.gapsBy(j.entries, key); return `<section class="card"><h2>${title}</h2><p class="n" style="margin-bottom:8px">${note}</p>${g.map(x => { const v = x.diff ?? 0, i = reg.push({ title: x.key, rows: x.rows, kind: 'gap' }) - 1; return x.enough ? `<button class="dv" data-a="rows" data-v="${i}" data-tip="${esc(`${x.key}\n${sg(v)} against this judge's usual gap\n${x.n} marks`)}"><span>${x.key}<small>${x.n} marks</small></span><span class="tr"><i class="${v < 0 ? 'l' : ''} ${x.review ? 'rv' : ''}" style="${v < 0 ? 'right' : 'left'}:50%;width:${Math.min(50, Math.abs(v) * .75)}%"></i></span><span>${sg(v)}</span></button>` : `<div class="dv"><span>${x.key}<small>${x.n} marks</small></span><small>Too few to compare</small><span></span></div>`; }).join('')}<div class="ends"><span>Stricter</span><span>More generous</span></div></section>`; };
+    const table = (g, hide = []) => `<section class="card"><h2>${g}</h2><table><thead><tr><th></th><th>This judge</th><th>All judges</th></tr></thead><tbody>${j.figures.filter(x => x.group === g && !hide.includes(x.id) && !['own', 'away'].includes(x.id)).map(x => `<tr><td>${x.rows.length ? rowsBtn(x.label, x.label, x.rows, x.kind) : x.label}</td><td>${x.enough ? `<b class="${isBad(x, R) ? 'mk' : ''}">${esc(show(x.kind, x.value))}</b>` : '<small>Too few</small>'}</td><td>${x.kind === 'text' || !R.all[x.id] ? '' : show(x.kind, R.all[x.id].value)}</td></tr>`).join('')}</tbody></table></section>`;
+    const mv = (id) => { const f = fig(j, id); return f.enough ? show(f.kind, f.value) : '–'; }, al = id => 'all judges ' + show(fig(j, id).kind, R.all[id]?.value), t = T.trend(j.entries);
+    return `${back}<div class="top" style="margin-top:0"><div><h1>${j.name}</h1><p>${j.club}. ${j.n} marks at ${t.length} competition${t.length > 1 ? 's' : ''}.</p></div></div>
+    ${F.length ? `<section class="card"><h2>Needs a review</h2>${F.map(x => `<div class="fl r"><b>${x}</b></div>`).join('')}</section>` : `<section class="card"><h2>Nothing stands out</h2><p class="n">This judge is close to the panel on every main figure.</p></section>`}
+    <div class="kp"><div><span>Usual gap</span><strong>${mv('usual')}</strong><small>${al('usual')}</small></div><div><span>Swing</span><strong>${mv('swing')}</strong><small>${al('swing')}</small></div><div><span>Same athlete order</span><strong>${mv('order')}</strong><small>${al('order')}</small></div><div><span>Time to submit</span><strong>${mv('speed')}</strong><small>${al('speed')}</small></div></div>
+    <section class="card"><h2>Every mark against the panel</h2><p class="n">Above the line is more generous, below is stricter. The shaded band is within 0.20. Red is more than 0.40 away.</p><svg class="plot" data-plot="gaps" data-uid="${uid}" height="230" role="img" aria-label="Gap from the panel for every mark, oldest first"></svg></section>
+    <div class="g2">${bars('By athlete\'s club', e => e.r.club, "Against this judge's own usual gap, so a judge strict with everybody shows nothing here.")}<div>${bars('By apparatus', e => NAME[e.r.app], 'Is this judge different on one apparatus?')}${bars('By category', e => e.r.category, 'Is this judge different with one group?')}</div></div>
+    <div class="g2"><div>${table('Fairness')}${table('Consistency')}</div><div>${table('Accuracy')}</div></div>${table('Conduct', ['size'])}
+    <div class="act" style="margin-top:0"><button class="gh" data-a="copy" data-v="${uid}">Copy as a table</button><button class="gh" data-a="defs">What these figures mean</button></div>`;
+}
+let rep = null, repKey = '';
+function report(role) {
+    const key = role + JSON.stringify([S.f, S.done, S.changes, S.sent]);
+    if (key !== repKey) { repKey = key; rep = T.report(routines().filter(r => role === 'superior' ? r.compId === 'c5' && r.seats.J1 === 'meera' : (!S.f.comp || r.compId === S.f.comp) && (!S.f.app || r.app === S.f.app) && (!S.f.club || r.club === S.f.club))); }
+    return rep;
+}
+function superiorStats(uid) {
+    const R = report('superior');
+    return uid ? judgePage(R, uid, 'superior-stats') : top('Judges on your panel', 'State Championship, Under 14 Boys. You see only the panels you lead.', 'superior') + judgeList({ ...R, judges: R.judges.filter(j => j.uid !== 'meera') }, 'superior-stats');
+}
+function adminView(uid) {
+    const R = report('admin'), sel = (id, label, l) => `<label>${label}<select id="f-${id}"><option value="">All</option>${l.map(([v, t]) => `<option value="${v}" ${S.f[id] === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
+    const fil = `<div class="fil">${sel('comp', 'Competition', COMPS.map(c => [c.id, c.name]))}${sel('app', 'Apparatus', Object.entries(APPS))}${sel('club', "Athlete's club", CLUBS.map(c => [c, c]))}<label>Judge<select id="f-judge"><option value="">All judges</option>${JUDGES.map(j => `<option value="${j.uid}" ${j.uid === uid ? 'selected' : ''}>${j.name}</option>`).join('')}</select></label></div>`;
+    return uid ? judgePage(R, uid, 'admin').replace('<div class="top"', fil + '<div class="top"') : top('Judge statistics', 'Every judge at every competition this season.', 'admin') + fil + judgeList(R, 'admin', true);
+}
+function judgeStats() {
+    const R = report('admin-all'), j = R.judges.find(x => x.uid === 'sneha'), v = id => show(fig(j, id).kind, fig(j, id).value);
+    const g = fig(j, 'usual').value, worst = [['difficulty', 'abs_d'], ['combination', 'abs_c'], ['execution', 'abs_e']];
+    const miss = {}; fig(j, 'boxes').rows.forEach(x => miss[x.text] = (miss[x.text] || 0) + 1); const ml = Object.entries(miss).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    const mx = Math.max(...worst.flatMap(([, id]) => [fig(j, id).value, R.all[id].value]));
+    return top('My statistics', `You mark close to the panel, usually ${f2(Math.abs(g))} ${g < 0 ? 'below' : 'above'} it. The admin sees this too. A Superior Judge sees it only for panels they lead.`, 'judge')
+        + `<div class="kp"><div><span>Marks given</span><strong>${j.n}</strong><small>at ${T.trend(j.entries).length} competitions</small></div><div><span>Usual gap</span><strong>${v('usual')}</strong><small>0.00 is the panel</small></div><div><span>Same athlete order</span><strong>${v('order')}</strong><small>as the other judges</small></div><div><span>Time to submit</span><strong>${v('speed')}</strong><small>the rule is 20 s</small></div></div>
+    <section class="card"><h2>Every mark against the panel</h2><p class="n">Above the line you were more generous than the other judges, below you were stricter. The shaded band is within 0.20. Red is more than 0.40 away.</p><svg class="plot" data-plot="gaps" data-uid="sneha" height="230" role="img" aria-label="Your gap from the panel for every mark, oldest first"></svg></section>
+    <div class="g2"><section class="card"><h2>Where your marks differ</h2><p class="n">Average distance from the other judges. Shorter is closer.</p><div class="key" style="margin-top:10px"><span><i></i>You</span><span><i class="ln" style="width:3px;height:14px;background:var(--text);vertical-align:-2px"></i>All judges</span></div>${worst.map(([n, id]) => `<div class="pt"><div><b>${n[0].toUpperCase() + n.slice(1)}</b><span>${f2(fig(j, id).value)}</span></div><div class="mt" data-tip="You ${f2(fig(j, id).value)}\nAll judges ${f2(R.all[id].value)}"><i style="width:${fig(j, id).value / mx * 92}%"></i><q style="left:${R.all[id].value / mx * 92}%"></q></div></div>`).join('')}</section>
+    <section class="card"><h2>Combination boxes to watch</h2><p class="n">Where you ticked differently from most of the panel.</p><table style="margin-top:6px"><tbody>${ml.map(([t, n]) => `<tr><td>${t}</td><td>${n} time${n > 1 ? 's' : ''}</td></tr>`).join('')}</tbody></table></section></div>
+    <section class="card"><h2>One competition to the next</h2><table><thead><tr><th>Competition</th><th>Marks</th><th>Usual gap</th></tr></thead><tbody>${T.trend(j.entries).reverse().map(t => `<tr><td>${t.name}<small>${day(t.date)}</small></td><td>${t.n}</td><td><b>${sg(t.gap)}</b></td></tr>`).join('')}</tbody></table></section>`;
+}
+
+// ----- player -----
+function perf(app) {
+    const all = routines();
+    return all.filter(r => r.athleteId === ME_PLAYER && r.app === app).map(r => {
+        const F = all.filter(x => x.compId === r.compId && x.category === r.category && x.app === app).map(x => ({ x, s: resultOf(x) })).sort((a, b) => b.s.score - a.s.score), s = F.map(x => x.s.score), me = resultOf(r);
+        return { r, score: me.score, rank: 1 + s.filter(v => v > me.score).length, n: s.length, avg: avg(s), top: s[0], low: s.at(-1), field: F.map(x => x.x) };
+    }).sort((a, b) => b.r.date.localeCompare(a.r.date));
+}
+const part = (r, k) => avg(SEAT.map(s => now(r, s)).map(m => k === 'originality' ? (m.originality ? 20 : 0) : m[k]));
+function playerView() {
+    const P = perf(S.app), last = P[0], first = P.at(-1), best = [...P].sort((a, b) => a.rank - b.rank || b.score - a.score)[0], late = P.filter(p => p.r.time > 90);
+    const lo = Math.floor(Math.min(...P.map(p => p.low)) * 2) / 2, hi = Math.min(10, Math.ceil(Math.max(...P.map(p => p.top)) * 2) / 2), at = v => (v - lo) / (hi - lo) * 100;
+    const parts = [['difficulty', 'Difficulty', 380], ['combination', 'Combination', 160], ['execution', 'Execution', 440]].map(([k, n, max]) => ({ n, max, me: avg(P.map(p => part(p.r, k))), all: avg(P.map(p => avg(p.field.map(r => part(r, k))))) }));
+    const lost = [...parts].sort((a, b) => (b.max - b.me) - (a.max - a.me))[0];
+    const miss = J.COMBINATION[S.app].map(i => ({ ...i, n: P.filter(p => SEAT.filter(s => now(p.r, s).ticks.includes(i.id)).length < 3).length })).filter(i => i.n).sort((a, b) => b.n - a.n || b.points - a.points).slice(0, 4);
+    const up = last.score - first.score, gap = avg(P.map(p => p.score - p.avg)), S2 = v => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(2);
+    const nm = APPS[S.app];
+    return top('Aarav Patil', 'Under 14 Boys, Sahyadri Club. Player ID <span style="white-space:nowrap">OM-MA-PUN-X7K9QP</span>.', '', `<div class="seg" role="group" aria-label="Apparatus">${Object.entries(APPS).map(([v, t]) => `<button data-a="app" data-v="${v}" aria-pressed="${S.app === v}">${t}</button>`).join('')}</div>`)
+        + `<div class="g3"><section class="card"><h2>${Math.abs(up) < .05 ? `Your ${nm} score is steady this season` : `Your ${nm} score is ${up > 0 ? 'up' : 'down'} ${Math.abs(up).toFixed(2)} this season`}</h2><div class="key" style="margin-top:10px"><span><i></i>You</span><span><i class="a"></i>Category average</span></div><svg class="plot" data-plot="player" height="270" role="img" aria-label="Your score and the category average at each competition"></svg></section>
+    <section class="card"><h2>Latest score</h2><p class="big" style="margin:14px 0 6px">${last.score.toFixed(3)}</p><p style="color:var(--t2)">${nth(last.rank)} of ${last.n}${last.n < 8 ? ' so far' : ''} at ${last.r.compName}, ${day(last.r.date)}</p>${['difficulty', 'combination', 'execution', 'originality'].map((k, n) => `<div class="kv" ${n ? '' : 'style="margin-top:10px"'}><span>${k[0].toUpperCase() + k.slice(1)}</span><b>${f2(part(last.r, k))}</b></div>`).join('')}<div class="kv"><span>Time ${clock(last.r.time)}${last.r.other ? ' and other penalty' : ''}</span><b>${last.r.off ? '−' + f2(last.r.off) : '0.00'}</b></div><p class="n">Parts are the average of the whole panel, so they may not add up exactly to the final score. Single judges' marks are private.</p></section></div>
+    <div class="kp"><div><span>Against the average</span><strong>${S2(gap)}</strong><small>points, usually</small></div><div><span>Best place</span><strong>${nth(best.rank)}</strong><small>of ${best.n}, ${best.r.compName}</small></div><div><span>Best score</span><strong>${Math.max(...P.map(p => p.score)).toFixed(3)}</strong><small>${[...P].sort((a, b) => b.score - a.score)[0].r.compName}</small></div><div><span>Usual set time</span><strong>${clock(avg(P.map(p => p.r.time)))}</strong><small>${late.length ? `over 1:30 in ${late.length} of ${P.length}` : 'always inside 1:30'}</small></div></div>
+    <div class="g2"><section class="card"><h2>${lost.n} is where you lose most</h2><p class="n">Points you usually get for each part.</p><div class="key" style="margin-top:10px"><span><i></i>You</span><span><i class="ln" style="width:3px;height:14px;background:var(--text);vertical-align:-2px"></i>Category average</span></div>${parts.map(p => `<div class="pt"><div><b>${p.n}</b><span><b>${f2(p.me)}</b> <small>of ${f2(p.max)}</small></span></div><div class="mt" data-tip="You ${f2(p.me)}\nAverage ${f2(p.all)}\nMost possible ${f2(p.max)}"><i style="width:${p.me / p.max * 100}%"></i><q style="left:${p.all / p.max * 100}%"></q></div></div>`).join('')}</section>
+    <section class="card"><h2>What to practise</h2><p class="n">Combination requirements most of the panel did not see.</p>${miss.length ? `<table style="margin-top:6px"><tbody>${miss.map(i => `<tr><td>${i.label}<small>worth ${f2(i.points)} each time</small></td><td>missed ${i.n} of ${P.length}</td></tr>`).join('')}</tbody></table>` : '<p style="margin-top:12px">Every requirement was seen each time.</p>'}</section></div>
+    <section class="card"><h2>You in each competition</h2><p class="n">Marking differs between competitions, so look at your distance from the average and not only at the points.</p><div class="key" style="margin-top:10px"><span><i></i>You</span><span><i class="ln" style="width:3px;height:14px;background:var(--t2);vertical-align:-2px"></i>Average</span><span><i class="ln"></i>Lowest to highest</span></div>${P.map(p => `<div class="ps"><div><span><b>${p.r.compName}</b> <small>${day(p.r.date)}</small></span><span style="white-space:nowrap"><b>${nth(p.rank)}</b> of ${p.n}</span></div><div class="rg" data-tip="You ${p.score.toFixed(3)}\nAverage ${p.avg.toFixed(2)}\nLowest ${p.low.toFixed(3)}, highest ${p.top.toFixed(3)}"><u style="left:${at(p.low)}%;width:${at(p.top) - at(p.low)}%"></u><q style="left:${at(p.avg)}%"></q><s style="left:${at(p.score)}%"></s></div><div><span>You <b>${p.score.toFixed(3)}</b></span><span>Average <b>${p.avg.toFixed(2)}</b></span><span>Highest <b>${p.top.toFixed(3)}</b></span><span>Set time <b>${clock(p.r.time)}</b>${J.timeDeduction(p.r.time) ? `, lost ${f2(J.timeDeduction(p.r.time))}` : ''}</span></div></div>`).join('')}</section>`;
+}
+
+// ----- charts drawn at their real width -----
+function plots() {
+    document.querySelectorAll('.plot').forEach(el => {
+        const W = el.clientWidth, H = +el.getAttribute('height'); if (!W) return;
+        if (el.dataset.plot === 'gaps') {
+            const l = [...rep.judges.find(j => j.uid === el.dataset.uid).entries].sort((a, b) => a.m.at - b.m.at), max = 80, x = i => 48 + (i + .5) / l.length * (W - 56), y = v => 14 + (1 - (Math.max(-max, Math.min(max, v)) + max) / (2 * max)) * (H - 44);
+            const cs = [...new Set(l.map(e => e.r.compId))], st = cs.map(c => l.findIndex(e => e.r.compId === c));
+            el.innerHTML = `<rect x="48" width="${W - 56}" y="${y(20)}" height="${y(-20) - y(20)}" style="fill:var(--soft)"/>${[60, 0, -60].map(v => `<line x1="48" x2="${W - 8}" y1="${y(v)}" y2="${y(v)}" style="stroke:var(${v ? '--line' : '--t3'})"/><text x="40" y="${y(v) + 4}" text-anchor="end">${sg(v)}</text>`).join('')}${st.map((s, n) => `${n ? `<line x1="${x(s - .5)}" x2="${x(s - .5)}" y1="10" y2="${H - 24}" style="stroke:var(--line)"/>` : ''}<text x="${x(s) + 1}" y="${H - 6}">${W < 700 ? new Date(l[s].r.date + 'T12:00').toLocaleDateString('en-IN', { month: 'short' }) : l[s].r.compName}</text>`).join('')}${l.map((e, i) => `<g data-tip="${esc(`${e.r.name}, ${APPS[e.r.app]}\n${e.r.club}\nMark ${f2(e.m.total)}, panel ${f2(e.m.total - e.gap)}\nGap ${sg(e.gap)}`)}"><circle cx="${x(i)}" cy="${y(e.gap)}" r="10" fill="transparent"/><circle cx="${x(i)}" cy="${y(e.gap)}" r="4.5" style="fill:var(${Math.abs(e.gap) > 40 ? '--bad' : '--accent'});stroke:var(--surface);stroke-width:1.5"/></g>`).join('')}`;
+        } else {
+            const P = perf(S.app).reverse(), v = P.flatMap(p => [p.score, p.avg]), lo = Math.floor(Math.min(...v) * 2) / 2, hi = Math.ceil((Math.max(...v) + .1) * 2) / 2, x = i => 50 + (P.length < 2 ? .5 : i / (P.length - 1)) * (W - 100), y = s => 26 + (1 - (s - lo) / (hi - lo)) * (H - 70);
+            const ln = k => P.map((p, i) => `${x(i)},${y(p[k])}`).join(' '), gr = []; for (let g = lo; g <= hi + .01; g += .5) gr.push(g);
+            el.innerHTML = `${gr.map(g => `<line x1="32" x2="${W - 8}" y1="${y(g)}" y2="${y(g)}" style="stroke:var(--line)"/><text x="0" y="${y(g) + 4}">${g.toFixed(1)}</text>`).join('')}<polyline points="${ln('avg')}" fill="none" style="stroke:var(--grey);stroke-width:2"/><polyline points="${ln('score')}" fill="none" style="stroke:var(--accent);stroke-width:2.5"/>${P.map((p, i) => { const w = W < 560 ? new Date(p.r.date + 'T12:00').toLocaleDateString('en-IN', { month: 'short' }) : p.r.compName, up = p.score >= p.avg; return `<circle cx="${x(i)}" cy="${y(p.avg)}" r="4" style="fill:var(--grey);stroke:var(--surface);stroke-width:2"/><circle cx="${x(i)}" cy="${y(p.score)}" r="6" style="fill:var(--accent);stroke:var(--surface);stroke-width:2"/><text class="v" text-anchor="middle" x="${x(i)}" y="${y(p.score) + (up ? -12 : 23)}">${f3(p.score * 100)}</text><text text-anchor="${W < 560 ? 'middle' : i === 0 ? 'start' : i === P.length - 1 ? 'end' : 'middle'}" x="${W < 560 ? x(i) : i === 0 ? 32 : i === P.length - 1 ? W - 8 : x(i)}" y="${H - 6}">${w}</text><rect x="${x(i) - 30}" y="0" width="60" height="${H}" fill="transparent" data-tip="${esc(`${p.r.compName}\nYou ${p.score.toFixed(3)}, ${nth(p.rank)} of ${p.n}\nAverage ${p.avg.toFixed(2)}`)}"/>`; }).join('')}`;
+        }
+    });
+}
+
+// ----- drawing and actions -----
+const HINT = {
+    judge: 'Mock-up with made-up data. Try it: finish the slip and press Submit mark.', 'judge-stats': 'Mock-up with made-up data. What one judge sees about their own marking.',
+    superior: 'Mock-up with made-up data. Try it: submit your mark, check the panel, confirm the score.', 'superior-stats': 'Mock-up with made-up data. What a Superior Judge sees about the panels they lead.',
+    admin: 'Mock-up with made-up data. Try it: open Vikram Shelke, then press any figure to see the athletes behind it.', player: 'Mock-up with made-up data. What a player sees about their own scores.'
+};
+const VIEWS = { judge: judgeView, 'judge-stats': judgeStats, superior: superiorView, 'superior-stats': superiorStats, admin: adminView, player: playerView };
+function parse() { const h = location.hash.slice(1), m = /^(superior-stats|admin)-(\w+)$/.exec(h); return m && JB[m[2]] ? [m[1], m[2]] : [VIEWS[h] ? h : 'judge', '']; }
+function draw() {
+    const [v, uid] = parse(), ae = document.activeElement?.dataset, keep = ae?.a && [ae.a, ae.v], id = document.activeElement?.id, role = v.split('-')[0];
+    route = v; reg = []; $('#tip').hidden = true;
+    $('#roles').innerHTML = [['judge', 'Judge'], ['superior', 'Superior Judge'], ['admin', 'Admin'], ['player', 'Player']].map(([k, t]) => `<button data-a="go" data-v="${k}" aria-current="${k === role}">${innerWidth < 400 && k === 'superior' ? 'Superior' : t}</button>`).join('');
+    const slipOpen = (v === 'judge' || v === 'superior') && (S.edit || !S.sent[S.i + mySeat()]);
+    $('#demo').innerHTML = `<span>${HINT[v]}</span>${slipOpen ? '<button class="link" data-a="fill">Fill in a sample mark</button>' : ''}<button class="link" data-a="reset">Start over</button>`;
+    $('#m').innerHTML = VIEWS[v](uid); $('#m').className = slipOpen ? 'slip' : '';
+    if (keep) [...document.querySelectorAll(`[data-a="${keep[0]}"]`)].find(b => b.dataset.v === keep[1])?.focus({ preventScroll: true }); else if (id) document.getElementById(id)?.focus({ preventScroll: true });
+    plots(); save();
+}
+function toast(t, btn) { $('#toast').innerHTML = `<span>${t}</span>${btn ? `<button data-a="go" data-v="${btn[0]}">${btn[1]}</button>` : ''}`; $('#toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('#toast').hidden = true, 5000); }
+const sheet = (t, h) => { const d = $('#dlg'); d.innerHTML = `<h2>${t}</h2>${h}<div class="act"><button class="gh" data-a="close">Close</button></div>`; d.showModal(); d.scrollTop = 0; };
+const ACT = {
+    go(v) { S.edit = null; $('#toast').hidden = true; if (location.hash === '#' + v) draw(); else location.hash = v; scrollTo(0, 0); return true; },
+    cnt(v) { const d = curDraft(), k = v[0]; d.counts[k] = Math.min(J.MAX_COUNT, Math.max(0, d.counts[k] + Number(v.slice(1)))); },
+    tick(v) { const d = curDraft(); d.ticks = d.ticks.includes(v) ? d.ticks.filter(x => x !== v) : [...d.ticks, v]; },
+    ex(v) { const d = curDraft(); d.execution = J.snapExecution(d.execution + Number(v)); },
+    orig() { const d = curDraft(); d.originality = !d.originality; },
+    fill() { const m = pick(simOf(S.i, mySeat())); if (S.edit) S.edit.draft = m; else S.draft[S.i + mySeat()] = m; },
+    submit() {
+        const s = mySeat(), d = curDraft();
+        if (!d.execution) { toast('Set the execution points before you submit.'); return true; }
+        S.sent[S.i + s] = { ...J.buildMark(d, REQ, 'P'), at: LIVE[S.i].timeAt + 17000 };
+        toast(s === 'J3' ? 'Mark sent.' : 'Mark sent. The panel is open.', s === 'J3' ? ['superior', 'Superior view'] : null); scrollTo(0, 0);
+    },
+    ask() { const s = mySeat(); S.edit = { seat: s, draft: pick(now(live(S.i), s)), reason: '' }; scrollTo(0, 0); },
+    cancel() { S.edit = null; },
+    sendedit() {
+        const { seat, draft, reason } = S.edit, old = now(live(S.i), seat), mark = J.buildMark(draft, REQ, 'P');
+        if (JSON.stringify(pick(old)) === JSON.stringify(pick(mark))) { toast('Nothing has changed yet.'); return true; }
+        if (!reason.trim()) { toast('Write a short reason first.'); $('#why').focus(); return true; }
+        const l = S.changes[S.i] ||= [], uid = seatUid(S.i, seat), t = Date.now();
+        l.push({ id: 'x' + l.length, judgeUid: uid, kind: seat === 'J1' ? 'superior' : 'request', status: seat === 'J1' ? 'approved' : 'pending', afterSeen: seat === 'J1' && !!S.sent[S.i + 'J3'], old: { ...old }, mark, reason: reason.trim(), at: t, decidedAt: t });
+        S.edit = null; toast(seat === 'J1' ? 'Your mark is changed. The first mark stays on record.' : 'Request sent.', seat === 'J3' ? ['superior', 'Superior view'] : null); scrollTo(0, 0);
+    },
+    decide(v) { const c = S.changes[S.i].find(x => x.status === 'pending'); c.status = v; c.decidedAt = Date.now(); toast(v === 'approved' ? 'Change approved.' : 'Change rejected.'); },
+    confirm() { S.done[S.i] = 1; toast('Score confirmed.'); scrollTo(0, 0); },
+    next() { const n = LIVE.findIndex((_, i) => !S.done[i]); if (n >= 0) S.i = n; $('#toast').hidden = true; scrollTo(0, 0); },
+    app(v) { S.app = v; },
+    reset() { S = START(); $('#toast').hidden = true; scrollTo(0, 0); },
+    rows(v) { const x = reg[v], t = r => r.text ?? (x.kind === 'text' ? f2(r.v) : sg(r.v)); sheet(esc(x.title), x.rows.length ? `<table><tbody>${x.rows.slice(0, 80).map(r => `<tr><td>${r.r.name}<small>${r.r.club}, ${APPS[r.r.app]}, ${r.r.compName}</small></td><td>${esc(t(r))}</td></tr>`).join('')}</tbody></table>${x.rows.length > 80 ? `<p class="n">The first 80 of ${x.rows.length}.</p>` : ''}` : '<p>No athletes behind this figure.</p>'); return true; },
+    defs() { sheet('What these figures mean', T.DEFINITIONS.map(([t, x]) => `<p><b>${esc(t)}</b><br>${esc(x)}</p>`).join('')); return true; },
+    close() { $('#dlg').close(); return true; },
+    copy(v) { const j = rep.judges.find(x => x.uid === v), t = [['Figure', j.name, 'All judges'], ...j.figures.map(x => [x.label, x.enough ? show(x.kind, x.value) : 'Too few', x.kind === 'text' ? '' : show(x.kind, rep.all[x.id]?.value)])].map(r => r.join('\t')).join('\n'); (navigator.clipboard?.writeText(t) ?? Promise.reject()).then(() => toast('Copied. Paste it into a spreadsheet.'), () => toast('This browser did not allow copying.')); return true; }
+};
+document.addEventListener('click', e => { if (e.target === $('#dlg')) return $('#dlg').close(); const b = e.target.closest('[data-a]'); if (b && !ACT[b.dataset.a](b.dataset.v)) draw(); });
+document.addEventListener('input', e => {
+    const t = e.target;
+    if (t.id === 'er') { curDraft().execution = +t.value; $('#ei').value = f2(+t.value); $('#tot').innerHTML = tot(J.buildMark(curDraft(), REQ, 'P')); save(); }
+    if (t.id === 'why') { S.edit.reason = t.value; save(); }
+});
+document.addEventListener('change', e => {
+    const t = e.target;
+    if (t.id === 'ei') { curDraft().execution = J.snapExecution(parseFloat(t.value.replace(',', '.')) * 100); $('#ei').value = f2(curDraft().execution); $('#er').value = curDraft().execution; $('#tot').innerHTML = tot(J.buildMark(curDraft(), REQ, 'P')); save(); }
+    if (t.id === 'sort') { S.sort = t.value; draw(); }
+    if (t.id === 'f-judge') ACT.go(t.value ? 'admin-' + t.value : 'admin'); else if (t.id.startsWith('f-')) { S.f[t.id.slice(2)] = t.value; draw(); }
+});
+const tip = e => { const g = e.target.closest?.('[data-tip]'), el = $('#tip'); if (!g) { el.hidden = true; return; } el.textContent = g.dataset.tip; el.hidden = false; const r = g.getBoundingClientRect(), x = e.clientX ?? r.left + r.width / 2, y = e.clientY ?? r.top; el.style.left = Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, x + 14)) + 'px'; el.style.top = (y - el.offsetHeight - 14 < 8 ? y + 18 : y - el.offsetHeight - 14) + 'px'; };
+document.addEventListener('pointermove', tip); document.addEventListener('pointerdown', tip); document.addEventListener('focusin', e => e.target.matches?.(':focus-visible') && tip(e)); addEventListener('scroll', () => $('#tip').hidden = true, { passive: true });
+addEventListener('hashchange', () => { draw(); scrollTo(0, 0); });
+let lastW = innerWidth; addEventListener('resize', () => { if (innerWidth !== lastW) { lastW = innerWidth; plots(); } });
+draw();
+}</script></body></html>
