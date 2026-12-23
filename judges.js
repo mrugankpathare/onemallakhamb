@@ -11,6 +11,7 @@ import * as Accounts from "./accounts.js";
 import { esc, clubOf, todayStr, startOf, endOf } from "./hub.js";
 import { personName, clubCaps, safeText, tidyComp } from "./names.js";
 import * as Stats from "./judge-stats-page.js";
+import { timerSlot, paintTimer, stoppedTime, clearTimer } from "./set-timer.js";
 
 let ctx, me = null, supervisor = false, resolveMe, meReady = new Promise(r => { resolveMe = r; });
 let offMe = [], route = [], offs = new Map(), view = {}, flushing = false, flushTimer = null;
@@ -590,6 +591,7 @@ function desk(c, id) {
     const showBase = boss || supervisor, sc = athleteScore(comp, s), t = s.time;
     keep(`<button class="jd-back" data-act="to-comp">← ${esc(comp.name)}</button>${head(s.athleteName, `${scoreSub(s)}<br>${esc(s.team)}`, boss ? 'Organiser' : supervisor ? 'Supervisor' : 'Scorer', null)}
         ${canTime ? `<button class="om-btn om-btn--${now ? 'ghost' : 'primary'} om-btn--block" data-act="now" ${now || locked ? 'disabled' : ''}>${now ? 'Now performing' : 'Set as now performing'}</button>
+        ${locked ? '' : timerSlot(`${c}/${id}`, s.athleteName)}
         <form class="jd-card jd-time jd-gap" data-form="time"><label for="jd-time">Time<small>Minutes:seconds (1:32) or seconds (92)</small></label><input id="jd-time" data-f="time" class="om-input" inputmode="text" autocomplete="off" placeholder="1:30" value="${t === null ? '' : mmss(t)}" ${locked ? 'disabled' : ''}><button class="om-btn om-btn--primary" ${locked ? 'disabled' : ''}>Save time</button>${t !== null ? note(J.timeDeduction(t) ? `Time deduction ${pts(J.timeDeduction(t))}.` : 'No time deduction.') : ''}</form>` : ''}
         ${s.status === 'confirmed' ? `<p class="jd-msg jd-msg--ok">Confirmed by the Superior Judge: ${sc ? Number(sc.averageScore).toFixed(3) : ''}</p>` : s.status === 'recheck' ? '<p class="jd-msg">The time changed after the score was confirmed. The Superior Judge has to confirm again.</p>' : ''}
         ${blind ? card(note('You are on this panel. Submit your own mark first, then the others show here.') + `<button class="om-btn om-btn--primary om-btn--block" data-go="slip/${c}/${encodeURIComponent(id)}">Open my slip</button>`)
@@ -597,7 +599,15 @@ function desk(c, id) {
         ${p && showBase ? `${requestCards(s, p.changes, isAdmin())}${calcCards(s, p.marks, p.changes, { base: true, other: s.otherDeduction || 0 }).html}${inn === s.size ? flagCard(s, p) : ''}${history(s, p.changes)}` : ''}
         ${isAdmin() && p && inn === s.size && t !== null && !locked && s.status !== 'confirmed' ? '<button class="om-btn om-btn--ghost om-btn--block" data-act="confirm">Confirm as admin (if the Superior cannot)</button>' : ''}
         ${boss && !locked ? '<button class="om-btn om-btn--ghost om-btn--block jd-gap" data-act="hand">Enter this score by hand</button>' : ''}`);
+    paintTimer();
+    fillTime(`${c}/${id}`);
 }
+/** A time the timer just stopped at goes in the box; the scorer saves it. */
+function fillTime(key) {
+    const sec = stoppedTime(key), box = $('#jd-time');
+    if (sec !== null && box && document.activeElement !== box) box.value = mmss(sec);
+}
+document.addEventListener('om-timer-stop', e => { if (route[0] === 'desk' && e.detail.key === `${route[1]}/${route[2]}`) fillTime(e.detail.key); });
 export function parseTime(v) {
     const t = String(v).trim().replace(',', '.'), m = /^(\d{1,2}):([0-5]?\d(?:\.\d+)?)$/.exec(t), n = m ? Number(m[1]) * 60 + Number(m[2]) : /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
     return n >= 0 && n <= 3600 ? n : NaN;
@@ -605,11 +615,12 @@ export function parseTime(v) {
 async function saveTime(form) {
     const [, c, id] = route, s = curScore(), t = parseTime(form.querySelector('input').value);
     if (Number.isNaN(t)) return say('Write the time as 1:32 or 92.', 'error');
-    if (t === s.time) return say('That time is already saved.');
+    if (t === s.time) { clearTimer(`${c}/${id}`); return say('That time is already saved.'); }
     if (s.status === 'confirmed') { const ok = await sheet('Change the time?', note('This score is confirmed. The Superior Judge will have to confirm it again. The earlier score stays public until then.'), [['cancel', 'Go back'], ['ok', 'Change time', 'primary']]); if (!ok) return; }
     try {
         await timed(updateDoc(scoreRef(c, id), { time: t, ...(s.timeAt ? {} : { timeAt: serverTimestamp() }), ...(s.status === 'confirmed' ? { status: 'recheck' } : {}) }));
         Accounts.audit('TIME_SAVED', `${s.athleteName}: ${mmss(t)}`, { competitionId: c, competitionName: s.competitionName, category: `${s.category} · ${STAGE[s.stage]} · ${APP[s.apparatus]}`, athleteId: s.athleteId, athleteName: s.athleteName, oldValue: s.time === null ? '' : String(s.time), newValue: String(t) });
+        clearTimer(`${c}/${id}`);
         say('Time saved.');
     } catch (e) { failed(e, 'The time was not saved.'); }
 }

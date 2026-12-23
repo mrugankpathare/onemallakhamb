@@ -34,7 +34,7 @@ function timeChart(list) {
     return `<div class="ps-times"><i class="ps-limit" style="left:${w(S.TIME_LIMIT)}"><span>Limit 1:30</span></i><ul>${list.map(p => `<li>
         <span class="ps-time__label">${esc(p.comp)}</span>
         <span class="ps-bar"><i style="width:${w(p.time)}"></i></span>
-        <span class="ps-time__value"><strong>${clock(p.time)}</strong>${p.lostTime ? ` · lost ${n2(p.lostTime)}` : ''}</span></li>`).join('')}</ul></div>`;
+        <span class="ps-time__value"><strong>${clock(p.time)}</strong>${p.lostTime ? ` · penalty ${n2(p.lostTime)}` : ''}</span></li>`).join('')}</ul></div>`;
 }
 
 const table = (head, rows) => `<table class="om-table om-cards"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td data-label="${head[i]}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
@@ -57,7 +57,6 @@ export function renderStatsHtml(record, competitions, profile) {
     const list = all.filter(p => p.code === app), s = S.summary(list), last = list[0], timed = list.filter(p => p.time).slice(0, 8);
     const other = S.elsewhere(competitions, last), rest = other.filter(o => !o.own).slice(0, 8);
     const best = rest.length ? [...rest].sort((a, b) => a.place - b.place || b.n - a.n)[0] : null, worst = rest.length ? [...rest].sort((a, b) => b.place - a.place)[0] : null;
-    const lost = s.lostTime + s.lostOther;
     return `<section class="om-panel ps" id="ps">
         <header class="om-panel__head"><h4>My performance</h4>${codes.length > 1 ? `<div class="ps-pick" role="group" aria-label="Apparatus">${codes.map(c => `<button type="button" class="om-btn om-btn--sm ${c === app ? 'om-btn--dark' : 'om-btn--ghost'}" aria-pressed="${c === app}" data-ps-app="${c}">${S.CODES[c]}</button>`).join('')}</div>` : `<span class="om-meta">${S.CODES[app]}</span>`}</header>
         <div class="ps-tiles">
@@ -77,9 +76,8 @@ export function renderStatsHtml(record, competitions, profile) {
         ${table(['Competition', 'Your place', 'Average', 'Third place', 'Winner'], rest.map(o => [`<strong>${esc(o.comp)}</strong><span class="om-meta">${esc(day(o.date))}</span>`, `<strong>${nth(o.place)}</strong> of ${o.n}`, n2(o.avg), n2(o.third), n2(o.top)]))}` : ''}
 
         ${timed.length ? `<h5 class="ps-h">Set time</h5>${timeChart(timed)}` : ''}
-        ${lost > 0 ? `<p class="om-fine">You have lost <strong>${n2(lost)}</strong> points in ${list.length} ${list.length === 1 ? 'score' : 'scores'}: ${n2(s.lostTime)} for time and ${n2(s.lostOther)} for other penalties.</p>` : ''}
         <details class="ps-all"><summary>All my ${S.CODES[app].toLowerCase()} scores (${list.length})</summary>
-        ${table(['Competition', 'Place', 'Final', 'Vs average', 'Main', 'Time', 'Lost'], list.map(p => [`<strong>${esc(p.comp)}</strong><span class="om-meta">${esc(day(p.date))} · ${esc(p.category)}${STAGE[p.stage]}</span>`, `${p.rank} of ${p.n}`, `<strong>${p.final.toFixed(3)}</strong>`, signed(p.diff), n2(p.main), clock(p.time), n2((p.lostTime || 0) + (p.lostOther || 0))]))}</details>
+        ${table(['Competition', 'Place', 'Final', 'Vs average', 'Time', 'Time penalty'], list.map(p => [`<strong>${esc(p.comp)}</strong><span class="om-meta">${esc(day(p.date))} · ${esc(p.category)}${STAGE[p.stage]}</span>`, `${p.rank} of ${p.n}`, `<strong>${p.final.toFixed(3)}</strong>`, signed(p.diff), clock(p.time), p.lostTime === null ? '–' : p.lostTime ? `−${n2(p.lostTime)}` : 'None']))}</details>
     </section>${upcoming(competitions, profile)}`;
 }
 

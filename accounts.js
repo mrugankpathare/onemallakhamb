@@ -20,6 +20,7 @@
 //     live scores with a stale copy.
 // =====================================================================
 
+import { change, whole, openRoster } from "./club-roster.js";
 import {
     doc, getDoc, setDoc, addDoc, collection, query, where, getDocs,
     serverTimestamp, runTransaction, arrayUnion
@@ -527,7 +528,7 @@ export async function claimEntry(compId, athleteId) {
         compId, compName: comp.name || '', athleteId: athlete.id, athleteName: athlete.name || '',
         team: athlete.team || '', teamKey: norm(athlete.team), agegroup: athlete.agegroup || '',
         requesterUid: user.uid, requesterEmail: (user.email || '').toLowerCase(),
-        requesterName: profile.name || '', requesterOmId: profile.omId || '', requesterDob: profile.dob || '',
+        requesterName: profile.name || '', requesterOmId: profile.omId || '', // no date of birth: everyone signed in can read this
         requesterTeam: profile.team || '', status: 'pending', createdAt: serverTimestamp()
     });
     return 'requested';
@@ -683,11 +684,14 @@ export async function mergePlaceholder(placeholderUid, targetUid) {
 
     const update = {};
     if (aliasIds.length) update.linkedOmIds = arrayUnion(...aliasIds);
-    if (p.roster) update.roster = [...(t.roster || []), ...p.roster];
     if (p.state && !t.state) update.state = p.state;
     if (p.district && !t.district) update.district = p.district;
     if (p.dob && !t.dob) update.dob = p.dob;
     await setDoc(doc(ctx.db, usersPath, targetUid), update, { merge: true });
+    if (openRoster(p).length) {
+        const [{ roster }] = await whole([{ uid: placeholderUid, ...p }]);
+        await change(targetUid, c => ({ roster: [...c.roster, ...roster] }));
+    }
     await setDoc(doc(ctx.db, usersPath, placeholderUid), { mergedInto: targetUid, mergedAt: Date.now(), isPlaceholder: true }, { merge: true });
 
     await audit('PLACEHOLDER_MERGED', `${p.omId || placeholderUid} → ${t.email} (${moved} entries)`, {
@@ -812,7 +816,7 @@ export function renderRequestsHtml(reqs, { title = 'Result link requests' } = {}
         <ul class="om-list">
             ${reqs.map(r => `<li class="om-list__row">
                 <div>
-                    <strong>${esc(r.requesterName)}</strong> <span class="om-meta">${esc(r.requesterOmId)} · ${esc(r.requesterEmail)}${r.requesterDob ? ' · DOB ' + esc(r.requesterDob) : ''}</span>
+                    <strong>${esc(r.requesterName)}</strong> <span class="om-meta">${esc(r.requesterOmId)} · ${esc(r.requesterEmail)}</span>
                     <span class="om-meta">${r.kind === 'placeholder'
                         ? `wants to claim profile ${esc(r.placeholderOmId)} (“${esc(r.athleteName)}”, ${esc(r.team)}) and all of its results`
                         : `wants “${esc(r.athleteName)}” — ${esc(r.team)} · ${esc(groupTitle(r.agegroup))} · ${esc(r.compName)}`}</span>

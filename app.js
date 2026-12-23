@@ -36,6 +36,8 @@ import * as Judging from "./judging.js";
 import * as Judges from "./judges.js";
 import * as PlayerIds from "./player-ids.js";
 import * as Clubs from "./clubs.js";
+import * as Roster from "./club-roster.js";
+import { timerSlot, paintTimer, stoppedTime, clearTimer } from "./set-timer.js";
 import * as Stats from "./player-stats-page.js";
 import { initCleanup, openCleanup } from "./cleanup.js";
 import { clubCaps, personName, safeText, tidyComp, tidyUser, bindNameInputs } from "./names.js";
@@ -413,15 +415,14 @@ async function fetchAllTeamRosters() {
     allTeamRosters = {};
     teamSnap.docs.forEach(doc => {
         const data = tidyUser(doc.data());
-        allTeamRosters[data.name] = { uid: doc.id, roster: data.roster || [] };
+        allTeamRosters[data.name] = { uid: doc.id, roster: Roster.openRoster(data) }; // names only: the rest is the club's
     });
 }
 
 async function syncPlayersToTeamRoster(teamName, playersArray) {
     teamName = clubCaps(teamName);
     let teamUid;
-    let roster = [];
-    
+
     const isAdminUser = currentUser?.email === ADMIN_EMAIL;
     // A club's roster belongs to the club: only its coaches or the admin add to it.
     // Organisers' new athletes stay in the competition; the club adds them to its roster.
@@ -437,13 +438,12 @@ async function syncPlayersToTeamRoster(teamName, playersArray) {
                     role: 'team',
                     email: placeholderEmail,
                     isPlaceholder: true,
-                    roster: [],
+                    athletes: [],
                     state: userProfile?.state || '',
                     district: userProfile?.district || ''
                 };
                 await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamUid), newTeamData);
                 allTeamRosters[teamName] = { uid: teamUid, roster: [] };
-                roster = [];
             } catch (err) {
                 console.error("Failed to create placeholder team", err);
                 window.omToast?.(`A club account for ${teamName} was not created. The athletes are still in the competition.`, 'error');
@@ -454,30 +454,23 @@ async function syncPlayersToTeamRoster(teamName, playersArray) {
         }
     } else {
         teamUid = allTeamRosters[teamName].uid;
-        roster = allTeamRosters[teamName].roster || [];
     }
 
-    let changed = false;
-
-    playersArray.forEach(p => {
-        if (!roster.find(r => r.name.toLowerCase() === p.name.toLowerCase())) {
-            roster.push({
-                name: p.name,
-                dob: p.dob || '',
-                gender: p.gender || 'Boys',
-                district: p.district || '',
-                addedAt: Date.now(),
-                isPlaceholder: true
-            });
-            changed = true;
-        }
-    });
-
-    if (changed) {
+    const isNew = (roster) => (p, i, all) => [...roster, ...all.slice(0, i)].every(r => r.name.toLowerCase() !== p.name.toLowerCase());
+    if (playersArray.some(isNew(allTeamRosters[teamName].roster))) {
         try {
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamUid), { roster }, { merge: true });
-            allTeamRosters[teamName].roster = roster;
-            await window.syncTeamRosterEmailsToCompetitions(teamName, roster);
+            const saved = await Clubs.change(teamUid, c => ({
+                roster: [...c.roster, ...playersArray.filter(isNew(c.roster)).map(p => ({
+                    name: p.name,
+                    dob: p.dob || '',
+                    gender: p.gender || 'Boys',
+                    district: p.district || '',
+                    addedAt: Date.now(),
+                    isPlaceholder: true
+                }))]
+            }));
+            allTeamRosters[teamName].roster = saved.roster;
+            await window.syncTeamRosterEmailsToCompetitions(teamName, saved.roster);
         } catch (e) {
             console.error("Roster sync failed", e);
             window.omToast?.(`${teamName}'s roster was not updated. The athletes are still in the competition.`, 'error');
@@ -505,15 +498,8 @@ async function syncPlayerProfileToRoster(profileData, userEmail) {
     if (teamDocs.length) {
         await PlayerIds.askClub(userProfile, teamDocs[0].id).catch(e => console.warn('Player ID not shown to the club', e.message));
         for (const teamDoc of teamDocs) {
-            let pendingRequests = teamDoc.data().pendingRequests || [];
-            let roster = teamDoc.data().roster || [];
-
             const myPids = PlayerIds.claimedIds().map(d => d.pid);
-            const existingInRoster = roster.find(p =>
-                (p.pid && myPids.includes(p.pid)) ||
-                (p.email && p.email.toLowerCase() === userEmail.toLowerCase()) ||
-                (p.name.toLowerCase() === profileData.name.toLowerCase())
-            );
+            const existingInRoster = await Roster.myLine(teamDoc.id, teamDoc.data(), { email: userEmail, name: profileData.name, pids: myPids, anyName: true });
 
             if (existingInRoster) {
                 // Already on the club's roster: only the player's own status changes.
@@ -528,19 +514,11 @@ async function syncPlayerProfileToRoster(profileData, userEmail) {
             if (existingInRoster && myPids.includes(existingInRoster.pid)) await removePlayerFromOldTeam(teamName, userEmail);
             // On the roster but not yet with this account's ID: the coach still says yes, which links the two.
             if (!existingInRoster || (myId && !myPids.includes(existingInRoster.pid))) {
-                const asked = pendingRequests.find(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase());
+                const asked = await Roster.myRequest(teamDoc.id, teamDoc.data(), userEmail).catch(() => null);
                 if (!asked || (myId && asked.pid !== myId.pid)) {
-                    pendingRequests = pendingRequests.filter(p => p !== asked);
-                    pendingRequests.push({
-                        name: profileData.name,
-                        dob: profileData.dob,
-                        gender: profileData.gender,
-                        email: userEmail,
-                        ...(myId && { pid: myId.pid }), // the link only, never the ID itself: requests can be read by others
-                        requestedAt: Date.now()
-                    });
                     try {
-                        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), { pendingRequests }, { merge: true });
+                        // Only this player, the club's coaches and the admin can read it.
+                        await Roster.ask(teamDoc.id, currentUser.uid, { name: profileData.name, dob: profileData.dob, gender: profileData.gender, email: userEmail, ...(myId && { pid: myId.pid }) });
                     } catch (e) {
                         console.error('Join request failed', e);
                         window.omToast?.(`Your profile was saved, but the request to join ${clubCaps(teamDoc.data().name)} was not sent. Save your profile again to retry.`, 'error');
@@ -560,21 +538,16 @@ async function autoLinkPlayerToTeam(userEmail, userUid, currentSelectedTeam) {
         let matchedTeam = null;
         let stillPending = false;
         const me = String(userEmail || '').toLowerCase();
-        const myName = normalizeString(userProfile?.name);
         const myIds = await PlayerIds.loadMine().catch(() => []), myPids = myIds.map(d => d.pid);
         // A coach put them on the roster with their ID, whatever club their profile names.
-        const byId = teamSnap.docs.find(t => (t.data().roster || []).some(p => p.pid && myIds.some(d => d.pid === p.pid && d.clubUid === t.id)));
+        const byId = teamSnap.docs.find(t => Roster.openRoster(t.data()).some(p => p.pid && myIds.some(d => d.pid === p.pid && d.clubUid === t.id)));
 
         // The player's status follows the club's own lists: on the roster (by email, or by name
         // where the club gave no email) = approved; gone from roster and requests = rejected/removed.
-        teamSnap.docs.forEach(doc => {
-            const roster = doc.data().roster || [];
-            const found = roster.find(p => p.pid && myPids.includes(p.pid)) || roster.find(p => p.email ? p.email.toLowerCase() === me : (myName && normalizeString(p.name) === myName));
-            const teamName = clubCaps(doc.data().name);
-            if (teamName !== clubCaps(currentSelectedTeam)) return;
-            if (found) matchedTeam = teamName;
-            if ((doc.data().pendingRequests || []).some(p => (p.email || '').toLowerCase() === me)) stillPending = true;
-        });
+        for (const club of teamSnap.docs.filter(d => clubCaps(d.data().name) === clubCaps(currentSelectedTeam))) {
+            if (await Roster.myLine(club.id, club.data(), { email: me, name: userProfile?.name, pids: myPids })) matchedTeam = clubCaps(club.data().name);
+            if (await Roster.myRequest(club.id, club.data(), me)) stillPending = true;
+        }
         if (!matchedTeam && !stillPending && byId) matchedTeam = clubCaps(byId.data().name);
         const clubExists = teamSnap.docs.some(d => clubCaps(d.data().name) === clubCaps(currentSelectedTeam));
 
@@ -611,11 +584,8 @@ async function removePlayerFromOldTeam(oldTeamName, userEmail) {
 
     if (teamDoc) {
         // A player can withdraw their own pending request; only the club changes its roster.
-        const pending = teamDoc.data().pendingRequests || [];
-        const left = pending.filter(p => p.email !== userEmail);
-        if (left.length === pending.length) return;
         try {
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, teamDoc.id), { pendingRequests: left }, { merge: true });
+            await Roster.withdraw(teamDoc.id, userEmail);
         } catch (e) {
             console.error('Withdrawing join request failed', e);
             window.omToast?.(`Your request to join ${clubCaps(oldTeamName)} could not be withdrawn. Ask the club to reject it.`, 'error');
@@ -639,7 +609,7 @@ window.approvePlayerRequest = async (index) => {
                 roster: c.roster.some(a => Clubs.samePerson(a, athlete)) ? c.roster.map(a => (Clubs.samePerson(a, athlete) ? { ...a, email: a.email || athlete.email } : a)) : [...c.roster, athlete],
                 pendingRequests: c.pendingRequests.filter(r => !sameRequest(r, p))
             };
-        });
+        }, true);
     } catch (e) {
         console.error('Approve failed', e);
         window.omToast?.(/another account/.test(e.message) ? e.message : `${p.name} was not added. Check your connection and try again.`, 'error');
@@ -655,7 +625,7 @@ window.rejectPlayerRequest = async (index) => {
     if (!confirm("Are you sure you want to reject this request?")) return;
 
     try {
-        await Clubs.change(club.uid, c => ({ pendingRequests: c.pendingRequests.filter(r => !sameRequest(r, p)) }));
+        await Clubs.change(club.uid, c => ({ pendingRequests: c.pendingRequests.filter(r => !sameRequest(r, p)) }), true);
         // The player's account shows "rejected" the next time they sign in.
     } catch (e) {
         console.error('Reject failed', e);
@@ -702,10 +672,8 @@ window.deleteAdminRosterPlayer = async (uid, index) => {
     if (!t || !t.roster) return;
     if (!confirm(`Remove ${t.roster[index].name} from ${t.name}?`)) return;
 
-    const pEmail = t.roster[index].email;
-    t.roster.splice(index, 1);
-
-    await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), { roster: t.roster }, { merge: true });
+    const [{ k, email: pEmail }] = t.roster.splice(index, 1);
+    await Clubs.change(uid, c => ({ roster: c.roster.filter(r => r.k !== k) }));
 
     if (pEmail) {
         const qU = query(collection(db, `/artifacts/${__app_id}/public/data/users`), where("email", "==", pEmail));
@@ -734,7 +702,7 @@ window.deleteAdminTeam = async (uid, teamName) => {
     if (!confirm(`Are you sure you want to permanently delete the team "${teamName}" and its entire roster? This cannot be undone.`)) return;
     try {
         if (!uid.startsWith('comp_')) {
-            await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid));
+            await Roster.removeClub(uid);
         } else {
             alert("This team was generated from a CSV and doesn't have a dedicated user profile yet. It will disappear when the competition is deleted.");
             return;
@@ -2079,11 +2047,11 @@ async function loadProfileForEditing() {
             let matchedTeam = null;
             let matchedPlayer = null;
 
-            teamSnap.docs.forEach(doc => {
-                const tData = tidyUser(doc.data());
-                const found = (tData.roster || []).find(p => p.email && p.email.toLowerCase() === currentUser.email.toLowerCase());
+            // A club listed them with this email. (Only a match by email: no name is given.)
+            const lines = await Promise.all(teamSnap.docs.map(d => Roster.myLine(d.id, d.data(), { email: currentUser.email }).catch(() => null)));
+            lines.forEach((found, i) => {
                 if (found) {
-                    matchedTeam = tData.name;
+                    matchedTeam = clubCaps(teamSnap.docs[i].data().name);
                     matchedPlayer = found;
                 }
             });
@@ -2093,7 +2061,7 @@ async function loadProfileForEditing() {
                 document.getElementById('profile-role').value = 'player';
                 document.getElementById('prof-fname').value = matchedPlayer.fname || matchedPlayer.name.split(' ')[0] || '';
                 document.getElementById('prof-lname').value = matchedPlayer.lname || matchedPlayer.name.split(' ').slice(1).join(' ') || '';
-                document.getElementById('prof-dob').value = matchedPlayer.dob;
+                document.getElementById('prof-dob').value = matchedPlayer.dob || ''; // private to the club: the player types it
                 profTeamSelect.value = matchedTeam;
                 profTeamSelect.disabled = true;
             }
@@ -2287,7 +2255,6 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
         profileData.headCoachName = personName(document.getElementById('prof-headcoach').value);
         profileData.address = document.getElementById('prof-address').value.trim();
         profileData.pinCode = document.getElementById('prof-pincode').value.trim();
-        if (!userProfile || !userProfile.roster) profileData.roster = [];
     }
 
     if (!profileData.omId) {
@@ -3936,7 +3903,7 @@ async function loadAdminTeams() {
         <tr>
             <td class="px-4 py-3 font-bold">${t.name} ${t.isVirtual ? '<span class="ml-2 bg-slate-100 text-slate-500 text-[9px] px-1.5 py-0.5 rounded uppercase font-bold border border-slate-200">CSV Only</span>' : ''}</td>
             <td class="px-4 py-3 text-slate-500">${Clubs.headEmail(t) || '<span class="italic text-slate-400">None</span>'}</td>
-            <td class="px-4 py-3 text-center">${(t.roster || []).length}</td>
+            <td class="px-4 py-3 text-center">${Roster.openRoster(t).length}</td>
             <td class="px-4 py-3 text-right">
                 <button class="edit-admin-team-btn text-indigo-600 font-bold mr-2" data-uid="${t.uid}">Edit</button>
                 <button class="delete-admin-team-btn text-red-500 hover:text-red-700 font-bold" data-uid="${t.uid}" data-name="${t.name}">&times;</button>
@@ -3968,7 +3935,7 @@ async function loadAdminPlayers() {
 
     const people = snap.docs.map(d => tidyUser({ uid: d.id, ...d.data() }));
     people.filter(u => u.role === 'player' && !u.mergedInto).forEach(u => addPlayer({ ...u, source: 'User Profile' }));
-    people.filter(u => u.role === 'team').forEach(u => (u.roster || []).forEach(p => addPlayer({ name: personName(p.name), dob: p.dob, email: p.email, team: u.name, source: 'Club roster' })));
+    (await Roster.whole(people.filter(u => u.role === 'team'))).forEach(u => (u.roster || []).forEach(p => addPlayer({ name: personName(p.name), dob: p.dob, email: p.email, team: u.name, source: 'Club roster' })));
     try {
         const regs = await getDocs(collection(db, `/artifacts/${__app_id}/public/data/registrations`));
         regs.forEach(r => (r.data().athletes || []).forEach(a => addPlayer({ name: personName(a.name), dob: safeText(a.dob), team: clubCaps(a.team), source: 'Registration' })));
@@ -5005,13 +4972,9 @@ async function initializeAppWithAuth() {
 
                         const own = userDocSnap.exists() ? userDocSnap.data() : {};
                         if (own.role === 'team' && clubCaps(own.name) === clubCaps(preRegData.teamName)) {
-                            const mergedRoster = own.roster || [];
-                            (preRegData.roster || []).forEach(newPlayer => {
-                                if (!mergedRoster.find(p => p.name.toLowerCase() === newPlayer.name.toLowerCase())) {
-                                    mergedRoster.push(newPlayer);
-                                }
-                            });
-                            await setDoc(userDocRef, { roster: mergedRoster }, { merge: true });
+                            await Clubs.change(user.uid, c => ({
+                                roster: [...c.roster, ...(preRegData.roster || []).filter(n => !c.roster.some(p => p.name.toLowerCase() === n.name.toLowerCase()))]
+                            }));
                             await deleteDoc(preRegRef);
                         } else if (own.role !== 'player' && !(await teamDocsNamed(preRegData.teamName)).length) {
                             // The admin set this club up for its coach: it becomes a club they run.
@@ -6235,6 +6198,16 @@ document.body.addEventListener('click', async (e) => {
         const uid = adminEditTeamBtn.dataset.uid;
         const t = adminTeamsList.find(x => x.uid === uid);
         if (t) {
+            try {
+                if (Roster.isOld(t)) await Roster.movePrivate(uid);
+                const now = tidyUser((await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid))).data());
+                delete t.roster; delete t.pendingRequests;
+                Object.assign(t, (await Roster.whole([{ ...now, uid }]))[0]);
+            } catch (e) {
+                console.error('Club did not open', e);
+                window.omToast?.(`${t.name} did not open. Check your connection and try again.`, 'error');
+                return;
+            }
             document.getElementById('admin-team-edit-title').textContent = `Edit Team: ${t.name}`;
             document.getElementById('admin-team-edit-name').value = t.name;
             document.getElementById('admin-team-edit-email').value = Clubs.headEmail(t);
@@ -6297,7 +6270,7 @@ document.body.addEventListener('click', async (e) => {
                 headEmail: newEmail, headCoachName: '',
                 coachEmails: (t.coachEmails || []).filter(x => x !== newEmail), coachRequests: (t.coachRequests || []).filter(r => (r.email || '').toLowerCase() !== newEmail)
             } : {};
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), { ...newHead, name: newName, roster: updatedRoster }, { merge: true });
+            await Clubs.change(uid, c => ({ ...newHead, name: newName, roster: c.roster.map(r => { const u = updatedRoster.find(x => x.k === r.k); return u ? { ...r, name: u.name, dob: u.dob, email: u.email } : r; }) }));
             const tIndex = adminTeamsList.findIndex(x => x.uid === uid);
             if (tIndex > -1) {
                 Object.assign(adminTeamsList[tIndex], newHead);
@@ -6309,7 +6282,7 @@ document.body.addEventListener('click', async (e) => {
                 <tr>
                     <td class="px-4 py-3 font-bold">${team.name} ${team.isVirtual ? '<span class="ml-2 bg-slate-100 text-slate-500 text-[9px] px-1.5 py-0.5 rounded uppercase font-bold border border-slate-200">CSV Only</span>' : ''}</td>
                     <td class="px-4 py-3 text-slate-500">${Clubs.headEmail(team) || '<span class="italic text-slate-400">None</span>'}</td>
-                    <td class="px-4 py-3 text-center">${(team.roster || []).length}</td>
+                    <td class="px-4 py-3 text-center">${(team.roster || Roster.openRoster(team)).length}</td>
                     <td class="px-4 py-3 text-right">
                          <button class="edit-admin-team-btn text-indigo-600 font-bold mr-2" data-uid="${team.uid}">Edit</button>
                          <button class="delete-admin-team-btn text-red-500 hover:text-red-700 font-bold" data-uid="${team.uid}" data-name="${team.name}">&times;</button>
@@ -7232,9 +7205,14 @@ function openScoringModal(athlete, eventType, scoreType, byHand = null) {
         modalInputs.time.value = scoreData.time || '';
         modalInputs.deductions.value = scoreData.deductions || '0';
     }
+    document.getElementById('modal-timer').innerHTML = timerSlot(modalTimerKey(), athlete.name);
+    paintTimer();
+    if (stoppedTime(modalTimerKey()) !== null) modalInputs.time.value = stoppedTime(modalTimerKey());
     showToleranceCheck();
     modal.classList.add('active');
 }
+const modalTimerKey = () => `${currentCompetitionId}/${currentScoring.scoreType}_${currentScoring.eventType}_${currentScoring.athleteId}`;
+document.addEventListener('om-timer-stop', (e) => { if (modal.classList.contains('active') && e.detail.key === modalTimerKey()) modalInputs.time.value = e.detail.seconds; });
 
 /** Superior against the average, under the form. It warns; it never changes or blocks the score. */
 function showToleranceCheck() {
@@ -7287,7 +7265,9 @@ document.getElementById('modal-save-btn').addEventListener('click', async () => 
     const oldScore = athlete.scores[scoreType][eventType];
     athlete.scores[scoreType][eventType] = scores;
     modal.classList.remove('active');
+    const timerKey = modalTimerKey();
     if (await saveStateToFirestore({ allAthletes })) {
+        clearTimer(timerKey);
         const eventName = { P: 'Pole', R: 'Rope', H: 'Hanging' }[eventType] || eventType;
         if (byHand) window.omToast?.('Score saved by hand and logged.', 'ok');
         logChange(byHand ? 'SCORE_BY_HAND' : oldScore ? 'SCORE_MODIFIED' : 'SCORE_SAVED', {

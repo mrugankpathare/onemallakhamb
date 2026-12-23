@@ -13,6 +13,7 @@ import {
     doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, serverTimestamp, runTransaction, arrayUnion
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { personName, clubCaps } from "./names.js";
+import * as Roster from "./club-roster.js";
 
 let ctx = null; // { db, appId, getUser }
 export function initPlayerIds(c) { ctx = c; }
@@ -85,11 +86,11 @@ export function syncIds(clubUid) {
     return next;
 }
 async function syncNow(clubUid) {
-    const ref = doc(col('users'), clubUid), checked = new Set();
+    const checked = new Set();
     for (let round = 0; round < 10; round++) { // 150 athletes at a time
         const existing = await clubIds(clubUid);
         const more = await runTransaction(ctx.db, async (tx) => {
-            const club = { uid: clubUid, ...(await tx.get(ref)).data() };
+            const { stored, roster } = await Roster.read(tx, clubUid), club = { ...stored, uid: clubUid, roster };
             // Another coach's phone gave an athlete an ID since the list was read: read it again, or they get two.
             const unknown = (club.roster || []).map(p => p.pid).filter(pid => pid && !checked.has(pid) && !existing.some(d => d.pid === pid));
             if (unknown.length) { unknown.forEach(pid => checked.add(pid)); return true; }
@@ -97,7 +98,7 @@ async function syncNow(clubUid) {
             const create = plan.create.slice(0, 150), later = new Set(plan.create.slice(150).map(c => c.data.pid));
             create.forEach(c => tx.set(doc(col('player_ids'), c.omId), { ...c.data, claimedBy: null, claimedAt: null, createdBy: ctx.getUser().uid, createdAt: serverTimestamp() }));
             plan.update.slice(0, 150).forEach(u => tx.update(doc(col('player_ids'), u.omId), { ...u.data, updatedAt: serverTimestamp() }));
-            if (plan.rosterChanged) tx.update(ref, { roster: plan.roster.map(p => { if (!later.has(p.pid)) return p; const { pid, ...rest } = p; return rest; }) });
+            if (plan.rosterChanged) Roster.write(tx, clubUid, stored, roster, plan.roster.map(p => { if (!later.has(p.pid)) return p; const { pid, ...rest } = p; return rest; }));
             return plan.create.length > 150 || plan.update.length > 150;
         });
         if (!more) return clubIds(clubUid);

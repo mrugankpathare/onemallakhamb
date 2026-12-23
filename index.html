@@ -62,25 +62,27 @@
     <!-- Bump ?v= here, on style.css and on the main script whenever any file changes, so nobody gets a stale mix. -->
     <script type="importmap">
         { "imports": {
-            "./locations.js": "./locations.js?v=20261227a",
-            "./names.js": "./names.js?v=20261227a",
-            "./accounts.js": "./accounts.js?v=20261227a",
-            "./hub.js": "./hub.js?v=20261227a",
-            "./display.js": "./display.js?v=20261227a",
-            "./scorebook.js": "./scorebook.js?v=20261227a",
-            "./judging.js": "./judging.js?v=20261227a",
-            "./judges.js": "./judges.js?v=20261227a",
-            "./judge-stats.js": "./judge-stats.js?v=20261227a",
-            "./judge-stats-page.js": "./judge-stats-page.js?v=20261227a",
-            "./player-ids.js": "./player-ids.js?v=20261227a",
-            "./player-stats.js": "./player-stats.js?v=20261227a",
-            "./player-stats-page.js": "./player-stats-page.js?v=20261227a",
-            "./clubs.js": "./clubs.js?v=20261227a",
-            "./cleanup.js": "./cleanup.js?v=20261227a"
+            "./locations.js": "./locations.js?v=20261229a",
+            "./names.js": "./names.js?v=20261229a",
+            "./accounts.js": "./accounts.js?v=20261229a",
+            "./hub.js": "./hub.js?v=20261229a",
+            "./display.js": "./display.js?v=20261229a",
+            "./scorebook.js": "./scorebook.js?v=20261229a",
+            "./judging.js": "./judging.js?v=20261229a",
+            "./judges.js": "./judges.js?v=20261229a",
+            "./set-timer.js": "./set-timer.js?v=20261229a",
+            "./judge-stats.js": "./judge-stats.js?v=20261229a",
+            "./judge-stats-page.js": "./judge-stats-page.js?v=20261229a",
+            "./player-ids.js": "./player-ids.js?v=20261229a",
+            "./player-stats.js": "./player-stats.js?v=20261229a",
+            "./player-stats-page.js": "./player-stats-page.js?v=20261229a",
+            "./club-roster.js": "./club-roster.js?v=20261229a",
+            "./clubs.js": "./clubs.js?v=20261229a",
+            "./cleanup.js": "./cleanup.js?v=20261229a"
         } }
     </script>
-    <link rel="stylesheet" href="style.css?v=20261227a">
-    <script src="site.js?v=20261227a" defer></script>
+    <link rel="stylesheet" href="style.css?v=20261229a">
+    <script src="site.js?v=20261229a" defer></script>
 </head>
 
 <body class="flex flex-col min-h-screen">
@@ -1450,6 +1452,7 @@
                             class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none">
                     </div>
                 </div>
+                <div id="modal-timer"></div>
                 <div id="modal-check" aria-live="polite"></div>
                 <label id="modal-reason-wrapper" class="hidden block text-xs font-bold text-slate-500 dark:text-slate-400 mt-4">Why is this entered by hand?
                     <input id="modal-reason" maxlength="200" class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-base font-normal"></label>
@@ -1821,7 +1824,7 @@
         </div>
     </footer>
 
-    <script type="module" src="app.js?v=20261227a"></script>
+    <script type="module" src="app.js?v=20261229a"></script>
 
     <datalist id="om-state-list"></datalist>
     <datalist id="om-district-list"></datalist>

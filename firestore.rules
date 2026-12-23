@@ -193,23 +193,17 @@ service cloud.firestore {
       // coaches can't create the same club. Clubs made before this are a login's own profile.
       allow create: if isAdmin()
                     || (signedIn() && request.auth.uid == userId
+                        && !request.resource.data.keys().hasAny(['roster', 'pendingRequests'])
                         && (!('role' in request.resource.data) || request.resource.data.role in selfRoles()))
                     || (signedIn() && createsClub(userId, request.resource.data));
       allow update: if isAdmin()
                     || (signedIn() && request.auth.uid == userId
                         && (!changed().hasAny(['role']) || request.resource.data.role in selfRoles())
-                        && keepsClubRules(userId))
-                    // A player asks to join a club (or leaves it): only the club's pending list
-                    // changes, by one entry at a time.
-                    || (signedIn() && resource.data.role == 'team'
-                        && changed().hasOnly(['pendingRequests'])
-                        && request.resource.data.pendingRequests is list
-                        && request.resource.data.pendingRequests.size() - resource.data.get('pendingRequests', []).size() <= 1
-                        && resource.data.get('pendingRequests', []).size() - request.resource.data.pendingRequests.size() <= 1);
+                        && keepsClubRules(userId) && noOldLists());
       // Every coach of the club looks after its athletes. Only the head coach decides who else has access.
       allow update: if signedIn() && isClubCoach(resource.data, userId)
-                    && changed().hasOnly(['roster', 'pendingRequests', 'address', 'pinCode'])
-                    && request.resource.data.roster is list;
+                    && changed().hasOnly(['athletes', 'roster', 'pendingRequests', 'address', 'pinCode'])
+                    && request.resource.data.get('athletes', []) is list && noOldLists();
       allow update: if signedIn() && resource.data.role == 'team' && isHeadCoach(resource.data, userId)
                     && changed().hasOnly(['headEmail', 'headCoachName', 'coachEmails', 'coachRequests', 'state', 'district', 'country'])
                     && request.resource.data.get('coachEmails', []) is list && request.resource.data.get('coachEmails', []).size() <= 30
@@ -227,6 +221,41 @@ service cloud.firestore {
                     && newRequest().keys().hasOnly(['name', 'email', 'at']) && newRequest().email == myEmail()
                     && newRequest().name is string && newRequest().name.size() <= 120;
       allow delete: if signedIn() && (request.auth.uid == userId || isAdmin());
+
+      // The athletes' dates of birth and emails: { people: { [k]: { dob, email } } }. Only the club's
+      // coaches and the admin; the list everyone signed in can see has names only.
+      match /private/{docId} {
+        allow read: if isAdmin() || managesClub(userId);
+        allow create, update: if docId == 'roster' && (isAdmin() || managesClub(userId))
+                              && request.resource.data.keys().hasOnly(['people']) && request.resource.data.people is map;
+        allow delete: if isAdmin();
+      }
+      // Which line of the roster belongs to an email. A player can open only their own.
+      match /members/{email} {
+        allow get: if signedIn() && email == myEmail();
+        allow read, delete: if isAdmin() || managesClub(userId);
+        allow create, update: if (isAdmin() || managesClub(userId)) && request.resource.data.keys().hasOnly(['k']);
+      }
+      // A player asks to join: one request each, seen by that player, the club's coaches and the admin.
+      match /requests/{reqId} {
+        allow read: if isAdmin() || (signedIn() && resource.data.email == myEmail()) || managesClub(userId);
+        allow create, update: if signedIn() && validJoinRequest(request.resource.data)
+                              && ((reqId == request.auth.uid && request.resource.data.email == myEmail() && get(userPath(userId)).data.role == 'team')
+                                  // Requests in an older club's own document are moved here once.
+                                  || (reqId.matches('old_.*') && (isAdmin() || managesClub(userId))));
+        allow delete: if isAdmin() || (signedIn() && resource.data.email == myEmail()) || managesClub(userId);
+      }
+    }
+    function validJoinRequest(d) {
+      return d.keys().hasOnly(['name', 'dob', 'gender', 'email', 'pid', 'requestedAt'])
+          && d.name is string && d.name.size() <= 120 && d.dob is string && d.dob.size() <= 10
+          && d.gender is string && d.gender.size() <= 20 && d.email is string && d.get('pid', '') is string;
+    }
+    // `roster` and `pendingRequests` held dates of birth where everyone signed in could read them.
+    // They can only be taken out now, also by a page that was open since before the change.
+    function noOldLists() {
+      return (!changed().hasAny(['roster']) || !('roster' in request.resource.data))
+          && (!changed().hasAny(['pendingRequests']) || !('pendingRequests' in request.resource.data));
     }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
     function newRequest() { return request.resource.data.coachRequests[request.resource.data.coachRequests.size() - 1]; }
@@ -248,14 +277,14 @@ service cloud.firestore {
       return resource.data.get('role', '') != 'team'
           || (isHeadCoach(resource.data, userId) && handsOverToCoach())
           || (!changed().hasAny(['role', 'name', 'email', 'headEmail', 'coachEmails', 'coachRequests'])
-              && (isClubCoach(resource.data, userId) || !changed().hasAny(['roster', 'pendingRequests'])));
+              && (isClubCoach(resource.data, userId) || !changed().hasAny(['athletes', 'roster', 'pendingRequests'])));
     }
     function createsClub(clubUid, d) {
-      return d.keys().hasOnly(['role', 'name', 'headEmail', 'headCoachName', 'coachEmails', 'coachRequests', 'roster', 'pendingRequests', 'country', 'state', 'district', 'createdBy', 'createdAt'])
+      return d.keys().hasOnly(['role', 'name', 'headEmail', 'headCoachName', 'coachEmails', 'coachRequests', 'athletes', 'country', 'state', 'district', 'createdBy', 'createdAt'])
           && d.role == 'team' && d.name is string && d.name.size() >= 3 && d.name.size() <= 100
           && clubUid == 'club_' + d.name.replace("['/&]", '-')
           && d.headEmail == myEmail() && d.createdBy == request.auth.uid && d.createdAt == request.time
-          && d.coachEmails == [] && d.coachRequests == [] && d.pendingRequests == [] && d.roster is list;
+          && d.coachEmails == [] && d.coachRequests == [] && d.athletes == [];
     }
     function selfRoles() { return ['player', 'coach']; }
 
@@ -324,7 +353,8 @@ service cloud.firestore {
     // ==========================================
     match /artifacts/mallakkhamb/public/data/link_requests/{reqId} {
       allow read: if signedIn();
-      allow create: if signedIn() && request.resource.data.requesterUid == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.requesterUid == request.auth.uid
+                    && !request.resource.data.keys().hasAny(['requesterDob']); // everyone signed in can read this
       // Decided only by the person who asked, the club concerned, or the admin,
       // and only the decision fields change.
       allow update: if isAdmin()

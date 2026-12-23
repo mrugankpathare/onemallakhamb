@@ -1,11 +1,14 @@
 // clubs.js — a club is a page run by its coaches, not a login of its own.
-//   users/{club_NAME}: { role: 'team', name, headEmail, headCoachName, coachEmails[], coachRequests[], roster[], pendingRequests[], … }
+//   users/{club_NAME}: { role: 'team', name, headEmail, headCoachName, coachEmails[], coachRequests[], athletes[], … }
+// Its athletes' dates of birth and its join requests are private: see club-roster.js.
 // Clubs made before this are a login's own profile, users/{uid}: that login is the head coach until it hands over.
-import { doc, getDocs, setDoc, addDoc, collection, query, where, onSnapshot, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { doc, getDocs, setDoc, addDoc, collection, query, where, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import * as Ids from "./player-ids.js";
+import * as Roster from "./club-roster.js";
 import { esc, clubOf } from "./hub.js";
 import { clubCaps, personName, tidyUser } from "./names.js";
 
+const details = new Map();                        // club → its private roster and join requests
 let ctx = null, shown = [];                       // IDs on screen, for the copy buttons
 let watching = '', stops = [], found = {}, waiting = Promise.resolve(), picked = '';
 const users = () => collection(ctx.db, `/artifacts/${ctx.appId}/public/data/users`);
@@ -16,6 +19,7 @@ const failed = (e, what) => { console.error(what, e); return e.code === 'permiss
 
 export function initClubs(c) {
     ctx = c;
+    Roster.initRoster(c);
     try { picked = localStorage.getItem('om-club') || ''; } catch (e) { }
     Ids.bindCopy(() => shown, toast);
 }
@@ -25,7 +29,7 @@ export function initClubs(c) {
 export function watch() {
     const role = ctx.getProfile()?.role, me = myEmail(), key = me && ['team', 'coach'].includes(role) ? `${me}|${role}` : '';
     if (key === watching) return waiting;
-    stops.forEach(f => f()); stops = []; found = {}; watching = key;
+    stops.forEach(f => f()); stops = []; found = {}; watching = key; details.forEach(d => d.stop()); details.clear();
     if (!key) return (waiting = Promise.resolve());
     const wheres = { head: where('headEmail', '==', me), coach: where('coachEmails', 'array-contains', me), email: where('email', '==', me) };
     let settled = false;
@@ -33,10 +37,43 @@ export function watch() {
         stops.push(onSnapshot(query(users(), where('role', '==', 'team'), w), snap => {
             if (watching !== key) return;
             found[k] = snap.docs.map(d => tidyUser({ uid: d.id, ...d.data() }));
-            done(); if (settled) ctx.onChange();
+            follow(); done(); if (settled) ctx.onChange();
         }, e => { console.error('Clubs', k, e); found[k] = found[k] || []; done(); toast('Your clubs did not load fully. Check your connection and reload the page.', 'error'); }));
-    }))).then(() => { settled = true; if (watching === key) ctx.onChange(); });
+    }))).then(() => Promise.all([...details.values()].map(d => d.ready))).then(() => { settled = true; if (watching === key) ctx.onChange(); });
     return waiting;
+}
+// The private half of each club this person runs.
+function follow() {
+    const clubs = new Map(Object.values(found).flat().filter(runs).map(c => [c.uid, c]));
+    details.forEach((d, uid) => { if (!clubs.has(uid)) { d.stop(); details.delete(uid); } });
+    clubs.forEach((c, uid) => {
+        if (details.has(uid)) return;
+        const off = {}, first = {}, d = { people: {}, asks: [], stop: () => Object.values(off).forEach(f => f()) };
+        details.set(uid, d);
+        const seen = (part, value) => { d[part] = value; first[part]?.(); if (details.get(uid) === d) later(); };
+        // A club created a moment ago may not have reached the database yet: try again before giving up.
+        const listen = (part, ref, read, tries = 4) => {
+            off[part] = onSnapshot(ref, s => seen(part, read(s)), e => {
+                if (details.get(uid) !== d) return;
+                if (tries) return void setTimeout(() => { if (details.get(uid) === d) listen(part, ref, read, tries - 1); }, 700);
+                console.error('Club details', part, e); seen(part, d[part]);
+                toast('Dates of birth and requests did not load. Reload the page.', 'error');
+            });
+        };
+        d.ready = Promise.all(['people', 'asks'].map(part => new Promise(r => { first[part] = r; })));
+        listen('people', Roster.privateRef(uid), s => s.data()?.people || {});
+        listen('asks', Roster.requestsOf(uid), s => tidyUser({ pendingRequests: s.docs.map(x => ({ ...x.data(), id: x.id })) }).pendingRequests);
+        if (Roster.isOld(c)) Roster.movePrivate(uid).catch(e => console.warn('Club not moved yet', uid, e.code || e.message));
+    });
+}
+let soon = 0;
+function later() { clearTimeout(soon); const key = watching; soon = setTimeout(() => { if (key && watching === key) ctx.onChange(); }, 60); } // the two halves of one change arrive together
+/** The club with its whole roster and the players asking to join. */
+function whole(c) {
+    const d = details.get(c.uid) || { people: {}, asks: [] };
+    const full = { ...c, uid: c.uid, roster: Roster.join(c, d.people), pendingRequests: [...d.asks, ...(c.pendingRequests || []).filter(r => !d.asks.some(a => low(a.email) === low(r.email)))] };
+    if (c.typedName) Object.defineProperty(full, 'typedName', { value: c.typedName, enumerable: false });
+    return full;
 }
 /** Resolves once this person's clubs are known. */
 export const ready = () => watch();
@@ -58,7 +95,7 @@ export function all() {
     const own = list.get(u.uid);
     // An older copy with the same name as the login's own club is the same club.
     Object.values(found).flat().forEach(c => { if (c.uid !== u.uid && runs(c) && (c.headEmail || c.name !== own?.name)) list.set(c.uid, c); });
-    return [...list.values()].sort((a, b) => a.name.localeCompare(b.name));
+    return [...list.values()].map(whole).sort((a, b) => a.name.localeCompare(b.name));
 }
 /** The club being worked on, or null. */
 export function current() { const list = all(); return list.find(c => c.uid === picked) || list[0] || null; }
@@ -66,26 +103,18 @@ export function pick(uid) { picked = uid; try { localStorage.setItem('om-club', 
 
 // ---------- Changing a club ----------
 export const samePerson = (a, b) => (a.pid && b.pid ? a.pid === b.pid : low(a.name) === low(b.name) && (a.dob || '') === (b.dob || ''));
-/** Two coaches can work at once, so every change starts from the newest copy. `edit(club)` returns the fields to save. */
-export async function change(uid, edit) {
-    const ref = doc(users(), uid);
-    return runTransaction(ctx.db, async (tx) => {
-        const snap = await tx.get(ref);
-        if (!snap.exists()) throw new Error('This club no longer exists.');
-        const club = tidyUser({ uid, ...snap.data() }), fields = edit({ ...club, roster: club.roster || [], pendingRequests: club.pendingRequests || [], coachEmails: club.coachEmails || [], coachRequests: club.coachRequests || [] });
-        if (fields) tx.update(ref, fields);
-        return fields;
-    });
-}
+/** Every change starts from the newest copy; `edit(club)` returns the fields to save (club-roster.js). */
+export const change = Roster.change;
 
 const clubId = (name) => `club_${name.replace(/['/&]/g, '-')}`;
 /** A new club with this person as head coach. A club of that name can't be created twice: its id is its name. */
 export async function create(rawName, roster = []) {
     const name = clubCaps(rawName), p = ctx.getProfile() || {}, uid = clubId(name);
     await setDoc(doc(users(), uid), {
-        role: 'team', name, headEmail: myEmail(), headCoachName: p.role === 'team' ? p.headCoachName || '' : p.name || '', coachEmails: [], coachRequests: [], roster, pendingRequests: [],
+        role: 'team', name, headEmail: myEmail(), headCoachName: p.role === 'team' ? p.headCoachName || '' : p.name || '', coachEmails: [], coachRequests: [], athletes: [],
         country: p.country || 'India', state: p.state || '', district: p.district || '', createdBy: ctx.getUser().uid, createdAt: serverTimestamp()
     });
+    if (roster.length) await change(uid, () => ({ roster }));
     pick(uid);
     return uid;
 }
@@ -113,7 +142,7 @@ export const addByIdHtml = () => `<form class="om-panel club-find" id="club-play
 export async function addPlayer(club, rawId, email = '') {
     const d = await Ids.linkToClub(rawId, club);
     await Ids.joinClubId(club.roster || [], d, club.uid);
-    await change(club.uid, c => ({ roster: Ids.withPlayer(c.roster, d, email), pendingRequests: c.pendingRequests.filter(r => !r.pid || r.pid !== d.pid) }));
+    await change(club.uid, c => ({ roster: Ids.withPlayer(c.roster, d, email), pendingRequests: c.pendingRequests.filter(r => !r.pid || r.pid !== d.pid) }), true);
     return d;
 }
 const place = (c) => [c.district, c.state].filter(Boolean).join(', ');
@@ -193,7 +222,7 @@ async function findClub(form) {
 async function askToJoin(uid) {
     const name = ctx.getProfile()?.name || '', u = ctx.getUser();
     let club;
-    await change(uid, c => { club = c; return c.coachRequests.some(r => low(r.email) === myEmail()) ? null : { coachRequests: [...c.coachRequests, { name: String(name).slice(0, 120), email: myEmail(), at: Date.now() }] }; });
+    await Roster.changeOpen(uid, c => { club = c; return c.coachRequests.some(r => low(r.email) === myEmail()) ? null : { coachRequests: [...c.coachRequests, { name: String(name).slice(0, 120), email: myEmail(), at: Date.now() }] }; });
     // Nobody can say yes in a club without a head coach, so the admin is told.
     if (!headEmail(club)) await addDoc(collection(ctx.db, `/artifacts/${ctx.appId}/public/data/admin_inbox`), { userName: name, userEmail: u.email, message: `Asks to run ${club.name}, which has no head coach.`, createdAt: serverTimestamp() });
     return headEmail(club) ? 'You asked to join. The head coach has to say yes.' : 'This club has no head coach yet, so your request went to the site administrator.';

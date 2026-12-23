@@ -1,9 +1,11 @@
 // cleanup.js — admin tool: moves what older versions left in public competitions to where only
 // the organiser, listed scorers (marks) and the admin can read it. Places and final scores never change.
-import { doc, getDoc, getDocs, collection, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+// Club rosters and requests that still hold dates of birth where everyone signed in can read them move too.
+import { doc, getDoc, getDocs, collection, runTransaction, updateDoc, deleteField } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { splitMarks, joinMarks } from "./judging.js";
 import { groupStandings, audit } from "./accounts.js";
 import { esc } from "./hub.js";
+import { isOld, movePrivate, whole } from "./club-roster.js";
 
 let ctx = null;
 export function initCleanup(c) { ctx = c; }
@@ -29,8 +31,13 @@ export function planClean(comp, { marks = true, dobs = false } = {}, had = {}) {
     return { athletes: split.athletes, marks: { ...(had.marks || {}), ...found }, dobs: { ...(had.dobs || {}), ...dates }, nMarks: Object.keys(found).length, nDobs: before.filter(a => a.dob).length };
 }
 
-let list = [];
+let list = [], clubs = [], links = [];
+const col = (name) => collection(ctx.db, `/artifacts/${ctx.appId}/public/data/${name}`);
+const people = (c) => [...(c.roster || []), ...(c.pendingRequests || [])];
 async function check() {
+    const [users, asked] = await Promise.all([getDocs(col('users')), getDocs(col('link_requests'))]);
+    clubs = users.docs.map(d => ({ ...d.data(), uid: d.id })).filter(c => c.role === 'team' && isOld(c));
+    links = asked.docs.filter(d => 'requesterDob' in d.data());
     const snap = await getDocs(collection(ctx.db, `/artifacts/${ctx.appId}/public/data/competitions`));
     list = snap.docs.filter(d => d.id !== 'global_settings').map(d => {
         const comp = { id: d.id, ...d.data() };
@@ -41,7 +48,7 @@ async function check() {
 
 function saveBackup() {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify({ savedAt: new Date().toISOString(), competitions: list.map(x => ({ id: x.comp.id, name: x.comp.name, allAthletes: x.comp.allAthletes })) }, null, 1)], { type: 'application/json' }));
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({ savedAt: new Date().toISOString(), competitions: list.map(x => ({ id: x.comp.id, name: x.comp.name, allAthletes: x.comp.allAthletes })), clubs: clubs.map(c => ({ id: c.uid, name: c.name, roster: c.roster || [], pendingRequests: c.pendingRequests || [] })), linkRequests: links.map(d => ({ id: d.id, requesterDob: d.data().requesterDob })) }, null, 1)], { type: 'application/json' }));
     a.download = `onemallakhamb-backup-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.append(a); a.click(); a.remove();
 }
@@ -64,6 +71,15 @@ export async function cleanOne(id, what) {
     return n;
 }
 
+/** Moves one older club's roster and requests, and checks that every athlete and date is still there. */
+export async function cleanClub(club) {
+    await movePrivate(club.uid);
+    const now = (await getDoc(doc(col('users'), club.uid))).data(), [{ roster }] = await whole([{ ...now, uid: club.uid }]);
+    const key = (p) => [String(p.dob || '').trim(), String(p.email || '').trim(), p.pid || ''].join('|'), sorted = (l) => JSON.stringify((l || []).map(key).sort());
+    if (isOld(now) || (now.athletes || []).some(a => a.dob || a.email)) throw new Error('Some of it can still be read');
+    if (sorted(roster) !== sorted(club.roster)) throw new Error('The club changed while it was moved. Compare it with the backup');
+}
+
 export async function openCleanup() {
     let box = document.getElementById('cleanup-dialog');
     if (!box) { box = document.createElement('dialog'); box.id = 'cleanup-dialog'; box.className = 'om-dialog'; box.setAttribute('aria-labelledby', 'cleanup-title'); document.body.append(box); }
@@ -72,23 +88,38 @@ export async function openCleanup() {
         const act = e.target.closest('[data-clean]')?.dataset.clean;
         if (act === 'close') box.close();
         if (act !== 'run') return;
-        const what = { marks: box.querySelector('#clean-marks').checked, dobs: box.querySelector('#clean-dobs').checked };
-        if (!what.marks && !what.dobs) return;
+        const what = { marks: box.querySelector('#clean-marks').checked, dobs: box.querySelector('#clean-dobs').checked, clubs: !!box.querySelector('#clean-clubs')?.checked };
+        if (!what.marks && !what.dobs && !what.clubs) return;
         saveBackup();
         const done = [];
-        for (const x of list) {
+        const refused = (err) => esc(err.code === 'permission-denied' ? 'The database refused it.' : err.message);
+        if (what.clubs) {
+            draw('<p role="status">Moving the clubs…</p>');
+            let moved = 0;
+            for (const c of clubs) {
+                try { await cleanClub(c); moved++; }
+                catch (err) { console.error('Clean-up', c.uid, err); done.push(`<li><strong>${esc(c.name || c.uid)}: not finished.</strong> ${refused(err)}</li>`); }
+            }
+            try { for (const d of links) await updateDoc(d.ref, { requesterDob: deleteField() }); }
+            catch (err) { console.error('Clean-up', err); done.push(`<li><strong>Requests to link a result: not finished.</strong> ${refused(err)}</li>`); }
+            done.push(`<li>Clubs: ${moved} of ${clubs.length} moved.</li>`);
+            await audit('PRIVATE_DATA_MOVED', `${moved} club roster(s) and ${links.length} link request(s) cleaned`);
+        }
+        for (const x of what.marks || what.dobs ? list : []) {
             draw(`<p role="status">Moving ${esc(x.comp.name || x.comp.id)}…</p>`);
             try { const n = await cleanOne(x.comp.id, what); done.push(`<li>${esc(x.comp.name)}: done. ${n.marks} scores, ${n.dobs} dates of birth moved.</li>`); }
-            catch (err) { console.error('Clean-up', x.comp.id, err); done.push(`<li><strong>${esc(x.comp.name)}: not changed.</strong> ${esc(err.code === 'permission-denied' ? 'The database refused it.' : err.message)}</li>`); }
+            catch (err) { console.error('Clean-up', x.comp.id, err); done.push(`<li><strong>${esc(x.comp.name)}: not changed.</strong> ${refused(err)}</li>`); }
         }
-        draw(`<p role="status">Finished. A backup was saved to your downloads. It holds the marks${what.dobs ? ' and dates of birth' : ''}, so keep it private.</p><ul>${done.join('')}</ul>`);
+        draw(`<p role="status">Finished. A backup was saved to your downloads. It holds the marks${what.dobs || what.clubs ? ' and dates of birth' : ''}, so keep it private.</p><ul>${done.join('')}</ul>`);
     };
-    draw('<p role="status">Checking your competitions…</p>');
+    draw('<p role="status">Checking competitions and clubs…</p>');
     box.showModal();
-    try { await check(); } catch (e) { draw('<p>The competitions did not load. Check your connection and try again.</p>'); return; }
-    if (!list.length) { draw('<p>Nothing to clean up. No competition has judges\' marks or dates of birth in its public data.</p>'); return; }
-    draw(`<p>These competitions still have private details in data that anyone can read. This moves them to a private place. Final scores and places stay exactly the same.</p>
-        <ul>${list.map(x => `<li><strong>${esc(x.comp.name || x.comp.id)}</strong><br>${x.error ? `Can't be moved safely: ${esc(x.error)}` : `${x.nMarks} scores with judges' marks, ${x.nDobs} dates of birth`}</li>`).join('')}</ul>
-        <label><input type="checkbox" id="clean-marks" checked> Judges' marks</label><label><input type="checkbox" id="clean-dobs" checked> Dates of birth</label>
+    try { await check(); } catch (e) { draw('<p>The data did not load. Check your connection and try again.</p>'); return; }
+    if (!list.length && !clubs.length && !links.length) { draw('<p>Nothing to clean up. No competition or club has private details where others can read them.</p>'); return; }
+    const n = clubs.flatMap(people).filter(p => p?.dob).length + links.filter(d => d.data().requesterDob).length;
+    draw(`<p>Some older data still has private details where other people can read them. This moves them to a private place. Final scores and places stay exactly the same.</p>
+        <ul>${clubs.length || links.length ? `<li><strong>Clubs</strong><br>${clubs.length} club${clubs.length === 1 ? '' : 's'}, ${n} dates of birth</li>` : ''}${list.map(x => `<li><strong>${esc(x.comp.name || x.comp.id)}</strong><br>${x.error ? `Can't be moved safely: ${esc(x.error)}` : `${x.nMarks} scores with judges' marks, ${x.nDobs} dates of birth`}</li>`).join('')}</ul>
+        <label><input type="checkbox" id="clean-marks" ${list.length ? 'checked' : 'disabled'}> Judges' marks in competitions</label><label><input type="checkbox" id="clean-dobs" ${list.length ? 'checked' : 'disabled'}> Dates of birth in competitions</label>
+        ${clubs.length || links.length ? '<label><input type="checkbox" id="clean-clubs" checked> Dates of birth and emails in clubs</label>' : ''}
         <p class="om-fine">A backup file downloads first. Run this when nobody is scoring.</p><button type="button" class="om-btn om-btn--primary" data-clean="run">Move to private</button>`);
 }

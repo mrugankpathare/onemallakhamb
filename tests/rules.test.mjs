@@ -3,7 +3,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import fs from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where } from 'firebase/firestore';
+import { deleteField, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where } from 'firebase/firestore';
 
 const RULES = fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
 const ADMIN = RULES.match(/request\.auth\.token\.email == '([^']+)'/)[1]; // single source: the rules file
@@ -243,9 +243,9 @@ test('2.6 club cannot look players up by email', async () => {
     await seedPhase2();
     await assertFails(getDocs(query(collection(as('club'), USERS), where('email', '==', 'player@example.com'))));
 });
-test('2.6 player can add one join request to a club', async () => {
+test('2.6 a join request no longer goes in the club document, which everyone can read', async () => {
     await seedPhase2();
-    await assertSucceeds(setDoc(doc(as('player'), `${USERS}/clubUid`), { pendingRequests: [{ name: 'Asha Patil', email: 'player@example.com' }] }, { merge: true }));
+    await assertFails(setDoc(doc(as('player'), `${USERS}/clubUid`), { pendingRequests: [{ name: 'Asha Patil', email: 'player@example.com' }] }, { merge: true }));
 });
 test('2.6 player cannot touch a club roster or add two requests', async () => {
     await seedPhase2();
@@ -256,7 +256,7 @@ test('2.6 join-request allowance does not apply to player profiles', async () =>
     await seedPhase2();
     await assertFails(setDoc(doc(as('random'), `${USERS}/playerUid`), { pendingRequests: [{ email: 'a' }] }, { merge: true }));
 });
-test('2.6 club manages its own roster and requests', async () => {
+test('2.6 club manages its own athletes', async () => {
     await seedPhase2();
-    await assertSucceeds(setDoc(doc(as('club'), `${USERS}/clubUid`), { roster: [{ name: 'Asha Patil' }], pendingRequests: [] }, { merge: true }));
+    await assertSucceeds(setDoc(doc(as('club'), `${USERS}/clubUid`), { athletes: [{ k: 'a', name: 'Asha Patil' }], roster: deleteField(), pendingRequests: deleteField() }, { merge: true }));
 });

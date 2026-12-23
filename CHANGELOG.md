@@ -1,5 +1,19 @@
 # Changelog
 
+## Scorer's voice timer, and what players see (branch `private-rosters`, version `20261229a`)
+- **Timer for the scorer**, on the scorer's page and in the manual score form. "Get ready" and "Start please" call the athlete by name. "Start timer" counts up, says "One minute over" at 1:00 and "Time up" at 1:30, and goes on until the scorer stops it. The time is filled in and the scorer saves it. It runs on the scorer's phone only and survives a refresh.
+- **Players see the final score, the time and the time penalty.** My performance no longer shows main points or other points lost, and never difficulty, combination, execution or originality.
+
+## Private dates of birth in clubs (branch `private-rosters`, version `20261229a`)
+Deploy the rules, then the site straight after. A page left open from before must be reloaded before it can change a roster. No new indexes.
+
+- **A club's public part keeps names only.** Dates of birth and emails of its athletes move to `users/{club}/private/roster`. Only the club's coaches and the admin can read it.
+- **Requests to join** are now one private document per player, `users/{club}/requests/{uid}`, read by that player, the club's coaches and the admin.
+- **A player listed by email** still finds their club. `users/{club}/members/{email}` can be opened only by the owner of that email.
+- **The rules refuse** the old `roster` and `pendingRequests` lists from everyone but the admin, so an old page can't put a date of birth back.
+- **Older clubs move by themselves** when a coach opens the site. "Clean up old data" moves all of them at once, after a backup, and checks that every athlete is still there.
+- **Requests to link a result** no longer hold the player's date of birth, because every signed-in person can read them.
+
 ## Clubs run by coaches, player IDs, performance, medal table (branch `player-ids-stats`, version `20261227a`)
 Deploy the rules before the site. No new indexes.
 

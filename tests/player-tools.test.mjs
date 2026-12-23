@@ -8,7 +8,7 @@ import path from 'node:path';
 // The modules import Firebase from a CDN; swap those imports for stubs so Node can load them.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'om-'));
 fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-for (const f of ['accounts', 'names', 'player-ids', 'player-stats', 'player-stats-page', 'cleanup', 'judging', 'hub', 'display']) {
+for (const f of ['accounts', 'names', 'player-ids', 'club-roster', 'player-stats', 'player-stats-page', 'cleanup', 'judging', 'hub', 'display', 'set-timer']) {
     const src = fs.readFileSync(new URL(`../${f}.js`, import.meta.url), 'utf8')
         .replace(/import \{([^}]*)\} from "https:\/\/[^"]+";/gs, (_, n) => `const ${n.split(',').map(x => x.trim()).filter(Boolean).map(x => `${x}=()=>{}`).join(',')};`);
     fs.writeFileSync(path.join(dir, `${f}.js`), src);
@@ -16,7 +16,7 @@ for (const f of ['accounts', 'names', 'player-ids', 'player-stats', 'player-stat
 globalThis.window = globalThis; globalThis.addEventListener ??= () => { };
 globalThis.document ??= { addEventListener() { }, getElementById: () => null, querySelector: () => null };
 const load = (f) => import(path.join(dir, `${f}.js`));
-const [A, Ids, S, Page, Clean] = await Promise.all(['accounts', 'player-ids', 'player-stats', 'player-stats-page', 'cleanup'].map(load));
+const [A, Ids, S, Page, Clean, Roster] = await Promise.all(['accounts', 'player-ids', 'player-stats', 'player-stats-page', 'cleanup', 'club-roster'].map(load));
 
 // ---------- IDs ----------
 const club = { uid: 'c1', name: 'Samarth Vyayam Shala', state: 'Maharashtra', district: 'Pune' };
@@ -92,9 +92,10 @@ test('the same 8.00 is first in one competition and last in another', () => {
     const x = S.elsewhere([easy, hard], h);
     assert.equal(x.find(o => o.compId === 'easy').place, 1); assert.equal(x.find(o => o.compId === 'hard').place, 5);
 });
-test('summary: average time, sets over the limit, points lost', () => {
+test('summary: average time and sets over the limit; a player sees the time penalty, never the judges\' parts', () => {
     const s = S.summary(S.performances(rec));
-    assert.deepEqual([s.comps, s.time, s.over, s.lostTime, s.best.rank], [2, 87.5, 1, 0.2, 1]);
+    assert.deepEqual([s.comps, s.time, s.over, s.best.rank], [2, 87.5, 1, 1]);
+    const html = Page.renderStatsHtml(rec, [easy, hard], {}); assert.match(html, /1:35/); assert.match(html, /penalty 0\.20/); assert.equal(/difficulty|combination|execution|originality|baseScore|Main/i.test(html + JSON.stringify(S.performances(rec))), false);
 });
 test('age classes and the categories a player can enter', () => {
     assert.equal(S.ageClass('OPEN Under 14'), 'U14'); assert.equal(S.ageClass('U-14'), 'U14'); assert.equal(S.ageClass('Above 18'), 'A18');
@@ -125,4 +126,14 @@ test('clean-up moves marks and dates, keeps every score and place, and never los
 test('a Superior mark without other marks is kept, and an empty list of marks is not a mark', () => {
     const c = comp('m', field([8, 7.5], 0)); Object.assign(c.allAthletes[0].scores.comp1.P, { jScores: [], superior: 7.9 }); Object.assign(c.allAthletes[1].scores.comp1.P, { jScores: [], superior: null });
     const p = Clean.planClean(c); assert.equal(p.nMarks, 1); assert.equal(p.marks['1|comp1|P'].superior, 7.9); assert.equal(JSON.stringify(p.athletes).includes('superior'), false);
+});
+
+// ---------- A club's roster in two parts ----------
+test('the public part of a roster has no date of birth or email, and the two parts give the roster back', () => {
+    const roster = [{ name: 'Rohan Patil', dob: '2013-05-04', gender: 'Boys', email: 'r@example.com', pid: 'p_1', addedAt: 1, note: 'left-handed' }, { name: 'Rohan Patil', dob: '2014-01-01', gender: 'Boys' }, { name: 'Om Rao', gender: 'Boys' }];
+    const { athletes, people } = Roster.split(roster);
+    assert.equal(/2013|2014|example|left-handed/.test(JSON.stringify(athletes)), false); assert.equal(new Set(athletes.map(a => a.k)).size, 3); assert.equal(athletes[0].mail, true);
+    const back = Roster.join({ athletes }, people); assert.deepEqual(back.map(({ k, ...r }) => r), roster.map(r => ({ dob: '', email: '', ...r })));
+    const again = Roster.split(back); assert.deepEqual(again.athletes, athletes); assert.deepEqual(again.people, people); // saving twice changes nothing
+    assert.equal(Roster.join({ athletes })[0].dob, ''); assert.equal(Roster.join({ roster })[0].dob, '2013-05-04');
 });

@@ -13,11 +13,11 @@ export const median = (l) => { if (!l.length) return null; const s = [...l].sort
 export function scoreOf(a, stage, code) {
     const st = a?.scores?.[stage], v = st?.[code] ?? st?.[CODES[code]] ?? st?.[CODES[code].toLowerCase()];
     if (v === undefined || v === null) return null;
-    if (typeof v !== 'object') return Number(v) > 0 ? { final: Number(v), main: null, time: null, lostTime: null, lostOther: null } : null;
+    if (typeof v !== 'object') return Number(v) > 0 ? { final: Number(v), time: null, lostTime: null } : null;
     const final = Number(v.averageScore) || 0;
     if (!(final > 0)) return null;
     const time = num(v.time);
-    return { final, main: num(v.baseScore), time: time > 0 ? time : null, lostTime: num(v.timeDeduction), lostOther: num(v.deductions) };
+    return { final, time: time > 0 ? time : null, lostTime: num(v.timeDeduction) }; // players see the final score, the time and its penalty, never the judges' parts
 }
 
 const inv = (comp) => comp.competitionSettings?.type === 'invitational' && comp.competitionSettings?.mode !== 'scorebook';
@@ -71,8 +71,7 @@ export function summary(list) {
         best: [...list].sort((x, y) => x.rank - y.rank || y.n - x.n)[0] || null,
         beat: median(list.map(p => p.beat).filter(v => v !== null)),
         diff: mean(list.filter(p => p.n > 1).map(p => p.diff)),
-        time: mean(timed.map(p => p.time)), timed: timed.length, over: timed.filter(p => p.time > TIME_LIMIT).length,
-        lostTime: list.reduce((t, p) => t + (p.lostTime || 0), 0), lostOther: list.reduce((t, p) => t + (p.lostOther || 0), 0)
+        time: mean(timed.map(p => p.time)), timed: timed.length, over: timed.filter(p => p.time > TIME_LIMIT).length
     };
 }
 

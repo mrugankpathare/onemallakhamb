@@ -45,7 +45,7 @@ export function tidyUser(u) {
     }
     capsTeam(u);
     fix(u, ['headCoachName']);
-    [u.roster, u.pendingRequests].forEach(list => Array.isArray(list) && list.forEach(p => p && fix(p, ['name', 'fname', 'lname'])));
+    [u.roster, u.pendingRequests, u.athletes].forEach(list => Array.isArray(list) && list.forEach(p => p && fix(p, ['name', 'fname', 'lname'])));
     return u;
 }
 

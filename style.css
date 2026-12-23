@@ -1259,6 +1259,15 @@ h3 > span.w-2.rounded-full:first-child { display: none; }
 .jd-time { display: grid; grid-template-columns: 1fr 96px auto; gap: 8px; align-items: center; font-weight: 700; }
 .jd-time .om-input { min-width: 0; width: 100%; min-height: 44px; font-size: 18px; text-align: center; }
 .jd-time .jd-note { grid-column: 1 / -1; margin: 0; font-weight: 400; }
+.st { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin: 8px 0; text-align: center; }
+.st__clock { font-size: 56px; font-weight: 750; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--text); margin-bottom: 8px; }
+.st__clock.is-over { color: #c4001a; }
+.dark .st__clock.is-over { color: #ff6961; }
+.st__acts { display: grid; gap: 8px; }
+.st__acts + .st__acts { margin-top: 8px; }
+.st__acts--two { grid-template-columns: 1fr 1fr; }
+.st__acts .om-btn { min-height: 50px; width: 100%; padding-inline: 6px; font-size: 15px; white-space: nowrap; }
+.st__note { font-size: 13px; line-height: 1.4; color: var(--text-2); margin: 8px 0 0; }
 .jd-seg { display: flex; background: var(--line); border-radius: 11px; padding: 2px; margin-bottom: 8px; }
 .jd-seg button { flex: 1; min-height: 44px; border-radius: 9px; font-size: 14px; font-weight: 600; color: var(--text-2); }
 .jd-seg button[aria-pressed=true] { background: var(--surface); color: var(--text); }

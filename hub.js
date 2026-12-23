@@ -368,7 +368,7 @@ function jurPeople(kind) {
 export function exportJurisdictionCsv() {
     const rows = jurPeople(jur.tab === 'teams' ? 'teams' : 'players');
     const cols = jur.tab === 'teams'
-        ? [['Club', 'name'], ['Head coach', 'headCoachName'], ['District', 'district'], ['State', 'state'], ['Athletes', u => (u.roster || []).length], ['Email', 'email']]
+        ? [['Club', 'name'], ['Head coach', 'headCoachName'], ['District', 'district'], ['State', 'state'], ['Athletes', u => (u.athletes || u.roster || []).length], ['Email', 'email']]
         : [['Name', 'name'], ['OM-ID', 'omId'], ['Role', 'role'], ['Gender', 'gender'], ['DOB', 'dob'], ['Team', 'team'], ['District', 'district'], ['State', 'state'], ['Status', u => u.isPlaceholder ? 'Placeholder' : 'Registered']];
     const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const csv = [cols.map(c => cell(c[0])).join(','), ...rows.map(u => cols.map(([, k]) => cell(typeof k === 'function' ? k(u) : u[k])).join(','))].join('\n');
@@ -409,7 +409,7 @@ function renderJurisdiction() {
         body = teams.length ? `<div class="om-card"><table class="om-table">
             <thead><tr><th>Club</th><th>Head coach</th><th>District</th><th style="text-align:right">Athletes</th></tr></thead>
             <tbody>${teams.map(u => `<tr><td><strong>${esc(u.name)}</strong>${u.isPlaceholder ? '<span class="om-meta">Not yet claimed</span>' : `<span class="om-meta">${esc(u.email || '')}</span>`}</td>
-                <td>${esc(u.headCoachName || '—')}</td><td>${esc(u.district || '—')}</td><td style="text-align:right" class="om-table__score">${(u.roster || []).length}</td></tr>`).join('')}</tbody></table></div>`
+                <td>${esc(u.headCoachName || '—')}</td><td>${esc(u.district || '—')}</td><td style="text-align:right" class="om-table__score">${(u.athletes || u.roster || []).length}</td></tr>`).join('')}</tbody></table></div>`
             : '<p class="om-empty">No clubs found.</p>';
     } else {
         body = players.length ? `<div class="om-card" style="overflow-x:auto"><table class="om-table">
