@@ -1384,3 +1384,87 @@ table.om-cards { min-width: 0 !important; }
     .om-table--setup td:first-child { flex: 1 1 auto; }
 }
 @media (max-width: 380px) { .om-setup .om-btn { white-space: normal; } }
+
+/* =====================================================================
+   Club medal table, player IDs, player performance, clean-up
+   ===================================================================== */
+.om-medtable__m { width: 84px; }
+.om-medtable__w { display: block; margin-top: .2rem; }
+.om-medtable td.is-zero { color: var(--text-3); font-weight: 500; }
+.om-medtable__club { display: block; width: 100%; background: none; border: 0; padding: 0; text-align: left; color: var(--text); cursor: pointer; font: inherit; }
+.om-medtable__club:hover strong { color: var(--accent); }
+.om-medtable tr.is-open td { border-bottom: 0; }
+.om-medtable__list ul { list-style: none; margin: 0; padding: .25rem 0 .75rem; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: .75rem 1.25rem; }
+.om-medtable__list li { display: flex; gap: .7rem; align-items: flex-start; min-width: 0; }
+.om-medtable__list .om-medal { flex: none; width: 28px; height: 28px; font-size: .9rem; }
+@media (max-width: 640px) { .om-medtable__m { width: 44px; } .om-medtable .om-table__rank { width: 44px; } .om-medtable__w { font-size: .62rem; } .om-medtable td, .om-medtable th { padding-inline: .3rem; overflow-wrap: anywhere; } }
+
+.om-pid { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .15rem .6rem; }
+.om-pid .om-mono { white-space: nowrap; font-weight: 700; }
+.ps-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; align-items: end; }
+.ps-form label { font-size: .85rem; font-weight: 600; color: var(--text-2); min-width: 0; }
+.ps-form .om-input { width: 100%; margin-top: .25rem; min-width: 0; }
+.ps-form button { grid-column: 1 / -1; }
+
+.ps-pick { display: flex; gap: .4rem; flex-wrap: wrap; }
+.ps-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; margin: .75rem 0 0; }
+.ps-tile { background: var(--surface); padding: .85rem 1rem; min-width: 0; }
+.ps-tile strong { display: block; font-size: 1.7rem; line-height: 1.2; color: var(--text); }
+.ps-h { font-size: 1.1rem; font-weight: 700; color: var(--text); margin: 1.75rem 0 .25rem; }
+.ps-key { display: flex; flex-wrap: wrap; gap: .35rem 1rem; font-size: .8rem; color: var(--text-2); margin: .5rem 0 .25rem; }
+.ps-key span { display: inline-flex; align-items: center; gap: .4rem; }
+.ps-k { display: inline-block; }
+.ps-k--me { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); }
+.ps-k--avg { width: 3px; height: 14px; background: var(--text-2); }
+.ps-k--range { width: 22px; height: 6px; border-radius: 3px; background: var(--line-strong); }
+.ps-rows { list-style: none; margin: 0; padding: 0; }
+.ps-rows li { padding: .8rem 0; border-top: 1px solid var(--line); }
+.ps-rows li:first-child { border-top: 0; }
+.ps-row__head { display: flex; justify-content: space-between; gap: .75rem; color: var(--text); }
+.ps-row__head > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.ps-row__place { flex: none; white-space: nowrap; }
+.ps-track { position: relative; height: 24px; margin: .35rem 8px; background: linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat; }
+.ps-track i { position: absolute; top: 50%; }
+.ps-track__range { height: 6px; border-radius: 3px; background: var(--line-strong); transform: translateY(-50%); }
+.ps-track__avg { width: 3px; height: 16px; background: var(--text-2); transform: translate(-50%, -50%); }
+.ps-track__me { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); transform: translate(-50%, -50%); }
+.ps-row__foot { display: flex; flex-wrap: wrap; gap: .1rem .9rem; font-size: .85rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ps-diff { margin-left: auto; font-weight: 600; color: var(--text); }
+.ps-axis { display: flex; justify-content: space-between; font-size: .75rem; color: var(--text-3); margin: 0 8px; }
+.ps-times { position: relative; padding-top: 1.4rem; }
+.ps-times ul { list-style: none; margin: 0; padding: 0; }
+.ps-times li { padding: .4rem 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .2rem .75rem; font-size: .85rem; color: var(--text-2); }
+.ps-time__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-time__value { white-space: nowrap; position: relative; z-index: 1; background: var(--surface); padding-left: .4rem; }
+.ps-bar { grid-row: 2; grid-column: 1 / -1; height: 10px; }
+.ps-bar i { display: block; height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; }
+.ps-limit { position: absolute; top: 1.3rem; bottom: 0; border-left: 1.5px dashed var(--text-2); pointer-events: none; }
+.ps-limit span { position: absolute; bottom: 100%; left: 0; transform: translateX(-50%); font-style: normal; font-size: .75rem; color: var(--text-2); white-space: nowrap; }
+.ps-all { margin-top: 1rem; } .ps-all summary { cursor: pointer; font-weight: 600; color: var(--accent); padding: .5rem 0; }
+@media (max-width: 640px) { .ps-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ps-tile { padding: .7rem; } .ps-tile strong { font-size: 1.4rem; } .ps-diff { margin-left: 0; } }
+
+.om-dialog { width: min(560px, calc(100% - 1rem)); max-height: calc(100dvh - 1rem); overflow: auto; padding: 1.5rem; border: 0; border-radius: var(--r); background: var(--surface); color: var(--text); overflow-wrap: anywhere; }
+.om-dialog::backdrop { background: rgba(0, 0, 0, .5); }
+.om-dialog h3 { font-size: 1.4rem; margin: 0 0 .75rem; } .om-dialog p { margin: .5rem 0; } .om-dialog ul { list-style: none; padding: 0; margin: .75rem 0; display: grid; gap: .6rem; }
+.om-dialog label { display: flex; gap: .5rem; align-items: center; padding: .35rem 0; } .om-dialog .om-actions { margin-top: 1rem; }
+@media (max-width: 640px) { .om-medtable { table-layout: fixed; width: 100%; } table.om-cards td[data-pid-row] { grid-column: 1 / -1; } }
+.om-medtable__list li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+#prof-player-id:not(:placeholder-shown) { text-transform: uppercase !important; }
+#prof-player-id:placeholder-shown { text-transform: none !important; }
+.om-claim .om-input[type=email] { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.ps-all .om-table td, .ps-all .om-table th { padding-inline: .45rem; }
+@media (min-width: 901px) { .ps-all .om-table td:not(:first-child), .ps-all .om-table th { white-space: nowrap; } }
+#edit-profile-jump { white-space: nowrap; flex: none; }
+.om-claim .om-input { min-width: 0; flex-basis: 150px; }
+/* ---------- Clubs run by coaches (clubs.js) ---------- */
+.club-head { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: end; justify-content: space-between; margin-bottom: 1.25rem; }
+.club-head > div { min-width: 0; } .club-head h4 { font-size: 1.5rem; line-height: 1.15; margin: 0 0 .15rem; color: var(--text); overflow-wrap: anywhere; } .club-head .om-panel__sub { margin: 0; }
+.club-switch { flex: 0 1 260px; min-width: 0; } .club-switch select { width: 100%; min-width: 0; text-overflow: ellipsis; } #reg-club-switch:not(:empty) { margin-bottom: 1rem; }
+.club-find { margin-top: .75rem; } .club-find label { display: block; font-size: .85rem; font-weight: 600; color: var(--text-2); margin-bottom: .25rem; }
+.club-find__row { display: flex; gap: .5rem; } .club-find__row .om-input { flex: 1 1 auto; min-width: 0; } .club-find__row .om-btn { flex: none; white-space: nowrap; }
+@media (max-width: 400px) { .club-find__row { flex-wrap: wrap; } .club-find__row > * { flex: 1 1 100% !important; } }
+.club-note { margin: .9rem 0 .5rem; color: var(--text); font-size: .95rem; overflow-wrap: anywhere; }
+.club-email { overflow-wrap: anywhere; } .club-coach > div:first-child { min-width: 0; flex: 1 1 180px; } .club-coach .om-meta { display: block; } .club-coach .om-btn { white-space: nowrap; }
+details.om-panel > summary { cursor: pointer; font-weight: 600; color: var(--text); padding: .15rem 0; }
+.club-address { display: grid; gap: .75rem; margin-top: .75rem; } .club-address label { font-size: .85rem; font-weight: 600; color: var(--text-2); } .club-address .om-input { width: 100%; margin-top: .25rem; } .club-address .om-btn { justify-self: start; }
+#user-dash-content { border: 0; border-radius: 0; box-shadow: none; } /* the panels inside have their own frames */

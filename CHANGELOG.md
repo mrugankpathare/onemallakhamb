@@ -1,5 +1,25 @@
 # Changelog
 
+## Clubs run by coaches, player IDs, performance, medal table (branch `player-ids-stats`, version `20261227a`)
+Deploy the rules before the site. No new indexes.
+
+- **A club is a page run by its coaches, not a login.** New accounts are Player or Coach. A coach types the club's name: if it is already here they ask to join, if not they create it and become its head coach. Close spellings are offered first. The club's document id is its name, so it can't be created twice.
+- **Head coach.** Adds and removes coaches by email, answers requests to join, and can hand the role to another coach. The club page always lists who has access. The admin can name a new head coach under Teams.
+- **Every coach** can add, correct and remove athletes, see player IDs, approve players, send entries, open an entry another coach sent, and create invitational competitions. A coach can run several clubs and switch between them.
+- **Existing club logins** keep working with the same email, as the head coach. No roster, ID or result moves.
+- **Clubs set up in advance by the admin** wait for their coach. They no longer turn that person's account into a club.
+- **IDs are always automatic.** An athlete added by a coach gets one, and a player who signs up first gets their own. The coach types that ID (or approves the player's request) and the account is linked to the club. If the club had already given the athlete an ID, both belong to the one account. A player who chooses a new club can be linked there with the same ID. Older, shorter IDs are replaced the next time the player opens their record; the old one stays linked.
+- **Fixed:** saving a player profile marked the player as approved by their club before any coach had said yes, and the next sign-in then showed them as removed. They now stay "pending" until a coach answers.
+- **Player IDs.** Every athlete on a club's roster gets an ID (`OM-MA-PUN-X7K9QP`), kept in `player_ids`. Only the club's coaches, the admin and the player who claimed it can read it. Rosters and competitions carry `pid`, a random mark that links but can't be claimed.
+- **Claiming.** A player types the ID at sign-up or later in My Record. The rules compare first name, last name and date of birth with the player's own profile. Each ID can be claimed once. A failed try never says which part was wrong.
+- **Linking.** Results link by `pid`. Older results link by name, gender and club, and only when one person could be meant.
+- **My performance** in My Record: each score against its category's average and range, what the latest score is worth at other competitions, set times against 1:30, points lost, and competitions the player can enter.
+- **Club medal table.** Gold, Silver and Bronze are named, the counting is explained, and a club opens to list every medal.
+- **Clean up old data** (admin menu). Moves judges' marks and dates of birth out of older public competitions to `private/scores` and `private/dobs`. It lists what it will move, downloads a backup and checks that no score or place changes.
+- **My Record and My Club** open on the record; the profile form is below it.
+- **Fixed.** Saving a player profile no longer shows "club link was not updated" when nothing is wrong.
+- **Tests.** `player-tools.test.mjs`, `player-rules.test.mjs`, and `OM_PART=5 npm run test:browser`.
+
 ## Digital judging (branch `judging`, version `20261226a`)
 Rules, indexes and site change together. Release steps: `docs/judging/ROLLOUT.md`.
 

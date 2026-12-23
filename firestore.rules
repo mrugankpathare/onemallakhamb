@@ -83,6 +83,9 @@ service cloud.firestore {
                               && request.resource.data.marks is map
                               && (isAdmin() || isOwnerOf(compId) || isSuperiorIn(compId)
                                   || (isScorerOf(compId) && get(compPath(compId)).data.get(['competitionSettings', 'judgingMode'], 'manual') != 'judges'));
+        // Dates of birth taken out of older public competitions: { dobs: {athleteId: date} }.
+        allow create, update: if (isAdmin() || isOwnerOf(compId)) && docId == 'dobs'
+                              && request.resource.data.keys().hasOnly(['dobs']) && request.resource.data.dobs is map;
         allow delete: if isAdmin() || isOwnerOf(compId);
       }
 
@@ -184,37 +187,91 @@ service cloud.firestore {
                     || resource.data.email == request.auth.token.email
                     || (exists(roleDocPath()) && inMyTerritory(resource.data)));
 
-      // Users edit their OWN profile, the admin anyone's. On their own profile a user
-      // may only choose player, coach or team: association roles come from admin_roles.
+      // Users edit their OWN profile, the admin anyone's. On their own profile a user may
+      // only choose player or coach: association roles come from admin_roles.
+      // A club is a page run by coaches, not a login. Its id comes from its name, so two
+      // coaches can't create the same club. Clubs made before this are a login's own profile.
       allow create: if isAdmin()
                     || (signedIn() && request.auth.uid == userId
-                        && (!('role' in request.resource.data) || request.resource.data.role in selfRoles()));
+                        && (!('role' in request.resource.data) || request.resource.data.role in selfRoles()))
+                    || (signedIn() && createsClub(userId, request.resource.data));
       allow update: if isAdmin()
                     || (signedIn() && request.auth.uid == userId
-                        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['role'])
-                            || request.resource.data.role in selfRoles()))
+                        && (!changed().hasAny(['role']) || request.resource.data.role in selfRoles())
+                        && keepsClubRules(userId))
                     // A player asks to join a club (or leaves it): only the club's pending list
                     // changes, by one entry at a time.
                     || (signedIn() && resource.data.role == 'team'
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pendingRequests'])
+                        && changed().hasOnly(['pendingRequests'])
                         && request.resource.data.pendingRequests is list
                         && request.resource.data.pendingRequests.size() - resource.data.get('pendingRequests', []).size() <= 1
                         && resource.data.get('pendingRequests', []).size() - request.resource.data.pendingRequests.size() <= 1);
+      // Every coach of the club looks after its athletes. Only the head coach decides who else has access.
+      allow update: if signedIn() && isClubCoach(resource.data, userId)
+                    && changed().hasOnly(['roster', 'pendingRequests', 'address', 'pinCode'])
+                    && request.resource.data.roster is list;
+      allow update: if signedIn() && resource.data.role == 'team' && isHeadCoach(resource.data, userId)
+                    && changed().hasOnly(['headEmail', 'headCoachName', 'coachEmails', 'coachRequests', 'state', 'district', 'country'])
+                    && request.resource.data.get('coachEmails', []) is list && request.resource.data.get('coachEmails', []).size() <= 30
+                    && request.resource.data.get('coachRequests', []) is list
+                    && handsOverToCoach();
+      // A coach leaves: only their own email goes.
+      allow update: if signedIn() && resource.data.role == 'team' && changed().hasOnly(['coachEmails'])
+                    && myEmail() in resource.data.get('coachEmails', [])
+                    && request.resource.data.coachEmails == resource.data.coachEmails.removeAll([myEmail()]);
+      // A coach asks to join: one request in their own name is added at the end.
+      allow update: if signedIn() && resource.data.role == 'team' && changed().hasOnly(['coachRequests'])
+                    && resource.data.get('coachRequests', []).size() < 50
+                    && request.resource.data.coachRequests.size() == resource.data.get('coachRequests', []).size() + 1
+                    && request.resource.data.coachRequests == resource.data.get('coachRequests', []).concat([newRequest()])
+                    && newRequest().keys().hasOnly(['name', 'email', 'at']) && newRequest().email == myEmail()
+                    && newRequest().name is string && newRequest().name.size() <= 120;
       allow delete: if signedIn() && (request.auth.uid == userId || isAdmin());
     }
-    function selfRoles() { return ['player', 'coach', 'team']; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function newRequest() { return request.resource.data.coachRequests[request.resource.data.coachRequests.size() - 1]; }
+    // The head coach: the email the club names, or for older clubs the club's own login.
+    function isHeadCoach(club, clubUid) {
+      return club.get('headEmail', '') != '' ? club.headEmail == myEmail()
+          : (request.auth.uid == clubUid || club.get('email', '').lower() == myEmail());
+    }
+    function isClubCoach(club, clubUid) {
+      return club.get('role', '') == 'team' && (isHeadCoach(club, clubUid) || myEmail() in club.get('coachEmails', []));
+    }
+    // The role can only be handed to someone who is already a coach of the club.
+    function handsOverToCoach() {
+      return !changed().hasAny(['headEmail']) || request.resource.data.get('headEmail', '') == myEmail()
+          || request.resource.data.get('headEmail', '') in resource.data.get('coachEmails', []);
+    }
+    // An older club is somebody's own profile: once it is handed over, that login follows the same rules.
+    function keepsClubRules(userId) {
+      return resource.data.get('role', '') != 'team'
+          || (isHeadCoach(resource.data, userId) && handsOverToCoach())
+          || (!changed().hasAny(['role', 'name', 'email', 'headEmail', 'coachEmails', 'coachRequests'])
+              && (isClubCoach(resource.data, userId) || !changed().hasAny(['roster', 'pendingRequests'])));
+    }
+    function createsClub(clubUid, d) {
+      return d.keys().hasOnly(['role', 'name', 'headEmail', 'headCoachName', 'coachEmails', 'coachRequests', 'roster', 'pendingRequests', 'country', 'state', 'district', 'createdBy', 'createdAt'])
+          && d.role == 'team' && d.name is string && d.name.size() >= 3 && d.name.size() <= 100
+          && clubUid == 'club_' + d.name.replace("['/&]", '-')
+          && d.headEmail == myEmail() && d.createdBy == request.auth.uid && d.createdAt == request.time
+          && d.coachEmails == [] && d.coachRequests == [] && d.pendingRequests == [] && d.roster is list;
+    }
+    function selfRoles() { return ['player', 'coach']; }
 
     // ==========================================
     // 3. REGISTRATIONS COLLECTION
-    // Entries hold athletes' dates of birth: readable only by the club that sent
+    // Entries hold athletes' dates of birth: readable only by the coaches of the club that sent
     // them, the competition's organiser and the admin. The organiser may delete
     // them (deleting a competition removes its registrations).
     // ==========================================
     match /artifacts/mallakkhamb/public/data/registrations/{regId} {
       allow read: if isAdmin()
                   || (signedIn() && (resource.data.submittedBy == request.auth.uid
-                                     || isOwnerOf(resource.data.competitionId)));
-      allow create: if signedIn() && request.resource.data.submittedBy == request.auth.uid;
+                                     || isOwnerOf(resource.data.competitionId)))
+                  || managesClub(resource.data.clubUid); // any coach of the club that sent it
+      allow create: if signedIn() && request.resource.data.submittedBy == request.auth.uid
+                    && (!('clubUid' in request.resource.data) || managesClub(request.resource.data.clubUid));
       allow update: if isAdmin();
       allow delete: if isAdmin() || (signedIn() && isOwnerOf(resource.data.competitionId));
     }
@@ -272,7 +329,7 @@ service cloud.firestore {
       // and only the decision fields change.
       allow update: if isAdmin()
                     || (signedIn()
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedBy', 'decidedAt'])
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedBy', 'decidedAt', 'clubUid'])
                         && (resource.data.requesterUid == request.auth.uid
                             || isClubFor(resource.data.get('teamKey', ''))));
       allow delete: if isAdmin();
@@ -280,12 +337,97 @@ service cloud.firestore {
     function myUserPath() {
       return /databases/$(database)/documents/artifacts/mallakkhamb/public/data/users/$(request.auth.uid);
     }
-    // The signed-in club account whose name is this team (or its B / C team).
+    // A coach of the club whose name is this team (or its B / C team). The decision says which club.
     function isClubFor(teamKey) {
+      let clubUid = request.resource.data.get('clubUid', request.auth.uid);
+      return managesClub(clubUid) && clubNamed(get(userPath(clubUid)).data.get('name', '').lower(), teamKey);
+    }
+    function clubNamed(name, teamKey) {
+      return name != '' && (teamKey == name || (teamKey.size() == name.size() + 2 && teamKey.matches('.* [a-z]') && teamKey[0:name.size()] == name));
+    }
+
+    // ==========================================
+    // 8b. PLAYER IDS  (doc id = the OM-ID)
+    // The club's coaches and the admin give each athlete an ID. It holds a name and
+    // date of birth, so nobody else can read it or learn whether an ID exists. The player claims it
+    // once: the first name, last name and date of birth on their own profile must match.
+    // A player who signs up first gets an ID of their own, in no club. A coach links it to the club by
+    // typing it; the club the player asked to join (`askedClub`) may also look it up.
+    // ==========================================
+    function userPath(uid) { return /databases/$(database)/documents/artifacts/mallakkhamb/public/data/users/$(uid); }
+    function managesClub(clubUid) {
+      return signedIn() && clubUid is string && clubUid != '' && exists(userPath(clubUid))
+          && isClubCoach(get(userPath(clubUid)).data, clubUid);
+    }
+    function validPlayerId(d) {
+      return d.keys().hasOnly(['pid', 'name', 'first', 'last', 'dob', 'gender', 'team', 'clubUid', 'sharedName', 'claimedBy', 'claimedAt', 'createdBy', 'createdAt', 'updatedAt', 'askedClub', 'pastTeams', 'via'])
+          && d.pid is string && d.pid.size() > 10 && d.name is string && d.name.size() <= 120
+          && d.first is string && d.first != '' && d.last is string && d.last != ''
+          && d.dob is string && d.dob.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && d.sharedName is bool;
+    }
+    function lastWord(words) { return words[words.size() - 1]; }
+    function claimsPlayerId() {
       let me = get(myUserPath()).data;
-      let name = me.get('name', '').lower();
-      return exists(myUserPath()) && me.get('role', '') == 'team' && name != ''
-          && (teamKey == name || (teamKey.size() == name.size() + 2 && teamKey.matches('.* [a-z]') && teamKey[0:name.size()] == name));
+      return resource.data.claimedBy == null
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedBy', 'claimedAt'])
+          && request.resource.data.claimedBy == request.auth.uid && request.resource.data.claimedAt == request.time
+          && me.role in ['player', 'coach'] && me.dob == resource.data.dob
+          && me.fname.lower().split(' ')[0] == resource.data.first
+          && lastWord(me.lname.lower().split(' ')) == resource.data.last;
+    }
+    // The player's own ID says only what their profile says, and names no club.
+    function isOwnId(d) {
+      let me = get(myUserPath()).data;
+      return validPlayerId(d) && d.claimedBy == request.auth.uid && d.createdBy == request.auth.uid
+          && d.clubUid == '' && d.team == '' && d.sharedName == false && !d.keys().hasAny(['pastTeams', 'via'])
+          && me.role == 'player' && me.dob == d.dob
+          && me.fname.lower().split(' ')[0] == d.first && lastWord(me.lname.lower().split(' ')) == d.last;
+    }
+    // A coach links a player's ID to a club they run. An ID that is already in a club moves only if the
+    // player asked for the new club; the old club's name stays with it, for the player's past results.
+    function linksToClub() {
+      let d = request.resource.data; let was = resource.data;
+      let moved = d.diff(was).affectedKeys();
+      return was.claimedBy != null && d.clubUid != was.clubUid && managesClub(d.clubUid)
+          && d.team is string && d.askedClub == ''
+          && (was.clubUid == ''
+              ? moved.hasOnly(['clubUid', 'team', 'askedClub', 'updatedAt'])
+              : was.askedClub == d.clubUid && moved.hasOnly(['clubUid', 'team', 'askedClub', 'updatedAt', 'pastTeams'])
+                && d.pastTeams == was.get('pastTeams', []).concat([was.team]));
+    }
+    // The club gave an athlete an ID before their own was linked: both now belong to the same account.
+    function joinsIds() {
+      let d = request.resource.data; let was = resource.data;
+      let own = get(/databases/$(database)/documents/artifacts/mallakkhamb/public/data/player_ids/$(d.via)).data;
+      return was.claimedBy == null && managesClub(was.clubUid)
+          && d.diff(was).affectedKeys().hasOnly(['claimedBy', 'claimedAt', 'via']) && d.claimedAt == request.time
+          && own.claimedBy != null && own.claimedBy == d.claimedBy && own.clubUid == was.clubUid
+          && own.first == was.first && own.last == was.last && own.dob == was.dob;
+    }
+    match /artifacts/mallakkhamb/public/data/player_ids/{omId} {
+      allow read: if isAdmin()
+                  || (signedIn() && resource.data.claimedBy == request.auth.uid)
+                  || managesClub(resource.data.clubUid)
+                  || managesClub(resource.data.askedClub);
+      allow create: if omId.matches('OM-[A-Z]{2}-[A-Z]{3}-[A-Z0-9]{6}') && signedIn() && isOwnId(request.resource.data)
+                    && get(myUserPath()).data.omId == omId && request.resource.data.claimedAt == request.time;
+      allow create: if omId.matches('OM-[A-Z]{2}-[A-Z]{3}-[A-Z0-9]{6}') && validPlayerId(request.resource.data)
+                    && request.resource.data.claimedBy == null && request.resource.data.createdBy == request.auth.uid
+                    && (isAdmin() || managesClub(request.resource.data.clubUid));
+      allow update: if isAdmin()
+                    || (managesClub(resource.data.clubUid) && validPlayerId(request.resource.data)
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(resource.data.claimedBy == null
+                            ? ['name', 'first', 'last', 'dob', 'gender', 'team', 'sharedName', 'updatedAt'] : ['sharedName', 'updatedAt']))
+                    || (signedIn() && claimsPlayerId())
+                    || (signedIn() && linksToClub())
+                    || (signedIn() && joinsIds());
+      // The player asks for a club, and keeps an ID that is in no club in step with their profile.
+      allow update: if signedIn() && resource.data.claimedBy == request.auth.uid
+                    && request.resource.data.askedClub is string && request.resource.data.askedClub.size() < 200
+                    && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['askedClub', 'updatedAt'])
+                        || (resource.data.clubUid == '' && isOwnId(request.resource.data)
+                            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'first', 'last', 'dob', 'gender', 'askedClub', 'updatedAt'])));
+      allow delete: if isAdmin();
     }
 
     // ==========================================

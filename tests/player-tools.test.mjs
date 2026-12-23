@@ -1,0 +1,128 @@
+// Unit tests: player IDs, player statistics and the clean-up of old public data.  npm run test:unit
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+// The modules import Firebase from a CDN; swap those imports for stubs so Node can load them.
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'om-'));
+fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
+for (const f of ['accounts', 'names', 'player-ids', 'player-stats', 'player-stats-page', 'cleanup', 'judging', 'hub', 'display']) {
+    const src = fs.readFileSync(new URL(`../${f}.js`, import.meta.url), 'utf8')
+        .replace(/import \{([^}]*)\} from "https:\/\/[^"]+";/gs, (_, n) => `const ${n.split(',').map(x => x.trim()).filter(Boolean).map(x => `${x}=()=>{}`).join(',')};`);
+    fs.writeFileSync(path.join(dir, `${f}.js`), src);
+}
+globalThis.window = globalThis; globalThis.addEventListener ??= () => { };
+globalThis.document ??= { addEventListener() { }, getElementById: () => null, querySelector: () => null };
+const load = (f) => import(path.join(dir, `${f}.js`));
+const [A, Ids, S, Page, Clean] = await Promise.all(['accounts', 'player-ids', 'player-stats', 'player-stats-page', 'cleanup'].map(load));
+
+// ---------- IDs ----------
+const club = { uid: 'c1', name: 'Samarth Vyayam Shala', state: 'Maharashtra', district: 'Pune' };
+let n = 0;
+const plan = (roster, have = []) => Ids.planIds(roster, have, club, () => `OM-MA-PUN-AAAA${++n + 10}`, () => `p_${++n}`);
+
+test('every athlete with a full name and date of birth gets an ID', () => {
+    const r = plan([{ name: 'Rohan Patil', dob: '2013-05-04' }, { name: 'Mina', dob: '2013-01-01' }, { name: 'Om Rao' }]);
+    assert.equal(r.create.length, 1); assert.equal(r.waiting, 2);
+    assert.equal(r.roster[0].pid, r.create[0].data.pid);
+    assert.deepEqual([r.create[0].data.first, r.create[0].data.last], ['rohan', 'patil']);
+    assert.equal(JSON.stringify(r.roster).includes('OM-'), false, 'the ID itself must not be in the roster');
+});
+test('running it again changes nothing, and a re-added athlete gets the same ID', () => {
+    const r = plan([{ name: 'Rohan Patil', dob: '2013-05-04' }]);
+    const have = r.create.map(c => ({ omId: c.omId, claimedBy: null, ...c.data }));
+    const again = plan(r.roster, have);
+    assert.deepEqual([again.create.length, again.update.length, again.rosterChanged], [0, 0, false]);
+    const back = plan([{ name: 'Rohan Patil', dob: '2013-05-04' }], have);
+    assert.equal(back.create.length, 0); assert.equal(back.roster[0].pid, r.roster[0].pid);
+});
+test('a corrected name updates an unclaimed ID but never a claimed one', () => {
+    const r = plan([{ name: 'Rohan Patl', dob: '2013-05-04' }]), have = (claimedBy) => r.create.map(c => ({ omId: c.omId, claimedBy, ...c.data }));
+    const fixed = [{ ...r.roster[0], name: 'Rohan Patil' }];
+    assert.equal(plan(fixed, have(null)).update[0].data.last, 'patil');
+    assert.equal(plan(fixed, have('u1')).update.length, 0);
+});
+test('two athletes with one name in a club are marked, so results are not matched by name', () => {
+    const r = plan([{ name: 'Rohan Patil', dob: '2013-05-04' }, { name: 'Rohan Patil', dob: '2011-05-04' }]);
+    assert.ok(r.create.every(c => c.data.sharedName)); assert.notEqual(r.roster[0].pid, r.roster[1].pid);
+});
+test("a player's own ID goes on the roster once, and a player who moved away gets no second ID", () => {
+    const d = { pid: 'p_own', name: 'Rohan Suresh Patil', dob: '2013-05-04', gender: 'Boys' }, had = [{ name: 'Om Rao', dob: '2013-05-04', pid: 'p_1' }, { name: 'Rohan Patil', dob: '2013-05-04', pid: 'p_2' }];
+    const r = Ids.withPlayer(had, d, 'r@example.com'); assert.equal(r.length, 2); assert.deepEqual([r[1].name, r[1].pid, r[1].email], ['Rohan Patil', 'p_own', 'r@example.com']); assert.equal(Ids.withPlayer(r, d).length, 2);
+    assert.equal(Ids.withPlayer(had, { ...d, dob: '2012-05-04' }).length, 3);
+    assert.equal(plan([{ name: 'Rohan Patil', dob: '2013-05-04', pid: 'p_gone' }]).create.length, 0);
+});
+test('typed IDs are read however they are written', () => {
+    assert.equal(Ids.cleanId(' om mh pun x7k9qp '), 'OM-MH-PUN-X7K9QP'); assert.equal(Ids.cleanId('hello'), '');
+});
+
+// ---------- Linking ----------
+const ath = (id, name, team, o = {}) => ({ id, name, team, gender: 'Boys', agegroup: 'U-14', apparatus: 'Pole', scores: { comp1: { P: { averageScore: o.s ?? 8, tieBreakerScore: 8, time: o.t ?? 80, timeDeduction: o.lt ?? 0, deductions: 0 } } }, ...o.x });
+const comp = (id, list, date = '2026-04-26') => ({ id, name: `Cup ${id}`, published: true, startDate: date, endDate: date, allAthletes: list, competitionState: {}, competitionSettings: { type: 'invitational', groups: [] } });
+let claimed = [];
+A.initAccounts({ getClaimedIds: () => claimed, getUser: () => null, getProfile: () => null, getCompetitions: () => [] });
+const linked = (comps) => A.playerRecord(comps, A.accountKeys({ uid: 'u1', email: 'x@example.com' }, { name: 'Rohan Suresh Patil', omId: 'OM-A' })).entries.map(e => `${e.comp.id}:${e.athlete.id}:${e.how}`);
+
+test('a claimed ID links by its mark, and older results by name and the same club', () => {
+    claimed = [{ pid: 'p_1', name: 'Rohan Patil', team: 'SAMARTH VYAYAM SHALA', gender: 'Boys', sharedName: false }];
+    assert.deepEqual(linked([comp('a', [ath(1, 'R Patil', 'OTHER', { x: { pid: 'p_1' } })]), comp('b', [ath(2, 'Rohan Patil', 'SAMARTH VYAYAM SHALA - B')])]).sort(), ['a:1:player-id', 'b:2:club']);
+});
+test('another club, another person, someone else’s result and an unclear match are left alone', () => {
+    const T = 'SAMARTH VYAYAM SHALA';
+    assert.deepEqual(linked([comp('a', [ath(1, 'Rohan Patil', 'SHIVAJI AKHADA')])]), []);
+    assert.deepEqual(linked([comp('a', [ath(1, 'Rohan Jadhav', T)])]), []);
+    assert.deepEqual(linked([comp('a', [ath(1, 'Rohan Patil', T, { x: { uid: 'someone' } })])]), []);
+    assert.deepEqual(linked([comp('a', [ath(1, 'Rohan Patil', T, { x: { pid: 'p_9' } })])]), []);
+    assert.deepEqual(linked([comp('a', [ath(1, 'Rohan Patil', T), ath(2, 'Rohan Patil', T)])]), []);
+    claimed = [{ ...claimed[0], sharedName: true }];
+    assert.deepEqual(linked([comp('a', [ath(1, 'Rohan Patil', T)])]), []);
+});
+
+// ---------- Statistics ----------
+const field = (scores, me, mine = {}) => scores.map((s, i) => ath(i + 1, `Kid ${i + 1}`, 'X', { s, ...(i === me ? mine : {}) }));
+const easy = comp('easy', field([8, 7.5, 7, 6.5, 6], 0, { t: 95, lt: 0.2 })), hard = comp('hard', field([9, 8.9, 8.8, 8.7, 8], 4), '2026-05-01');
+const rec = { entries: [{ comp: easy, athlete: easy.allAthletes[0] }, { comp: hard, athlete: hard.allAthletes[4] }] };
+
+test('the same 8.00 is first in one competition and last in another', () => {
+    const [h, e] = S.performances(rec);
+    assert.deepEqual([e.rank, e.n, e.avg, e.beat], [1, 5, 7, 1]); assert.deepEqual([h.rank, h.n, h.beat], [5, 5, 0]);
+    assert.ok(Math.abs(h.diff + 0.68) < 1e-9);
+    const x = S.elsewhere([easy, hard], h);
+    assert.equal(x.find(o => o.compId === 'easy').place, 1); assert.equal(x.find(o => o.compId === 'hard').place, 5);
+});
+test('summary: average time, sets over the limit, points lost', () => {
+    const s = S.summary(S.performances(rec));
+    assert.deepEqual([s.comps, s.time, s.over, s.lostTime, s.best.rank], [2, 87.5, 1, 0.2, 1]);
+});
+test('age classes and the categories a player can enter', () => {
+    assert.equal(S.ageClass('OPEN Under 14'), 'U14'); assert.equal(S.ageClass('U-14'), 'U14'); assert.equal(S.ageClass('Above 18'), 'A18');
+    const g = (prefix, limit, gender = 'Boys', custom = '') => ({ prefix, limit, gender, custom, p: true });
+    assert.equal(S.fits(g('U', 14), '2013-05-04', 'Boys', 2026), 'yes'); assert.equal(S.fits(g('U', 12), '2013-05-04', 'Boys', 2026), 'no');
+    assert.equal(S.fits(g('U', 14, 'Girls'), '2013-05-04', 'Boys', 2026), 'no'); assert.equal(S.fits(g('OPEN', '', 'Boys', 'Masters'), '1990-05-04', 'Men', 2026), 'ask');
+    const next = { ...comp('n', []), competitionSettings: { type: 'federation', registrationConfig: { enabled: true }, groups: [g('U', 14), g('U', 18), g('U', 12)] } };
+    const o = S.openTo([next, { ...next, id: 'd', isArchived: true }], { dob: '2013-05-04', gender: 'Boys' }, () => 'upcoming');
+    assert.equal(o.length, 1); assert.equal(o[0].groups.length, 1); assert.match(o[0].groups[0].label, /14/);
+});
+test('names from the database cannot add HTML to the statistics', () => {
+    const c = comp('z', field([8, 7, 6, 5], 0)); c.name = '<img src=x>';
+    assert.equal(Page.renderStatsHtml({ entries: [{ comp: c, athlete: c.allAthletes[0] }] }, [c], {}).includes('<img'), false);
+});
+
+// ---------- Clean-up ----------
+test('clean-up moves marks and dates, keeps every score and place, and never loses a mark', () => {
+    const c = comp('m', field([8, 7.5, 7, 6.5], 0));
+    c.allAthletes.forEach((a, i) => { a.dob = i < 2 ? '2013-01-01' : undefined; Object.assign(a.scores.comp1.P, { jScores: [8, 7, 8], superior: null, timestamp: 1 }); });
+    const before = JSON.stringify(c), p = Clean.planClean(c, { marks: true, dobs: true });
+    assert.equal(JSON.stringify(c), before, 'planning changes nothing');
+    assert.deepEqual([p.nMarks, p.nDobs], [4, 2]);
+    assert.equal(/jScores|superior|dob/.test(JSON.stringify(p.athletes)), false);
+    assert.deepEqual(p.marks['1|comp1|P'].jScores, [8, 7, 8]); assert.equal(p.dobs[1], '2013-01-01');
+    const again = Clean.planClean({ ...c, allAthletes: p.athletes }, { marks: true, dobs: true }, p);
+    assert.deepEqual([again.nMarks, again.nDobs], [0, 0]); assert.equal(Object.keys(again.marks).length, 4);
+});
+test('a Superior mark without other marks is kept, and an empty list of marks is not a mark', () => {
+    const c = comp('m', field([8, 7.5], 0)); Object.assign(c.allAthletes[0].scores.comp1.P, { jScores: [], superior: 7.9 }); Object.assign(c.allAthletes[1].scores.comp1.P, { jScores: [], superior: null });
+    const p = Clean.planClean(c); assert.equal(p.nMarks, 1); assert.equal(p.marks['1|comp1|P'].superior, 7.9); assert.equal(JSON.stringify(p.athletes).includes('superior'), false);
+});

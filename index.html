@@ -62,20 +62,25 @@
     <!-- Bump ?v= here, on style.css and on the main script whenever any file changes, so nobody gets a stale mix. -->
     <script type="importmap">
         { "imports": {
-            "./locations.js": "./locations.js?v=20261226a",
-            "./names.js": "./names.js?v=20261226a",
-            "./accounts.js": "./accounts.js?v=20261226a",
-            "./hub.js": "./hub.js?v=20261226a",
-            "./display.js": "./display.js?v=20261226a",
-            "./scorebook.js": "./scorebook.js?v=20261226a",
-            "./judging.js": "./judging.js?v=20261226a",
-            "./judges.js": "./judges.js?v=20261226a",
-            "./judge-stats.js": "./judge-stats.js?v=20261226a",
-            "./judge-stats-page.js": "./judge-stats-page.js?v=20261226a"
+            "./locations.js": "./locations.js?v=20261227a",
+            "./names.js": "./names.js?v=20261227a",
+            "./accounts.js": "./accounts.js?v=20261227a",
+            "./hub.js": "./hub.js?v=20261227a",
+            "./display.js": "./display.js?v=20261227a",
+            "./scorebook.js": "./scorebook.js?v=20261227a",
+            "./judging.js": "./judging.js?v=20261227a",
+            "./judges.js": "./judges.js?v=20261227a",
+            "./judge-stats.js": "./judge-stats.js?v=20261227a",
+            "./judge-stats-page.js": "./judge-stats-page.js?v=20261227a",
+            "./player-ids.js": "./player-ids.js?v=20261227a",
+            "./player-stats.js": "./player-stats.js?v=20261227a",
+            "./player-stats-page.js": "./player-stats-page.js?v=20261227a",
+            "./clubs.js": "./clubs.js?v=20261227a",
+            "./cleanup.js": "./cleanup.js?v=20261227a"
         } }
     </script>
-    <link rel="stylesheet" href="style.css?v=20261226a">
-    <script src="site.js?v=20261226a" defer></script>
+    <link rel="stylesheet" href="style.css?v=20261227a">
+    <script src="site.js?v=20261227a" defer></script>
 </head>
 
 <body class="flex flex-col min-h-screen">
@@ -113,6 +118,7 @@
                         <button id="admin-archive-btn" role="menuitem">Archives</button>
                         <button id="admin-banner-btn" role="menuitem">Edit banner</button>
                         <button id="admin-audit-btn" role="menuitem">Audit log</button>
+                        <button id="admin-cleanup-btn" role="menuitem">Clean up old data</button>
                     </div>
                 </div>
 
@@ -179,6 +185,15 @@
 
         <div id="profile-page" class="page">
             <div class="max-w-3xl mx-auto bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-xl dark:shadow-none border border-slate-100 dark:border-slate-800 mt-6">
+                <!-- The record or club comes first; the form to edit the profile follows. -->
+                <div id="user-dashboard-area" class="mb-10 pb-8 border-b border-slate-200 dark:border-slate-700 hidden">
+                    <div class="flex justify-between items-center gap-3 mb-6">
+                        <h2 class="text-2xl font-bold text-slate-800 dark:text-slate-100" id="user-dash-title">My Dashboard</h2>
+                        <button type="button" id="edit-profile-jump" class="om-link">Edit profile</button>
+                    </div>
+                    <div id="user-dash-content"
+                        class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm dark:shadow-none overflow-hidden"></div>
+                </div>
                 <div class="flex justify-between items-center mb-6">
                     <h1 class="text-3xl font-bold text-slate-900 dark:text-slate-50 tracking-tight" id="profile-header-title">Complete Your
                         Profile</h1>
@@ -206,7 +221,6 @@
                         <select id="profile-role"
                             class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 bg-slate-50 dark:bg-slate-900 outline-none focus:ring-2 focus:ring-blue-500 transition-all">
                             <option value="" disabled selected>Select Role...</option>
-                            <option value="team">Club / Team</option>
                             <option value="coach">Coach</option>
                             <option value="player">Player</option>
                         </select>
@@ -265,14 +279,20 @@
                                 <input type="date" id="prof-dob"
                                     class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 text-slate-700 dark:text-slate-200">
                             </div>
+                            <div id="prof-player-id-wrapper" class="hidden">
+                                <label for="prof-player-id" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Player ID from your club (optional)</label>
+                                <input type="text" id="prof-player-id" placeholder="OM-XX-XXX-000000" autocomplete="off" spellcheck="false" aria-describedby="prof-player-id-help"
+                                    class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500 uppercase">
+                                <p id="prof-player-id-help" class="om-fine">Your past results move to your account if your first name, last name and date of birth match. No ID from your club? Leave this empty and you get your own automatically.</p>
+                            </div>
                             <div class="prof-coach-player-only">
                                 <label for="prof-mobile" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Mobile number (optional)</label>
                                 <input type="tel" id="prof-mobile"
                                     class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500"
                                     autocomplete="tel" inputmode="tel">
                             </div>
-                            <div class="prof-coach-player-only">
-                                <label for="prof-team-select" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Team <span class="text-red-500">*</span></label>
+                            <div class="prof-player-only">
+                                <label for="prof-team-select" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Club <span class="text-red-500">*</span></label>
                                 <select id="prof-team-select"
                                     class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 bg-slate-50 dark:bg-slate-900 outline-none focus:ring-2 focus:ring-blue-500 mb-2">
                                     <option value="" disabled selected>Loading teams...</option>
@@ -368,12 +388,6 @@
                             Profile</button>
                     </div>
                 </form>
-
-                <div id="user-dashboard-area" class="mt-10 pt-8 border-t border-slate-200 dark:border-slate-700 hidden">
-                    <h3 class="text-2xl font-bold text-slate-800 dark:text-slate-100 mb-6" id="user-dash-title">My Dashboard</h3>
-                    <div id="user-dash-content"
-                        class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm dark:shadow-none overflow-hidden"></div>
-                </div>
             </div>
         </div>
 
@@ -473,7 +487,7 @@
                 </div>
                 <div class="om-howto__item">
                     <h3>Clubs &amp; associations</h3>
-                    <p>Clubs can run invitational events and enter teams. District, state and national bodies can ask for an account for their area.</p>
+                    <p>A coach sets up the club, adds athletes and other coaches, enters teams and can run invitational events. District, state and national bodies can ask for an account for their area.</p>
                 </div>
                 <div class="om-howto__cta">
                     <button class="om-btn om-btn--primary" onclick="document.getElementById('login-btn').click()">Sign in or create an account</button>
@@ -927,7 +941,7 @@
                         </svg>
                     </div>
                     <h1 class="text-2xl font-bold text-slate-800 dark:text-slate-100 mb-2">Sign in to register a team</h1>
-                    <p class="text-slate-500 dark:text-slate-400 mb-6">Club, team and coach accounts can enter athletes.
+                    <p class="text-slate-500 dark:text-slate-400 mb-6">A coach enters athletes for their club.
                     </p>
                     <button id="reg-force-login-btn"
                         class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-8 rounded-xl shadow-md dark:shadow-none transition-colors">Sign in
@@ -974,6 +988,7 @@
                     <div class="bg-white dark:bg-slate-900 p-6 md:p-8 rounded-3xl shadow-sm dark:shadow-none border border-slate-100 dark:border-slate-800 mb-8">
                         <h3 class="text-xl font-bold text-slate-800 dark:text-slate-100 mb-6 border-b border-slate-100 dark:border-slate-800 pb-4">Club /
                             Institution Details</h3>
+                        <div id="reg-club-switch"></div>
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div>
                                 <label for="reg-club-name" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">Club Name <span
@@ -1124,12 +1139,11 @@
             </div>
 
             <div class="mb-4">
-                <label for="admin-team-edit-email" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Connect Gmail Account</label>
+                <label for="admin-team-edit-email" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Head coach's email</label>
                 <input type="email" id="admin-team-edit-email"
                     class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-3 outline-none focus:border-blue-500"
                     autocomplete="off">
-                <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">Setting an email here allows the team to log in and
-                    automatically access this roster.</p>
+                <p id="admin-team-edit-help" class="text-xs text-slate-500 dark:text-slate-400 mt-1">The head coach runs the club and decides which other coaches have access.</p>
             </div>
 
             <h4 class="font-bold text-slate-700 dark:text-slate-200 text-sm mb-2">Current Roster</h4>
@@ -1807,7 +1821,7 @@
         </div>
     </footer>
 
-    <script type="module" src="app.js?v=20261226a"></script>
+    <script type="module" src="app.js?v=20261227a"></script>
 
     <datalist id="om-state-list"></datalist>
     <datalist id="om-district-list"></datalist>

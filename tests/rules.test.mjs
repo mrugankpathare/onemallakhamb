@@ -145,9 +145,10 @@ const seedPhase2 = () => seed(async (db) => {
 // 2.1 roles
 test('2.1 user cannot make themselves national_admin', async () => { await seedPhase2(); await assertFails(setDoc(doc(as('random'), `${USERS}/randomUid`), { role: 'national_admin' }, { merge: true })); });
 test('2.1 new user cannot create a profile as state_admin', () => assertFails(setDoc(doc(as('random'), `${USERS}/randomUid`), { role: 'state_admin', name: 'R' })));
-test('2.1 new user can create a profile as player / coach / team', async () => {
+test('2.1 new user can create a profile as player or coach, never as a club', async () => {
     await assertSucceeds(setDoc(doc(as('random'), `${USERS}/randomUid`), { role: 'coach', name: 'R' }));
-    await assertSucceeds(setDoc(doc(as('random'), `${USERS}/randomUid`), { role: 'team' }, { merge: true }));
+    await assertFails(setDoc(doc(as('random'), `${USERS}/randomUid`), { role: 'team', name: 'VIDYAMANDIR DAHISAR' }, { merge: true })); await assertFails(setDoc(doc(as('player'), `${USERS}/playerUid`), { role: 'team', name: 'X' }));
+    await seedPhase2(); await assertSucceeds(setDoc(doc(as('club'), `${USERS}/clubUid`), { role: 'team', address: 'Road 1' }, { merge: true })); // an older club login saves its profile
 });
 test('2.1 user can edit other profile fields without touching role', async () => { await seedPhase2(); await assertSucceeds(setDoc(doc(as('official'), `${USERS}/officialUid`), { mobile: '1' }, { merge: true })); });
 test('2.1 legacy self-set official role may stay while other fields change', async () => {

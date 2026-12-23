@@ -34,6 +34,10 @@ import * as Scorebook from "./scorebook.js";
 import * as Hub from "./hub.js";
 import * as Judging from "./judging.js";
 import * as Judges from "./judges.js";
+import * as PlayerIds from "./player-ids.js";
+import * as Clubs from "./clubs.js";
+import * as Stats from "./player-stats-page.js";
+import { initCleanup, openCleanup } from "./cleanup.js";
 import { clubCaps, personName, safeText, tidyComp, tidyUser, bindNameInputs } from "./names.js";
 import { INDIA_STATES, DISTRICTS } from "./locations.js";
 bindNameInputs();
@@ -293,6 +297,57 @@ async function applyOfficialRole(user) {
     }
 }
 
+// --- Player IDs, clubs, performance (player-ids.js, clubs.js, player-stats-page.js) ---
+function initPlayerTools() {
+    const c = { db, appId: __app_id, getUser: () => currentUser, getProfile: () => userProfile, onChange: onClubsChanged, onSwitch: onClubSwitched };
+    PlayerIds.initPlayerIds(c);
+    Clubs.initClubs(c);
+    initCleanup(c);
+    Stats.bindStats(() => paintPlayerStats());
+}
+let paintPlayerStats = () => { };
+
+// The club being worked on; for an association, its own profile (it enters a district or state team).
+const clubOrMe = () => Clubs.current() || userProfile;
+let entryNeedsClub = null; // a competition the coach opened before having a club
+let editingAthlete = null; // the roster athlete in the form, or null while adding
+
+// A coach's clubs loaded or changed: by this coach, another coach, or a player asking to join.
+function onClubsChanged() {
+    if (!currentUser || !userProfile) return;
+    const onProfile = pages.profile.classList.contains('active');
+    if (entryNeedsClub && onProfile && Clubs.current()) { const id = entryNeedsClub; entryNeedsClub = null; checkRegistrationAccess(id); return; }
+    if (!registerCompId) updateAuthUI(currentUser);
+    if (onProfile) renderUserDashboard().catch(console.error);
+}
+function onClubSwitched() {
+    editingAthlete = null;
+    if (pages.registration.classList.contains('active')) { checkRegistrationAccess(entryCompId); return; }
+    document.getElementById('user-dash-content').innerHTML = ''; // nothing typed for one club may land in another
+    onClubsChanged();
+}
+let entryCompId = null;
+let preRegisteredClub = false; // the admin set up a club for this new account
+
+// Claims a club's ID for the signed-in player. A first ID also decides the club, because the club made it.
+async function claimPlayerId(rawId) {
+    const got = await PlayerIds.claim(rawId, userProfile);
+    // One ID per person: the first ID a club gave replaces the one made at sign-up, which stays linked.
+    if (got && userProfile.omId !== got.omId && !PlayerIds.claimedIds().some(d => d.omId !== got.omId && d.clubUid)) {
+        const linkedOmIds = [...new Set([got.omId, userProfile.omId, ...(userProfile.linkedOmIds || [])].filter(Boolean))];
+        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { omId: got.omId, linkedOmIds }, { merge: true });
+        Object.assign(userProfile, { omId: got.omId, linkedOmIds });
+    }
+    const noClub = !userProfile.team || ['No-Team-Selected', 'Other'].includes(userProfile.team);
+    if (got?.team && (noClub || clubCaps(userProfile.team) === got.team)) {
+        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { team: got.team, teamStatus: 'approved' }, { merge: true });
+        Object.assign(userProfile, { team: got.team, teamStatus: 'approved' });
+    }
+    return got;
+}
+
+const ownPlayerId = () => PlayerIds.ensureOwnId(userProfile).catch(e => console.warn('Own player ID', e.message));
+
 // Player profiles are private: only the player and the admin may change one. A club never
 // looks a player up by email; the player's own sign-in (autoLinkPlayerToTeam) reads the
 // club's roster and sets their club status. Returns false when there is nothing this account may do.
@@ -368,9 +423,9 @@ async function syncPlayersToTeamRoster(teamName, playersArray) {
     let roster = [];
     
     const isAdminUser = currentUser?.email === ADMIN_EMAIL;
-    // A club's roster belongs to the club: only the club itself or the admin adds to it.
+    // A club's roster belongs to the club: only its coaches or the admin add to it.
     // Organisers' new athletes stay in the competition; the club adds them to its roster.
-    if (allTeamRosters[teamName] && !isAdminUser && allTeamRosters[teamName].uid !== currentUser?.uid) return;
+    if (allTeamRosters[teamName] && !isAdminUser && !Clubs.all().some(c => c.uid === allTeamRosters[teamName].uid)) return;
     if (!allTeamRosters[teamName]) {
         // Create a placeholder club account (admin only: nobody else may create another account's profile).
         if (isAdminUser) {
@@ -437,18 +492,25 @@ async function teamDocsNamed(name) {
 }
 
 async function syncPlayerProfileToRoster(profileData, userEmail) {
-    if (profileData.role !== 'player' && profileData.role !== 'coach') return;
+    if (profileData.role !== 'player') return;
     const teamName = profileData.team;
-    if (!teamName || teamName === 'Other' || teamName === 'No-Team-Selected') return;
+    if (!teamName || teamName === 'Other' || teamName === 'No-Team-Selected') {
+        await PlayerIds.askClub(userProfile, '').catch(e => console.warn('Player ID', e.message));
+        return;
+    }
 
     const teamDocs = await teamDocsNamed(teamName);
+    const myId = PlayerIds.claimedIds().find(d => d.omId === userProfile?.omId);
 
     if (teamDocs.length) {
+        await PlayerIds.askClub(userProfile, teamDocs[0].id).catch(e => console.warn('Player ID not shown to the club', e.message));
         for (const teamDoc of teamDocs) {
             let pendingRequests = teamDoc.data().pendingRequests || [];
             let roster = teamDoc.data().roster || [];
 
+            const myPids = PlayerIds.claimedIds().map(d => d.pid);
             const existingInRoster = roster.find(p =>
+                (p.pid && myPids.includes(p.pid)) ||
                 (p.email && p.email.toLowerCase() === userEmail.toLowerCase()) ||
                 (p.name.toLowerCase() === profileData.name.toLowerCase())
             );
@@ -461,13 +523,20 @@ async function syncPlayerProfileToRoster(profileData, userEmail) {
 
                 // Automatically Link and Sync with Active Competitions
                 window.autoSyncPlayerGlobals(userEmail, profileData.name, clubCaps(teamDoc.data().name));
-            } else {
-                if (!pendingRequests.find(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase())) {
+            }
+            // Linked by ID: an earlier request has nothing left to ask.
+            if (existingInRoster && myPids.includes(existingInRoster.pid)) await removePlayerFromOldTeam(teamName, userEmail);
+            // On the roster but not yet with this account's ID: the coach still says yes, which links the two.
+            if (!existingInRoster || (myId && !myPids.includes(existingInRoster.pid))) {
+                const asked = pendingRequests.find(p => p.email && p.email.toLowerCase() === userEmail.toLowerCase());
+                if (!asked || (myId && asked.pid !== myId.pid)) {
+                    pendingRequests = pendingRequests.filter(p => p !== asked);
                     pendingRequests.push({
                         name: profileData.name,
                         dob: profileData.dob,
                         gender: profileData.gender,
                         email: userEmail,
+                        ...(myId && { pid: myId.pid }), // the link only, never the ID itself: requests can be read by others
                         requestedAt: Date.now()
                     });
                     try {
@@ -492,28 +561,35 @@ async function autoLinkPlayerToTeam(userEmail, userUid, currentSelectedTeam) {
         let stillPending = false;
         const me = String(userEmail || '').toLowerCase();
         const myName = normalizeString(userProfile?.name);
+        const myIds = await PlayerIds.loadMine().catch(() => []), myPids = myIds.map(d => d.pid);
+        // A coach put them on the roster with their ID, whatever club their profile names.
+        const byId = teamSnap.docs.find(t => (t.data().roster || []).some(p => p.pid && myIds.some(d => d.pid === p.pid && d.clubUid === t.id)));
 
         // The player's status follows the club's own lists: on the roster (by email, or by name
         // where the club gave no email) = approved; gone from roster and requests = rejected/removed.
         teamSnap.docs.forEach(doc => {
             const roster = doc.data().roster || [];
-            const found = roster.find(p => p.email ? p.email.toLowerCase() === me : (myName && normalizeString(p.name) === myName));
+            const found = roster.find(p => p.pid && myPids.includes(p.pid)) || roster.find(p => p.email ? p.email.toLowerCase() === me : (myName && normalizeString(p.name) === myName));
             const teamName = clubCaps(doc.data().name);
             if (teamName !== clubCaps(currentSelectedTeam)) return;
             if (found) matchedTeam = teamName;
             if ((doc.data().pendingRequests || []).some(p => (p.email || '').toLowerCase() === me)) stillPending = true;
         });
+        if (!matchedTeam && !stillPending && byId) matchedTeam = clubCaps(byId.data().name);
         const clubExists = teamSnap.docs.some(d => clubCaps(d.data().name) === clubCaps(currentSelectedTeam));
 
         if (!matchedTeam && clubExists && userProfile?.teamStatus === 'pending' && !stillPending
             && Date.now() - lastProfileSaveAt > 15000) {
             await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, userUid), { teamStatus: 'rejected' }, { merge: true });
         } else if (matchedTeam) {
-            if (userProfile && userProfile.teamStatus !== 'approved') {
+            if (userProfile && (userProfile.teamStatus !== 'approved' || clubCaps(userProfile.team) !== matchedTeam)) {
                 await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, userUid), {
                     team: matchedTeam,
                     teamStatus: 'approved'
                 }, { merge: true });
+                if (currentUser?.uid !== userUid || !userProfile) return; // signed out meanwhile
+                Object.assign(userProfile, { team: matchedTeam, teamStatus: 'approved' });
+                if (pages.profile.classList.contains('active')) renderUserDashboard().catch(console.error);
             }
         } else if (userProfile && userProfile.teamStatus === 'approved' && userProfile.team && userProfile.team !== 'No-Team-Selected') {
             if (teamSnap.docs.some(d => clubCaps(d.data().name) === clubCaps(userProfile.team))) {
@@ -547,47 +623,39 @@ async function removePlayerFromOldTeam(oldTeamName, userEmail) {
     }
 }
 
-window.approvePlayerRequest = async (teamUid, index, playerEmail) => {
-    if (!userProfile || !userProfile.pendingRequests) return;
-    const p = userProfile.pendingRequests[index];
+const sameRequest = (a, b) => (a.email || '').toLowerCase() === (b.email || '').toLowerCase() && a.name === b.name;
+window.approvePlayerRequest = async (index) => {
+    const club = Clubs.current(), p = club?.pendingRequests?.[index];
+    if (!p) return;
 
-    const roster = userProfile.roster || [];
-    roster.push({
-        name: p.name,
-        dob: p.dob,
-        gender: p.gender,
-        email: p.email,
-        addedAt: Date.now()
-    });
-
-    const pendingLeft = userProfile.pendingRequests.filter((_, i) => i !== index);
     try {
-        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), {
-            roster: roster,
-            pendingRequests: pendingLeft
-        }, { merge: true });
+        // A player who already has their own ID keeps it: approving links it to the club.
+        const own = await PlayerIds.askedId(club.uid, p.pid);
+        if (own) await Clubs.addPlayer(club, own.omId, p.email);
+        else await Clubs.change(club.uid, c => {
+            if (!c.pendingRequests.some(r => sameRequest(r, p))) return null; // another coach has just answered it
+            const athlete = { name: p.name, dob: p.dob || '', gender: p.gender || 'Boys', email: p.email || '', addedAt: Date.now() };
+            return {
+                roster: c.roster.some(a => Clubs.samePerson(a, athlete)) ? c.roster.map(a => (Clubs.samePerson(a, athlete) ? { ...a, email: a.email || athlete.email } : a)) : [...c.roster, athlete],
+                pendingRequests: c.pendingRequests.filter(r => !sameRequest(r, p))
+            };
+        });
     } catch (e) {
-        roster.pop();
         console.error('Approve failed', e);
-        window.omToast?.(`${p.name} was not added. Check your connection and try again.`, 'error');
+        window.omToast?.(/another account/.test(e.message) ? e.message : `${p.name} was not added. Check your connection and try again.`, 'error');
         return;
     }
-    userProfile.pendingRequests = pendingLeft;
-    userProfile.roster = roster;
     // The player's account picks up "approved" from this roster the next time they sign in.
     window.omToast?.(`${p.name} added to your roster.`, 'ok');
 };
 
-window.rejectPlayerRequest = async (teamUid, index, playerEmail) => {
-    if (!userProfile || !userProfile.pendingRequests) return;
+window.rejectPlayerRequest = async (index) => {
+    const club = Clubs.current(), p = club?.pendingRequests?.[index];
+    if (!p) return;
     if (!confirm("Are you sure you want to reject this request?")) return;
 
-    const pendingLeft = userProfile.pendingRequests.filter((_, i) => i !== index);
     try {
-        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), {
-            pendingRequests: pendingLeft
-        }, { merge: true });
-        userProfile.pendingRequests = pendingLeft;
+        await Clubs.change(club.uid, c => ({ pendingRequests: c.pendingRequests.filter(r => !sameRequest(r, p)) }));
         // The player's account shows "rejected" the next time they sign in.
     } catch (e) {
         console.error('Reject failed', e);
@@ -596,8 +664,8 @@ window.rejectPlayerRequest = async (teamUid, index, playerEmail) => {
 };
 
 window.editRosterPlayer = (index) => {
-    if (!userProfile || !userProfile.roster) return;
-    const p = userProfile.roster[index];
+    const p = Clubs.current()?.roster?.[index];
+    if (!p) return;
     const parts = p.name.split(' ');
 
     document.getElementById('new-roster-fname').value = parts[0] || '';
@@ -608,18 +676,21 @@ window.editRosterPlayer = (index) => {
 
     const btn = document.getElementById('add-to-roster-btn');
     btn.textContent = "Update Player";
-    btn.dataset.editIndex = index;
+    editingAthlete = { ...p };
     window.scrollTo({ top: document.getElementById('new-roster-fname').offsetTop - 100, behavior: 'smooth' });
 };
 
 window.deleteRosterPlayer = async (index) => {
-    if (!userProfile || !userProfile.roster) return;
-    if (!confirm(`Are you sure you want to remove ${userProfile.roster[index].name} from your roster?`)) return;
+    const club = Clubs.current(), p = club?.roster?.[index];
+    if (!p) return;
+    if (!confirm(`Are you sure you want to remove ${p.name} from your roster?`)) return;
 
-    const rosterLeft = userProfile.roster.filter((_, i) => i !== index);
     try {
-        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: rosterLeft }, { merge: true });
-        userProfile.roster = rosterLeft;
+        await Clubs.change(club.uid, c => {
+            const at = c.roster.findIndex(a => Clubs.samePerson(a, p)); // one entry, even if a name is listed twice
+            return at < 0 ? null : { roster: c.roster.filter((_, i) => i !== at) };
+        });
+        if (editingAthlete && Clubs.samePerson(editingAthlete, p)) editingAthlete = null;
         // The player's account shows "removed" the next time they sign in.
     } catch (e) {
         alert("The player was not removed. Check your connection and try again.");
@@ -1851,13 +1922,16 @@ const updateProfileFormVisibility = () => {
     document.getElementById('save-profile-btn').classList.remove('hidden');
 
     const isCoachOrPlayer = role === 'coach' || role === 'player';
-    const isTeam = role === 'team';
+    const isTeam = role === 'team'; // a club made before clubs were run by coaches
+    document.querySelectorAll('.prof-player-only').forEach(el => el.classList.toggle('hidden', role !== 'player'));
 
     document.getElementById('prof-team-name-wrapper').classList.toggle('hidden', !isTeam);
     document.getElementById('prof-person-name-wrapper').classList.toggle('hidden', isTeam);
 
     document.querySelectorAll('.prof-coach-player-only').forEach(el => el.classList.toggle('hidden', !isCoachOrPlayer));
     document.querySelectorAll('.prof-team-only').forEach(el => el.classList.toggle('hidden', !isTeam));
+    // Asked once, at sign-up. Later it is in the player's own record ("Add a player ID").
+    document.getElementById('prof-player-id-wrapper').classList.toggle('hidden', role !== 'player' || !!userProfile?.role);
     document.getElementById('prof-consent').classList.remove('hidden');
     updateGuardianFields();
 };
@@ -1957,10 +2031,12 @@ function loadLocationData(country, state, district) {
     fill('district', country === 'India' ? DISTRICTS[state] : null, district, 'Choose a district');
 }
 
-/** Association types are in the account type list only for an account the admin gave that role. */
+/** Association types are in the account type list only for an account the admin gave that role, and
+ *  "Club" only for a club that had its own login before coaches ran clubs. */
 function syncOfficialOption(role) {
     const select = document.getElementById('profile-role');
-    [...select.options].filter(o => OFFICIAL_ROLES.includes(o.value)).forEach(o => o.remove());
+    [...select.options].filter(o => OFFICIAL_ROLES.includes(o.value) || o.value === 'team').forEach(o => o.remove());
+    if (role === 'team') select.add(new Option('Club', 'team'));
     if (OFFICIAL_ROLES.includes(role)) select.add(new Option(`${Hub.ROLE_LABEL[role]} (assigned by admin)`, role));
 }
 
@@ -2012,7 +2088,8 @@ async function loadProfileForEditing() {
                 }
             });
 
-            if (matchedPlayer) {
+            if (preRegisteredClub) document.getElementById('profile-role').value = 'coach';
+            else if (matchedPlayer) {
                 document.getElementById('profile-role').value = 'player';
                 document.getElementById('prof-fname').value = matchedPlayer.fname || matchedPlayer.name.split(' ')[0] || '';
                 document.getElementById('prof-lname').value = matchedPlayer.lname || matchedPlayer.name.split(' ').slice(1).join(' ') || '';
@@ -2150,7 +2227,7 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
     const val = (id) => document.getElementById(id).value.trim();
     const missing = (role === 'team' ? [['prof-team-name', 'the club or team name']]
         : isPerson ? [['prof-fname', 'your first name'], ['prof-fathername', "your father's name"], ['prof-lname', 'your last name'],
-            ['prof-gender', 'your gender'], ['prof-dob', 'your date of birth'], ['prof-team-select', 'your team']] : [])
+            ['prof-gender', 'your gender'], ['prof-dob', 'your date of birth'], ...(role === 'player' ? [['prof-team-select', 'your club']] : [])] : [])
         .find(([id]) => !val(id));
     if (missing) { showError(`Fill in ${missing[1]}.`, missing[0]); return; }
     if (!OFFICIAL_ROLES.includes(role)) {
@@ -2167,6 +2244,12 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
     profileData.consent = consent;
 
     if (isPerson) {
+        profileData.dob = document.getElementById('prof-dob').value;
+        profileData.gender = document.getElementById('prof-gender').value;
+        profileData.mobile = document.getElementById('prof-mobile').value.trim();
+    }
+    // A coach's club is on the club page, not in the profile.
+    if (role === 'player') {
         let team = document.getElementById('prof-team-select').value;
         if (team === 'Other') {
             team = 'No-Team-Selected';
@@ -2181,9 +2264,6 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
             }
         }
 
-        profileData.dob = document.getElementById('prof-dob').value;
-        profileData.gender = document.getElementById('prof-gender').value;
-        profileData.mobile = document.getElementById('prof-mobile').value.trim();
         profileData.team = team;
 
         if (team && team !== 'No-Team-Selected' && team !== 'Other') {
@@ -2214,10 +2294,7 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
         if (userProfile && userProfile.omId) {
             profileData.omId = userProfile.omId;
         } else {
-            const sStr = (state || 'XX').substring(0, 2).toUpperCase();
-            const dStr = (district || 'XXX').substring(0, 3).toUpperCase();
-            const alphanumeric = Math.random().toString(36).substring(2, 6).toUpperCase();
-            profileData.omId = `OM-${sStr}-${dStr}-${alphanumeric}`;
+            profileData.omId = PlayerIds.newOmId(state, district);
         }
     }
     
@@ -2239,10 +2316,28 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
         }
         userProfile = userProfile ? { ...userProfile, ...profileData } : profileData;
 
-        if (role === 'player' || role === 'coach') {
+        // The ID is checked against the profile just saved.
+        const typedId = role === 'player' && document.getElementById('prof-player-id').value.trim();
+        if (typedId) {
+            try {
+                await claimPlayerId(typedId);
+                Object.assign(profileData, { team: userProfile.team, teamStatus: userProfile.teamStatus });
+                document.getElementById('prof-player-id').value = '';
+            } catch (e) {
+                console.warn('Player ID', e.message);
+                lastProfileSaveAt = Date.now();
+                await ownPlayerId();
+                await syncPlayerProfileToRoster(profileData, currentUser.email);
+                showError(`Your profile is saved, but the player ID was not added. ${e.message}`, 'prof-player-id');
+                return;
+            }
+        }
+
+        if (role === 'player') {
+            await ownPlayerId(); // no club ID typed: the player gets their own
             await syncPlayerProfileToRoster(profileData, currentUser.email);
-            // Fallback Global Push in case roster sync failed/was pending
-            await window.autoSyncPlayerGlobals(currentUser.email, profileData.name, profileData.team);
+            // Only a club can approve a player: while the request waits, or without a club, nothing is linked.
+            if (userProfile.teamStatus === 'approved') await window.autoSyncPlayerGlobals(currentUser.email, profileData.name, profileData.team);
         }
 
         updateAuthUI(currentUser);
@@ -2250,6 +2345,18 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
 
         succEl.classList.remove('hidden');
         window.omToast?.('Profile saved.', 'ok');
+        if (role === 'coach') {
+            await Clubs.ready();
+            // A club the admin set up in advance has no place yet: it takes the head coach's.
+            const bare = Clubs.all().filter(c => Clubs.isHead(c) && c.uid !== currentUser.uid && !c.state);
+            for (const c of bare) await Clubs.change(c.uid, () => ({ country, state, district, headCoachName: profileData.name })).catch(e => console.warn('Club place', e));
+            if (!Clubs.current()) { // next step for a new coach: the club
+                entryNeedsClub = entryNeedsClub || registerCompId;
+                await loadProfileForEditing();
+                document.getElementById('user-dashboard-area').scrollIntoView({ block: 'start' });
+                return;
+            }
+        }
         setTimeout(() => {
             if (registerCompId) {
                 checkRegistrationAccess(registerCompId);
@@ -2275,15 +2382,22 @@ async function renderUserDashboard() {
     const content = document.getElementById('user-dash-content');
     area.classList.remove('hidden');
 
-    if (userProfile.role === 'team') {
-        const roster = userProfile.roster || [];
-        document.getElementById('user-dash-title').textContent = "My Team Roster";
-
+    if (userProfile.role === 'team' || userProfile.role === 'coach') {
+        document.getElementById('user-dash-title').textContent = 'My club';
+        await Clubs.ready();
         let registeredEmails = [];
         try {
             const usersSnap = await getDocs(query(collection(db, `/artifacts/${__app_id}/public/data/users`), where("role", "in", ["player", "coach"])));
             registeredEmails = usersSnap.docs.map(d => d.data().email?.toLowerCase()).filter(Boolean);
         } catch (e) { }
+        if (!userProfile || !currentUser) return; // signed out meanwhile
+        const club = Clubs.current(); // read after the waits above, so a slow page never shows an older roster
+        if (!club) {
+            // A club search in progress stays on screen.
+            if (!document.getElementById('club-setup') || !content.contains(document.activeElement)) content.innerHTML = Clubs.noClubHtml();
+            return;
+        }
+        const roster = club.roster || [];
 
         let rosterHtml = `
             <div class="mb-8 bg-blue-50 border border-blue-200 p-5 rounded-2xl">
@@ -2302,11 +2416,11 @@ async function renderUserDashboard() {
                     <button id="add-to-roster-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2.5 rounded-lg transition-colors">Add to Team</button>
                 </div>
                 <p id="roster-error" role="alert" class="text-xs text-red-500 mt-2 font-bold hidden"></p>
-                <p class="om-fine mt-2">Add athletes only with their permission, and a parent or guardian's if they are under 18.</p>
+                <p class="om-fine mt-2">Their player ID is made automatically. Add athletes only with their permission, and a parent or guardian's if they are under 18.</p>
             </div>
-        `;
+        ` + Clubs.addByIdHtml();
 
-        const pending = userProfile.pendingRequests || [];
+        const pending = club.pendingRequests || [];
         if (pending.length > 0) {
             rosterHtml += `
                 <div class="mb-8 border border-amber-200 rounded-xl shadow-sm bg-white overflow-hidden">
@@ -2321,13 +2435,13 @@ async function renderUserDashboard() {
                         <tbody class="divide-y divide-amber-100/50">
                             ${pending.map((a, idx) => `
                                 <tr class="hover:bg-amber-50/30 transition-colors">
-                                    <td class="px-4 py-3 font-bold text-slate-800">${a.name}</td>
+                                    <td class="px-4 py-3 font-bold text-slate-800">${a.name}${PlayerIds.rosterPlace(roster, a) > -1 ? '<span class="om-meta">Already on your roster. Approve to link their account.</span>' : ''}</td>
                                     <td class="px-4 py-3 text-slate-600">${a.gender || 'Boys'}</td>
                                     <td class="px-4 py-3 text-slate-600">${a.dob}</td>
                                     <td class="px-4 py-3 text-slate-600">${a.email || '<span class="text-slate-400 italic text-xs">No Email</span>'}</td>
                                     <td class="px-4 py-3 text-right">
-                                        <button onclick="approvePlayerRequest('${currentUser.uid}', ${idx}, '${a.email}')" class="text-emerald-600 hover:text-emerald-800 font-bold px-2 text-xs">Approve</button>
-                                        <button onclick="rejectPlayerRequest('${currentUser.uid}', ${idx}, '${a.email}')" class="text-red-500 hover:text-red-700 font-bold px-2 text-xs">Reject</button>
+                                        <button onclick="approvePlayerRequest(${idx})" class="text-emerald-600 hover:text-emerald-800 font-bold px-2 text-xs">Approve</button>
+                                        <button onclick="rejectPlayerRequest(${idx})" class="text-red-500 hover:text-red-700 font-bold px-2 text-xs">Reject</button>
                                     </td>
                                 </tr>
                             `).join('')}
@@ -2344,14 +2458,14 @@ async function renderUserDashboard() {
                 <div class="overflow-x-auto border border-slate-200 rounded-xl shadow-sm bg-white">
                     <table class="w-full text-sm text-left">
                         <thead class="text-xs font-bold uppercase bg-slate-50 text-slate-500 border-b border-slate-200">
-                            <tr><th class="px-4 py-3">Name</th><th class="px-4 py-3">Gender</th><th class="px-4 py-3">DOB</th><th class="px-4 py-3">Email Account</th><th class="px-4 py-3 text-right">Actions</th></tr>
+                            <tr><th class="px-4 py-3">Name</th><th class="px-4 py-3">Gender</th><th class="px-4 py-3">DOB</th><th class="px-4 py-3">Player ID</th><th class="px-4 py-3">Email Account</th><th class="px-4 py-3 text-right">Actions</th></tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100">
                             ${roster.map((a, idx) => {
                 const isSynced = a.email && registeredEmails.includes(a.email.toLowerCase());
                 const syncBadge = isSynced
                     ? '<span class="ml-2 bg-emerald-100 text-emerald-700 border border-emerald-200 text-[9px] font-black px-1.5 py-0.5 rounded uppercase tracking-wider">Synced</span>'
-                    : '<span class="ml-2 bg-slate-100 text-slate-500 border border-slate-200 text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider">Unsynced</span>';
+                    : '<span data-unsynced class="ml-2 bg-slate-100 text-slate-500 border border-slate-200 text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider">Unsynced</span>';
                 return `
                                 <tr class="hover:bg-slate-50 transition-colors">
                                     <td class="px-4 py-3 font-bold text-slate-800 flex items-center">
@@ -2359,6 +2473,7 @@ async function renderUserDashboard() {
                                     </td>
                                     <td class="px-4 py-3 text-slate-600">${a.gender || 'Boys'}</td>
                                     <td class="px-4 py-3 text-slate-600">${a.dob}</td>
+                                    <td class="px-4 py-3" data-pid-row="${idx}">${PlayerIds.idCell(a, null)}</td>
                                     <td class="px-4 py-3 text-slate-600">${a.email || '<span class="text-slate-400 italic text-xs">No Email</span>'}</td>
                                     <td class="px-4 py-3 text-right">
                                         <button onclick="editRosterPlayer(${idx})" class="text-blue-600 hover:text-blue-800 font-bold px-2 text-xs">Edit</button>
@@ -2379,7 +2494,7 @@ async function renderUserDashboard() {
         `;
 
         const teamCompsMap = {};
-        const profTeam = normalizeString(userProfile.name);
+        const profTeam = normalizeString(club.name);
 
         competitions.forEach(c => {
             if (!c.allAthletes) return;
@@ -2447,8 +2562,18 @@ async function renderUserDashboard() {
         }
         teamCompsHtml += `</div>`;
 
-        content.innerHTML = '<div id="team-link-requests"></div>' + rosterHtml + teamCompsHtml;
-        Accounts.loadLinkRequests({ teamName: userProfile.name }).then(reqs => {
+        const idHelp = roster.length ? '<p class="om-fine mb-3">Every athlete has a player ID, made automatically. Use “Copy for player” to send it to them privately. When they sign up with the same name and date of birth, their past results move to their account.</p>' : '';
+        // Saving a new ID redraws this page a moment later: keep what is being typed for the next athlete.
+        const typing = document.getElementById('club-setup') ? [] : [...content.querySelectorAll('input[id], select[id]:not([data-club-switch]), textarea[id]')].map(f => [f.id, f.value]);
+        const opened = [...content.querySelectorAll('details[open][id]')].map(d => d.id);
+        const focused = content.contains(document.activeElement) ? document.activeElement.id : '';
+        content.innerHTML = Clubs.headerHtml(club) + '<div id="team-link-requests"></div>' + rosterHtml + idHelp + Clubs.accessHtml(club) + teamCompsHtml;
+        typing.forEach(([id, v]) => { const f = document.getElementById(id); if (f) f.value = v; });
+        opened.forEach(id => { const d = document.getElementById(id); if (d) d.open = true; });
+        if (editingAthlete) document.getElementById('add-to-roster-btn').textContent = 'Update Player';
+        if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
+        Clubs.fillIds(content, club.uid, roster);
+        Accounts.loadLinkRequests({ teamName: club.name }).then(reqs => {
             const slot = document.getElementById('team-link-requests');
             if (slot) slot.innerHTML = Accounts.renderRequestsHtml(reqs);
         }).catch(e => console.warn('link requests', e.message));
@@ -2502,14 +2627,23 @@ async function renderUserDashboard() {
         document.getElementById('user-dash-title').textContent = "My Record";
 
         // --- Accounts engine: hard links only, medals derived from official results ---
+        await PlayerIds.loadMine().catch(e => console.warn('player ids', e.message));
+        if (userProfile && !PlayerIds.claimedIds().length) await ownPlayerId(); // signed up before players got their own ID
+        if (!userProfile || !currentUser) return; // signed out meanwhile
+        const canShare = PlayerIds.claimedIds().some(d => d.omId === userProfile.omId);
         const keys = Accounts.accountKeys(currentUser, userProfile);
         const record = Accounts.playerRecord(competitions, keys);
         const suggestions = Accounts.findSuggestions(competitions, keys);
-        const idLine = userProfile.omId ? `<div class="om-idcard"><span class="om-label">OneMallakhamb ID</span><span class="om-idcard__id">${userProfile.omId}</span></div>` : '';
+        const idLine = userProfile.omId ? `<div class="om-idcard"><span class="om-label">OneMallakhamb ID</span><span class="om-idcard__id">${userProfile.omId}</span></div>${canShare ? `<p class="om-fine mb-6">${userProfile.teamStatus === 'approved' ? 'Your account is linked to your club. Share this ID only with your coach.' : 'This ID was made for you. Send it only to your coach: when they type it on their club page, you join the club with this account.'}</p>` : ''}` : '';
 
+        paintPlayerStats = () => {
+            const slot = document.getElementById('player-stats');
+            if (slot) slot.innerHTML = Stats.renderStatsHtml(record, competitions, userProfile);
+        };
         let foundHtml = '';
         const paint = (myRequests = []) => {
-            content.innerHTML = activeBanner + idLine + Accounts.renderRecordHtml(record, suggestions, { requests: myRequests });
+            content.innerHTML = activeBanner + idLine + '<div id="player-stats"></div>' + Accounts.renderRecordHtml(record, suggestions, { requests: myRequests });
+            paintPlayerStats();
             const slot = document.getElementById('om-found-placeholders');
             if (slot) slot.innerHTML = foundHtml;
         };
@@ -2749,6 +2883,19 @@ window.checkRegistrationAccess = async function(compId) {
         return;
     }
 
+    entryCompId = compId;
+    await Clubs.ready();
+    if (!currentUser || !userProfile) return; // signed out meanwhile
+    if (['team', 'coach'].includes(userProfile.role) && !Clubs.current()) {
+        entryNeedsClub = compId; // the entry opens by itself once there is a club
+        document.getElementById('main-header').style.display = '';
+        switchPage('profile');
+        await loadProfileForEditing();
+        window.omToast?.('Create your club first, or ask to join one. Your entry opens after that.', 'ok');
+        return;
+    }
+    entryNeedsClub = null;
+
     await loadPublicRegistration(compId);
 }
 
@@ -2804,7 +2951,8 @@ async function loadPublicRegistration(compId) {
         document.getElementById('reg-comp-meta').textContent = `Academic Year: ${config.academicYear} • Live Registration`;
 
         const clubInput = document.getElementById('reg-club-name');
-        clubInput.value = userProfile.name || '';
+        clubInput.value = clubOrMe().name || '';
+        document.getElementById('reg-club-switch').innerHTML = Clubs.switcherHtml('reg-club-pick');
         if (['district_admin', 'state_admin', 'national_admin', 'admin'].includes(userProfile.role)) {
             clubInput.readOnly = false;
             clubInput.classList.remove('cursor-not-allowed', 'bg-slate-50', 'dark:bg-slate-900');
@@ -2864,10 +3012,11 @@ async function loadPublicRegistration(compId) {
             buildPublicFormGroups({ ...config, groups: activeGroups }, comp.competitionSettings.teamSize || 6);
 
             try {
-                // Only this account's own entries are readable (the rules require submittedBy == you).
-                const regQ = query(collection(db, `/artifacts/${__app_id}/public/data/registrations`), where("competitionId", "==", compId), where("submittedBy", "==", currentUser.uid));
-                const myClubs = new Set([userProfile.name || '', userProfile.typedName || userProfile.name || ''].map(clubCaps));
-                const regDocs = (await getDocs(regQ)).docs.filter(d => myClubs.has(clubCaps(d.data().clubName)));
+                // Readable: this account's own entries, and those any coach sent for the club.
+                const club = Clubs.current(), regs = collection(db, `/artifacts/${__app_id}/public/data/registrations`), here = where("competitionId", "==", compId);
+                const sent = await Promise.all([where("submittedBy", "==", currentUser.uid), ...(club ? [where("clubUid", "==", club.uid)] : [])].map(w => getDocs(query(regs, here, w))));
+                const me = clubOrMe(), myClubs = new Set([me.name || '', me.typedName || me.name || ''].map(clubCaps));
+                const regDocs = [...new Map(sent.flatMap(s => s.docs).map(d => [d.id, d])).values()].filter(d => myClubs.has(clubCaps(d.data().clubName)));
 
                 if (regDocs.length) {
                     let latestReg = null;
@@ -3113,7 +3262,7 @@ window.renderLobbyDashboard = function() {
     const type = document.getElementById('filter-dash-type').value;
     
     if (viewMode === 'team-roster') {
-        const roster = userProfile?.roster || [];
+        const roster = clubOrMe()?.roster || [];
         if (roster.length === 0) {
             content.innerHTML = `<p class="text-center text-slate-500 py-10">No athletes in roster.</p>`;
             return;
@@ -3169,7 +3318,7 @@ window.renderLobbyDashboard = function() {
     if (viewMode === 'team-history') {
         let hasData = false;
         matchedComps.forEach(comp => {
-            const teamAthletes = (comp.allAthletes || []).filter(a => (a.team || '').startsWith(userProfile?.name || ''));
+            const teamAthletes = (comp.allAthletes || []).filter(a => (a.team || '').startsWith(clubOrMe()?.name || ''));
             if (teamAthletes.length > 0) {
                 hasData = true;
                 const ranks = computeCompetitionRanks(comp);
@@ -3183,7 +3332,7 @@ window.renderLobbyDashboard = function() {
         const upcomingComps = matchedComps.filter(c => (c.endDate || c.competitionSettings?.endDate || c.date || '') >= today);
         
         upcomingComps.forEach(comp => {
-            const teamAthletes = (comp.allAthletes || []).filter(a => (a.team || '').toLowerCase().startsWith((userProfile?.name || '').toLowerCase()));
+            const teamAthletes = (comp.allAthletes || []).filter(a => (a.team || '').toLowerCase().startsWith((clubOrMe()?.name || '').toLowerCase()));
             if (teamAthletes.length > 0) {
                 hasData = true;
                 let cHtml = `<div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden mb-6">
@@ -3254,11 +3403,11 @@ window.addTeamBlock = function (btn, teamSize, configIndex) {
     let rosterCount = 0;
     let eligibleRosterOptions = '';
 
-    const hasRoster = userProfile && userProfile.roster && userProfile.roster.length > 0;
+    const clubRoster = clubOrMe()?.roster || [], hasRoster = clubRoster.length > 0;
 
     if (hasRoster) {
         eligibleRosterOptions += '<option value="" disabled selected>Select from Roster...</option>';
-        userProfile.roster.forEach(player => {
+        clubRoster.forEach(player => {
             const valRes = validatePlayerAge(player.dob, config.academicYear, groupRule);
             const isGenderMatch = !groupRule.gender || player.gender === groupRule.gender || !player.gender;
 
@@ -3433,7 +3582,7 @@ function buildPublicFormGroups(config, teamSize) {
 }
 
 function populateRegistrationForm(athletes, groups, teamSize) {
-    const clubName = userProfile.name || '';
+    const clubName = clubOrMe().name || '';
     
     document.querySelectorAll('.reg-public-group').forEach(groupContainer => {
         const gIndex = groupContainer.dataset.gidx;
@@ -3595,6 +3744,26 @@ async function submitRegistration(compId, config, groups) {
         btn.disabled = true;
         btn.textContent = "Sending…";
 
+        // A club's athletes go on its roster first, so each entry can carry the mark that links it to the
+        // athlete's player ID. If this fails, the entry is still sent.
+        const club = Clubs.current();
+        if (club) {
+            try {
+                const saved = await Clubs.change(club.uid, c => {
+                    const roster = [...c.roster];
+                    athletesToSubmit.forEach(ath => {
+                        if (!roster.some(a => Clubs.samePerson(a, ath))) roster.push({ name: ath.name, dob: ath.dob, gender: ath.gender || 'Boys', addedAt: Date.now() });
+                    });
+                    return { roster };
+                });
+                const ids = await PlayerIds.syncIds(club.uid);
+                athletesToSubmit.forEach(ath => {
+                    const d = saved.roster.find(a => a.pid && Clubs.samePerson(a, ath)) || ids.find(x => x.dob === ath.dob && x.name.toLowerCase() === ath.name.toLowerCase());
+                    if (d) ath.pid = d.pid;
+                });
+            } catch (e) { console.error('Roster or player IDs not updated', e); }
+        }
+
         await addDoc(collection(db, `/artifacts/${__app_id}/public/data/registrations`), {
             competitionId: compId,
             clubName: clubName,
@@ -3602,28 +3771,12 @@ async function submitRegistration(compId, config, groups) {
             athletes: athletesToSubmit,
             submittedAt: serverTimestamp(),
             submittedBy: currentUser.uid,
+            ...(club && { clubUid: club.uid }), // the club's other coaches can open and correct it
             consent: { version: CONSENT_VERSION, at: Date.now(), by: currentUser.uid }
         });
 
         // Clubs never write into the competition itself: the organiser imports
         // registrations from the dashboard ("Import entries"), see importRegistrations().
-
-        if (userProfile && userProfile.role === 'team') {
-            const updatedRoster = userProfile.roster || [];
-            athletesToSubmit.forEach(ath => {
-                const exists = updatedRoster.find(a => a.name.toLowerCase() === ath.name.toLowerCase() && a.dob === ath.dob);
-                if (!exists) {
-                    updatedRoster.push({
-                        name: ath.name,
-                        dob: ath.dob,
-                        gender: ath.gender,
-                        addedAt: Date.now()
-                    });
-                }
-            });
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: updatedRoster }, { merge: true });
-            userProfile.roster = updatedRoster;
-        }
 
         document.getElementById('reg-form-container').classList.add('hidden');
         document.getElementById('reg-form-success').classList.remove('hidden');
@@ -3693,7 +3846,8 @@ async function importRegistrations() {
             (reg.athletes || []).forEach(a => {
                 if (existing.has(key(a))) { skipped++; return; }
                 const entry = { id: newAthleteId(), name: a.name, team: a.team, agegroup: a.agegroup, gender: a.gender, scores: { comp1: {}, comp2: {}, comp3: {} }, fromRegistration: reg.id, fromClub: reg.clubName };
-                // Competition files are public, so no email or date of birth goes in.
+                // Competition files are public, so no email, date of birth or player ID goes in. `pid` only links.
+                if (typeof a.pid === 'string') entry.pid = a.pid.slice(0, 40);
                 if (isInv) { entry.apparatus = a.apparatus; entry['best-championship'] = 'No'; }
                 list.push(entry);
                 existing.add(key(a));
@@ -3773,7 +3927,7 @@ async function loadAdminTeams() {
     const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
     const qT = query(usersRef, where("role", "==", "team"));
     const snap = await getDocs(qT);
-    adminTeamsList = snap.docs.map(d => tidyUser({ uid: d.id, ...d.data() })).filter(d => !d.isVirtual && d.email);
+    adminTeamsList = snap.docs.map(d => tidyUser({ uid: d.id, ...d.data() })).filter(d => !d.isVirtual && (d.email || d.headEmail)); // a club run by coaches has no email of its own
 
 
 
@@ -3781,7 +3935,7 @@ async function loadAdminTeams() {
     tbody.innerHTML = adminTeamsList.map(t => `
         <tr>
             <td class="px-4 py-3 font-bold">${t.name} ${t.isVirtual ? '<span class="ml-2 bg-slate-100 text-slate-500 text-[9px] px-1.5 py-0.5 rounded uppercase font-bold border border-slate-200">CSV Only</span>' : ''}</td>
-            <td class="px-4 py-3 text-slate-500">${t.email || '<span class="italic text-slate-400">None</span>'}</td>
+            <td class="px-4 py-3 text-slate-500">${Clubs.headEmail(t) || '<span class="italic text-slate-400">None</span>'}</td>
             <td class="px-4 py-3 text-center">${(t.roster || []).length}</td>
             <td class="px-4 py-3 text-right">
                 <button class="edit-admin-team-btn text-indigo-600 font-bold mr-2" data-uid="${t.uid}">Edit</button>
@@ -4701,7 +4855,8 @@ function updateAuthUI(user) {
         logoutBtn.classList.remove('hidden');
         profileBtn.classList.remove('hidden');
 
-        if (userProfile && userProfile.role === 'team') {
+        Clubs.watch();
+        if (Clubs.current()) {
             createCompBtn.classList.remove('hidden');
             document.getElementById('lobby-action-buttons')?.classList.remove('hidden');
             document.getElementById('btn-team-upcoming')?.classList.remove('hidden');
@@ -4722,7 +4877,7 @@ function updateAuthUI(user) {
         }
         // Legacy quick-action row is replaced by the role desk (hub.js); keep it hidden.
         document.getElementById('lobby-action-buttons')?.classList.add('hidden');
-        profileBtn.textContent = userProfile && OFFICIAL_ROLES.includes(userProfile.role) ? 'Profile' : (userProfile?.role === 'team' ? 'My Club' : 'My Record');
+        profileBtn.textContent = userProfile && OFFICIAL_ROLES.includes(userProfile.role) ? 'Profile' : (['team', 'coach'].includes(userProfile?.role) ? 'My Club' : 'My Record');
 
         if (user.email === ADMIN_EMAIL) {
             document.body.classList.add('is-admin');
@@ -4739,6 +4894,7 @@ function updateAuthUI(user) {
             refreshAllCalculationsAndDisplays();
         }
     } else {
+        Clubs.watch(); // stops following the last person's clubs
         userEmailSpan.textContent = 'Guest';
         loginBtn.classList.remove('hidden');
         logoutBtn.classList.add('hidden');
@@ -4781,8 +4937,12 @@ async function initializeAppWithAuth() {
         getProfile: () => userProfile,
         getCompetitions: () => competitions,
         isAdmin: () => !!currentUser && currentUser.email === ADMIN_EMAIL,
-        onChange: () => renderUserDashboard()
+        onChange: () => renderUserDashboard(),
+        getClaimedIds: PlayerIds.claimedIds,
+        getClubUid: () => Clubs.current()?.uid,
+        claimId: claimPlayerId
     });
+    initPlayerTools();
     Scorebook.initScorebook({
         db, appId: __app_id,
         getUser: () => currentUser,
@@ -4843,55 +5003,38 @@ async function initializeAppWithAuth() {
                         const userDocRef = doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid);
                         const userDocSnap = await getDoc(userDocRef);
 
-                        let mergedRoster = userDocSnap.exists() ? (userDocSnap.data().roster || []) : [];
-
-                        preRegData.roster.forEach(newPlayer => {
-                            if (!mergedRoster.find(p => p.name.toLowerCase() === newPlayer.name.toLowerCase())) {
-                                mergedRoster.push(newPlayer);
-                            }
-                        });
-
-                        const updateData = {
-                            role: 'team',
-                            team: clubCaps(preRegData.teamName),
-                            name: clubCaps(preRegData.teamName),
-                            roster: mergedRoster,
-                            email: user.email
-                        };
-
-                        await setDoc(userDocRef, updateData, { merge: true });
-                        await deleteDoc(preRegRef);
+                        const own = userDocSnap.exists() ? userDocSnap.data() : {};
+                        if (own.role === 'team' && clubCaps(own.name) === clubCaps(preRegData.teamName)) {
+                            const mergedRoster = own.roster || [];
+                            (preRegData.roster || []).forEach(newPlayer => {
+                                if (!mergedRoster.find(p => p.name.toLowerCase() === newPlayer.name.toLowerCase())) {
+                                    mergedRoster.push(newPlayer);
+                                }
+                            });
+                            await setDoc(userDocRef, { roster: mergedRoster }, { merge: true });
+                            await deleteDoc(preRegRef);
+                        } else if (own.role !== 'player' && !(await teamDocsNamed(preRegData.teamName)).length) {
+                            // The admin set this club up for its coach: it becomes a club they run.
+                            await Clubs.create(preRegData.teamName, preRegData.roster || []);
+                            await deleteDoc(preRegRef);
+                            preRegisteredClub = !own.role;
+                        }
                     }
 
-                    // --- MIGRATION FOR ORPHANED CSV/ADMIN TEAMS ---
+                    // A profile the admin made for this email before they signed up. (A club made for them is
+                    // not copied: they run it as a coach, see clubs.js.)
                     const usersRef = collection(db, `/artifacts/${__app_id}/public/data/users`);
                     const qEmail = query(usersRef, where("email", "==", emailForSync));
                     const emailSnap = await getDocs(qEmail);
 
                     if (!emailSnap.empty) {
-                        const matchedDocs = emailSnap.docs.filter(d => d.id !== user.uid);
+                        const matchedDocs = emailSnap.docs.filter(d => d.id !== user.uid && d.data().role !== 'team');
                         for (const matchedDoc of matchedDocs) {
                             const dataToMove = matchedDoc.data();
 
                             const realUserDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid));
-                            if (realUserDoc.exists()) {
-                                const realData = realUserDoc.data();
-                                const mergedRoster = [...(realData.roster || []), ...(dataToMove.roster || [])];
-                                const mergedPending = [...(realData.pendingRequests || []), ...(dataToMove.pendingRequests || [])];
-
-                                const uniqueRoster = Array.from(new Map(mergedRoster.map(item => [(item.name || '').toLowerCase(), item])).values());
-                                const uniquePending = Array.from(new Map(mergedPending.map(item => [(item.name || '').toLowerCase(), item])).values());
-
-                                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), {
-                                    ...realData,
-                                    ...dataToMove,
-                                    roster: uniqueRoster,
-                                    pendingRequests: uniquePending,
-                                    role: 'team'
-                                }, { merge: true });
-                            } else {
-                                await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), dataToMove, { merge: true });
-                            }
+                            if (realUserDoc.exists()) continue; // their own profile stands
+                            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), dataToMove, { merge: true });
 
                             await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, matchedDoc.id));
                         }
@@ -4917,7 +5060,7 @@ async function initializeAppWithAuth() {
                         }
                         loadingOverlay.style.display = 'none';
                     } else {
-                        if (userProfile.role === 'player' || userProfile.role === 'coach') {
+                        if (userProfile.role === 'player') {
                             autoLinkPlayerToTeam(user.email, user.uid, userProfile.team);
                         }
                         updateAuthUI(user);
@@ -5301,30 +5444,29 @@ document.body.addEventListener('click', async (e) => {
             return;
         }
 
-        const updatedRoster = userProfile.roster || [];
-        const isEdit = btn.dataset.editIndex !== undefined;
-
-        if (!isEdit) {
-            if (updatedRoster.find(a => a.name.toLowerCase() === name.toLowerCase() && a.dob === dob)) {
-                errEl.textContent = "Player already exists in roster.";
-                errEl.classList.remove('hidden');
-                return;
-            }
-            updatedRoster.push({ name, dob, gender, email, addedAt: Date.now() });
-            btn.textContent = "Adding...";
-        } else {
-            const idx = parseInt(btn.dataset.editIndex);
-            updatedRoster[idx].name = name;
-            updatedRoster[idx].dob = dob;
-            updatedRoster[idx].gender = gender;
-            updatedRoster[idx].email = email;
-            btn.textContent = "Updating...";
-            delete btn.dataset.editIndex;
-        }
+        const club = Clubs.current(), was = editingAthlete;
+        if (!club) return;
+        errEl.classList.add('hidden');
+        btn.textContent = was ? "Updating..." : "Adding...";
+        let problem = '';
 
         try {
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { roster: updatedRoster }, { merge: true });
-            await window.syncTeamRosterEmailsToCompetitions(userProfile.name, updatedRoster);
+            const saved = await Clubs.change(club.uid, c => {
+                const athlete = { name, dob, gender, email }, at = was ? c.roster.findIndex(a => Clubs.samePerson(a, was)) : -1;
+                problem = was && at < 0 ? 'This athlete is no longer on the roster.'
+                    : c.roster.some((a, i) => i !== at && a.name.toLowerCase() === name.toLowerCase() && a.dob === dob) ? 'Player already exists in roster.' : '';
+                if (problem) return null;
+                return { roster: at < 0 ? [...c.roster, { ...athlete, addedAt: Date.now() }] : c.roster.map((a, i) => (i === at ? { ...a, ...athlete } : a)) };
+            });
+            if (problem) {
+                document.getElementById('roster-error').textContent = problem;
+                document.getElementById('roster-error').classList.remove('hidden');
+                btn.textContent = was ? 'Update Player' : 'Add to Team';
+                return;
+            }
+            editingAthlete = null;
+            btn.textContent = 'Add to Team';
+            await window.syncTeamRosterEmailsToCompetitions(club.name, saved.roster);
 
             document.getElementById('new-roster-fname').value = '';
             document.getElementById('new-roster-lname').value = '';
@@ -5334,9 +5476,10 @@ document.body.addEventListener('click', async (e) => {
 
             // Re-render happens via onSnapshot in background
         } catch (e) {
-            errEl.textContent = "Error saving player.";
-            errEl.classList.remove('hidden');
-            btn.textContent = "Add to Team";
+            console.error('Roster', e);
+            document.getElementById('roster-error').textContent = "Not saved. Check your connection and try again.";
+            document.getElementById('roster-error').classList.remove('hidden');
+            btn.textContent = was ? 'Update Player' : 'Add to Team';
         }
         return;
     }
@@ -5394,6 +5537,7 @@ document.body.addEventListener('click', async (e) => {
         switchPage('profile');
         loadProfileForEditing();
     }
+    if (target.closest('#edit-profile-jump')) document.getElementById('profile-header-title').scrollIntoView({ block: 'center' });
 
     if (target.closest('#back-to-lobby-btn') || target.closest('#back-to-lobby-btn-setup') || target.closest('#back-to-lobby-btn-dash') || target.closest('.back-to-dashboard-btn')) {
         if (target.closest('#back-to-lobby-btn') || target.closest('#back-to-lobby-btn-setup') || target.closest('#back-to-lobby-btn-dash')) {
@@ -5405,7 +5549,7 @@ document.body.addEventListener('click', async (e) => {
     if (target.closest('#create-comp-btn')) {
         switchPage('setup');
         competitionNameInput.value = '';
-        organizerNameInput.value = userProfile?.name || '';
+        organizerNameInput.value = clubOrMe()?.name || '';
         document.getElementById('competition-start-date').value = '';
         document.getElementById('competition-end-date').value = '';
         organizerPasscodeInput.value = '';
@@ -6093,7 +6237,9 @@ document.body.addEventListener('click', async (e) => {
         if (t) {
             document.getElementById('admin-team-edit-title').textContent = `Edit Team: ${t.name}`;
             document.getElementById('admin-team-edit-name').value = t.name;
-            document.getElementById('admin-team-edit-email').value = t.email || '';
+            document.getElementById('admin-team-edit-email').value = Clubs.headEmail(t);
+            const others = t.coachEmails || [], asked = (t.coachRequests || []).map(r => r.email);
+            document.getElementById('admin-team-edit-help').textContent = ['The head coach runs the club and decides which other coaches have access.', others.length && `Other coaches: ${others.join(', ')}.`, asked.length && `Asked to join: ${asked.join(', ')}.`].filter(Boolean).join(' ');
             document.getElementById('admin-team-edit-email').dataset.uid = uid;
 
             const rosterUl = document.getElementById('admin-team-edit-roster');
@@ -6146,10 +6292,15 @@ document.body.addEventListener('click', async (e) => {
         }
 
         try {
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), { email: newEmail, name: newName, roster: updatedRoster }, { merge: true });
+            // A new head coach takes over: they leave the list of other coaches and of requests.
+            const newHead = newEmail && newEmail !== Clubs.headEmail(t) ? {
+                headEmail: newEmail, headCoachName: '',
+                coachEmails: (t.coachEmails || []).filter(x => x !== newEmail), coachRequests: (t.coachRequests || []).filter(r => (r.email || '').toLowerCase() !== newEmail)
+            } : {};
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), { ...newHead, name: newName, roster: updatedRoster }, { merge: true });
             const tIndex = adminTeamsList.findIndex(x => x.uid === uid);
             if (tIndex > -1) {
-                adminTeamsList[tIndex].email = newEmail;
+                Object.assign(adminTeamsList[tIndex], newHead);
                 adminTeamsList[tIndex].name = newName;
                 adminTeamsList[tIndex].roster = updatedRoster;
             }
@@ -6157,7 +6308,7 @@ document.body.addEventListener('click', async (e) => {
             document.getElementById('admin-teams-tbody').innerHTML = adminTeamsList.map(team => `
                 <tr>
                     <td class="px-4 py-3 font-bold">${team.name} ${team.isVirtual ? '<span class="ml-2 bg-slate-100 text-slate-500 text-[9px] px-1.5 py-0.5 rounded uppercase font-bold border border-slate-200">CSV Only</span>' : ''}</td>
-                    <td class="px-4 py-3 text-slate-500">${team.email || '<span class="italic text-slate-400">None</span>'}</td>
+                    <td class="px-4 py-3 text-slate-500">${Clubs.headEmail(team) || '<span class="italic text-slate-400">None</span>'}</td>
                     <td class="px-4 py-3 text-center">${(team.roster || []).length}</td>
                     <td class="px-4 py-3 text-right">
                          <button class="edit-admin-team-btn text-indigo-600 font-bold mr-2" data-uid="${team.uid}">Edit</button>
@@ -7352,7 +7503,7 @@ function configureSetupForRole() {
     if (title) title.textContent = rule.title || 'New competition';
     const note = document.getElementById('setup-role-note');
     if (note) {
-        const msg = r === 'team' ? 'Clubs can run Regular (invitational) competitions. Official federation, school and university events are run by district, state and national associations.'
+        const msg = ['team', 'coach'].includes(r) ? 'Clubs can run Regular (invitational) competitions. Official federation, school and university events are run by district, state and national associations.'
             : OFFICIAL_ROLES.includes(r) ? `As ${Hub.ROLE_LABEL[r].toLowerCase()} for ${Hub.jurisdictionOf(userProfile, r).title}, this competition will be listed as an official event in your territory.` : '';
         note.textContent = msg;
         note.classList.toggle('hidden', !msg);
@@ -7393,6 +7544,7 @@ function initHubContext() {
         getCompetitions: () => competitions,
         getUser: () => currentUser,
         getProfile: () => userProfile,
+        getClub: () => Clubs.current(),
         isAdmin: () => !!currentUser && currentUser.email === ADMIN_EMAIL,
         switchPage: (id) => switchPage(id),
         openComp: (id) => document.dispatchEvent(new CustomEvent('comp-card-click', { detail: id })),
@@ -7440,8 +7592,12 @@ if (registerCompId) {
         getProfile: () => userProfile,
         getCompetitions: () => competitions,
         isAdmin: () => !!currentUser && currentUser.email === ADMIN_EMAIL,
-        onChange: () => renderUserDashboard()
+        onChange: () => renderUserDashboard(),
+        getClaimedIds: PlayerIds.claimedIds,
+        getClubUid: () => Clubs.current()?.uid,
+        claimId: claimPlayerId
     });
+    initPlayerTools();
 
     switchPage('registration');
 
@@ -7567,6 +7723,8 @@ if (assignRoleBtn) {
         }
     });
 }
+
+document.getElementById('admin-cleanup-btn')?.addEventListener('click', openCleanup);
 
 // --- Audit Logs Logic ---
 const adminAuditBtn = document.getElementById('admin-audit-btn');

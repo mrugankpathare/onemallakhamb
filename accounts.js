@@ -56,7 +56,11 @@ export function accountKeys(user, profile) {
     const omIds = new Set();
     if (profile?.omId) omIds.add(profile.omId);
     (profile?.linkedOmIds || []).forEach(id => id && omIds.add(id));
+    const claimed = ctx?.getClaimedIds?.() || [];
     return {
+        // IDs the player claimed from a club: `pids` are exact, `vouched` is the club's word for name + club.
+        pids: new Set(claimed.map(d => d.pid).filter(Boolean)),
+        vouched: claimed.filter(d => d.team && !d.sharedName).flatMap(d => [d.team, ...(d.pastTeams || [])].map(t => ({ words: nameKey(d.name).split(' '), club: clubKey(t), girl: girlish(d.gender) }))),
         uid: user?.uid || null,
         email: (user?.email || profile?.email || '').toLowerCase() || null,
         omIds,
@@ -68,13 +72,30 @@ export function accountKeys(user, profile) {
     };
 }
 
+// "SAMTA KRIDA BHAVAN - B" and "Samta Krida Bhavan," are one club.
+const clubKey = (team) => {
+    let t = String(team || '').toUpperCase().trim();
+    for (let i = 0; i < 2; i++) t = t.replace(/\s*(?:[-–]\s*|\()?\b[A-Z]\)?$/, '').trim() || t;
+    return t.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+};
+const girlish = (g) => /^(g|f|w)/i.test(g || '');
+// Same club, same gender, and one name contains the other ("Rohan Patil", "Rohan Suresh Patil").
+const vouchedFor = (entry, keys) => {
+    if (!keys.vouched?.length || entry.pid || entry.email) return false;
+    const w = nameKey(entry.name).split(' ').filter(Boolean);
+    return w.length > 1 && keys.vouched.some(v => v.club === clubKey(entry.team) && v.girl === girlish(entry.gender)
+        && (w.every(x => v.words.includes(x)) || v.words.every(x => w.includes(x))));
+};
+
 // How (if at all) an entry belongs to this account.
 export function linkReason(entry, keys) {
     if (!entry || !keys?.uid) return null;
     if ((entry.rejectedUids || []).includes(keys.uid)) return null;
+    if (entry.pid && keys.pids?.has(entry.pid)) return 'player-id';
     if (entry.uid) return entry.uid === keys.uid ? 'account' : null;
     if (entry.omId && keys.omIds.has(entry.omId)) return 'om-id';
     if (entry.email && keys.email && entry.email.toLowerCase() === keys.email) return 'email';
+    if (vouchedFor(entry, keys)) return 'club';
     return null;
 }
 
@@ -334,9 +355,11 @@ export function playerRecord(competitions, keys) {
     const provisional = { gold: 0, silver: 0, bronze: 0 };
 
     (competitions || []).forEach(comp => {
-        (comp.allAthletes || []).forEach(a => {
-            const how = linkReason(a, keys);
-            if (!how) return;
+        const mine = (comp.allAthletes || []).map(a => ({ a, how: linkReason(a, keys) })).filter(x => x.how && !keys.dismissed?.has(`${comp.id}:${x.a.id}`));
+        // Matched by name and club only: when two different people could be meant, take neither.
+        const slot = (a) => [a.agegroup, a.gender, a.apparatus].join('|').toLowerCase();
+        const doubt = (x) => x.how === 'club' && mine.some(y => y !== x && (slot(y.a) === slot(x.a) || (y.how === 'club' && nameKey(y.a.name) !== nameKey(x.a.name))));
+        mine.filter(x => !doubt(x)).forEach(({ a, how }) => {
             const results = resultsFor(comp).get(a.id) || [];
             results.forEach(r => {
                 const m = medalOf(r.rank);
@@ -432,7 +455,7 @@ export async function hardenLinks(record) {
     const user = ctx.getUser(); const profile = ctx.getProfile();
     if (!user || !profile) return;
     const byComp = {};
-    record.entries.filter(e => e.how !== 'account').forEach(e => (byComp[e.comp.id] = byComp[e.comp.id] || []).push(e.athlete.id));
+    record.entries.filter(e => !['account', 'player-id', 'club'].includes(e.how)).forEach(e => (byComp[e.comp.id] = byComp[e.comp.id] || []).push(e.athlete.id));
     for (const [compId, ids] of Object.entries(byComp)) {
         try {
             await patchEntries(compId, a => {
@@ -521,14 +544,16 @@ export async function dismissSuggestion(compId, athleteId) {
 /** Player says "this isn't me" on an entry that was linked by email/OM-ID. */
 export async function disownEntry(compId, athleteId) {
     const user = ctx.getUser();
-    await patchEntries(compId, a => {
+    // Remembered on the player's own profile first: only an organiser may change the competition itself.
+    await dismissSuggestion(compId, athleteId);
+    try { await patchEntries(compId, a => {
         if (String(a.id) !== String(athleteId)) return false;
         if (a.uid && a.uid !== user.uid) return false;
         delete a.uid; delete a.linkedAt;
         if (a.email && a.email.toLowerCase() === (user.email || '').toLowerCase()) delete a.email;
         a.rejectedUids = [...new Set([...(a.rejectedUids || []), user.uid])];
         return true;
-    });
+    }); } catch (e) { if (e.code !== 'permission-denied') throw e; }
     await audit('ENTRY_UNLINKED', `${user.email} disowned entry ${athleteId}`, { competitionId: compId });
 }
 
@@ -545,34 +570,6 @@ export async function findMyPlaceholders() {
     const me = nameKey(profile.name || `${profile.fname || ''} ${profile.lname || ''}`);
     return snap.docs.map(d => tidyUser({ uid: d.id, ...d.data() }))
         .filter(d => d.uid !== user.uid && placeholderLive(d) && nameKey(d.name) === me);
-}
-
-/**
- * Claim a placeholder with its OM-ID. Instant when the date of birth on the
- * placeholder matches the player's; otherwise it goes to the admin.
- */
-export async function claimByOmId(rawOmId) {
-    const user = ctx.getUser(); const profile = ctx.getProfile();
-    if (!user || !profile) throw new Error('Sign in first.');
-    const omId = String(rawOmId || '').trim().toUpperCase();
-    if (!/^OM-/.test(omId)) throw new Error('Enter an OM-ID like OM-MH-PUN-X7K9.');
-    if (omId === profile.omId) throw new Error('That is already your own OM-ID.');
-    const snap = await getDocs(query(collection(ctx.db, path('users')), where('omId', '==', omId)));
-    const ph = snap.docs.map(d => ({ uid: d.id, ...d.data() })).find(placeholderLive);
-    if (!ph) throw new Error('No unclaimed profile with that OM-ID.');
-
-    if (ph.dob && profile.dob && ph.dob === profile.dob) {
-        await mergePlaceholder(ph.uid, user.uid);
-        return 'merged';
-    }
-    if (ph.dob && profile.dob && ph.dob !== profile.dob) throw new Error("The date of birth on that profile doesn't match yours. Ask the admin to check it.");
-    await addDoc(collection(ctx.db, path('link_requests')), {
-        kind: 'placeholder', placeholderUid: ph.uid, placeholderOmId: ph.omId, athleteName: ph.name || '',
-        team: ph.team || '', teamKey: norm(ph.team), agegroup: '', compName: 'Profile claim', compId: '',
-        requesterUid: user.uid, requesterEmail: (user.email || '').toLowerCase(), requesterName: profile.name || '',
-        requesterOmId: profile.omId || '', requesterDob: profile.dob || '', status: 'pending', createdAt: serverTimestamp()
-    });
-    return 'requested';
 }
 
 export async function claimPlaceholder(placeholderUid) {
@@ -606,7 +603,7 @@ export async function decideLinkRequest(reqId, approve) {
         });
         if (!n) throw new Error('Entry no longer exists.');
     }
-    await setDoc(ref, { status: approve ? 'approved' : 'rejected', decidedBy: ctx.getUser()?.email || '', decidedAt: serverTimestamp() }, { merge: true });
+    await setDoc(ref, { status: approve ? 'approved' : 'rejected', decidedBy: ctx.getUser()?.email || '', decidedAt: serverTimestamp(), ...(ctx.getClubUid?.() && { clubUid: ctx.getClubUid() }) }, { merge: true });
     await audit(approve ? 'LINK_APPROVED' : 'LINK_REJECTED',
         `${r.requesterName} ⇄ "${r.athleteName}" (${r.compName})`, { competitionId: r.compId });
 }
@@ -633,10 +630,12 @@ export async function linkFromRoster({ email, name, teamName }) {
     if (!account) return 0;
     const nk = nameKey(name);
     let total = 0;
-    const comps = await getDocs(collection(ctx.db, path('competitions')));
-    for (const c of comps.docs) {
+    // Only the admin may list or change every competition; anyone else, just the ones they organise.
+    const comps = ctx.isAdmin?.() ? (await getDocs(collection(ctx.db, path('competitions')))).docs.map(d => ({ ...d.data(), id: d.id }))
+        : ctx.getCompetitions().filter(c => c.ownerId === me.uid);
+    for (const c of comps) {
         if (c.id === 'global_settings') continue;
-        const list = c.data().allAthletes || [];
+        const list = c.allAthletes || [];
         const hit = list.some(a => !a.uid && (!a.email || a.email.toLowerCase() === email) && nameKey(a.name) === nk && teamRelated(a.team, teamName));
         if (!hit) continue;
         try {
@@ -735,11 +734,11 @@ export function renderRecordHtml(record, suggestions, { requests = [] } = {}) {
 
     html += `
     <section class="om-panel">
-        <header class="om-panel__head"><h4>Claim your results</h4></header>
-        <p class="om-panel__sub">Were you entered in a competition before you had an account? Type the OM-ID the organiser gave you. If your date of birth matches, every result moves to your account straight away.</p>
+        <header class="om-panel__head"><h4>Add a player ID</h4></header>
+        <p class="om-panel__sub">Got a player ID from your club or coach? Type it here. If your name and date of birth match, your past results show on your account straight away.</p>
         <form class="om-claim" onsubmit="event.preventDefault(); OMAccounts.claimOmId(this)">
-            <input name="omid" class="om-input" placeholder="OM-XX-XXX-0000" autocomplete="off" spellcheck="false" required>
-            <button class="om-btn om-btn--primary">Claim</button>
+            <input name="omid" class="om-input" aria-label="Player ID" placeholder="OM-XX-XXX-000000" autocomplete="off" spellcheck="false" required>
+            <button class="om-btn om-btn--primary">Add ID</button>
         </form>
         <p class="om-claim__msg" role="status"></p>
         <div id="om-found-placeholders"></div>
@@ -848,7 +847,7 @@ window.OMAccounts = {
         catch (e) { alert(e.message); unbusy(btn); }
     },
     async disown(compId, athleteId, btn) {
-        if (!window.confirm('Remove this result from your account? A team or admin will need to re-link it if you change your mind.')) return;
+        if (!window.confirm('Remove this result from your account?')) return;
         busy(btn, '…');
         try { await disownEntry(compId, athleteId); ctx.onChange?.(); }
         catch (e) { alert(e.message); unbusy(btn); }
@@ -858,9 +857,9 @@ window.OMAccounts = {
         const btn = form.querySelector('button');
         busy(btn, '…'); msg.textContent = '';
         try {
-            const res = await claimByOmId(form.omid.value);
-            msg.textContent = res === 'merged' ? 'Done. Those results are now on your account.' : 'Sent to the admin for confirmation. Your results will appear once it is approved.';
-            form.reset(); ctx.onChange?.();
+            await ctx.claimId(form.omid.value);
+            window.omToast?.('Player ID added. Your results are on your account.', 'ok');
+            ctx.onChange?.();
         } catch (e) { msg.textContent = e.message; }
         unbusy(btn);
     },

@@ -278,11 +278,12 @@ const eachScore = (athletes, fn) => (athletes || []).forEach(a => Object.entries
 export function splitMarks(athletes) {
     const out = JSON.parse(JSON.stringify(athletes || [])), marks = {};
     eachScore(out, (s, key) => {
-        if (s.jScores?.length) {
+        // Some older scores hold a Superior mark and no others: that one is kept as well.
+        if (s.jScores?.length || (s.superior ?? null) !== null) {
             marks[key] = { ...Object.fromEntries(PRIVATE_FIELDS.map(f => [f, s[f] ?? null])), final: s.averageScore ?? null, ts: s.timestamp ?? null };
-            s.panelSize = s.jScores.length;
+            if (s.jScores?.length) s.panelSize = s.jScores.length;
             // The older site did not save the main points of a 3-judge score.
-            if (typeof s.baseScore !== 'number' && s.jScores.length === 3) s.baseScore = round3(s.jScores.reduce((t, v) => t + Number(v), 0) / 3);
+            if (typeof s.baseScore !== 'number' && s.jScores?.length === 3) s.baseScore = round3(s.jScores.reduce((t, v) => t + Number(v), 0) / 3);
         }
         PRIVATE_FIELDS.forEach(f => delete s[f]);
     });

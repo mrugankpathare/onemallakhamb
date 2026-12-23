@@ -1,7 +1,7 @@
 // Browser rehearsal of digital judging with made-up people, on the local emulators only.
 // Run from tests/:  npm run test:browser      (needs Playwright; screenshots go to $OM_SHOTS if set)
 // The parts are independent: OM_PART=1 (federation, statistics), OM_PART=2 (regular, 3 and 4 judges) OM_PART=3 (manual, Admin Unlock)
-// or OM_PART=4 (every screen at phone widths).
+// OM_PART=4 (every screen at phone widths) or OM_PART=5 (player IDs, statistics, medal table, clean-up).
 // Offline: point OM_TAILWIND_CSS at a built stylesheet to stand in for cdn.tailwindcss.com.
 import { createRequire } from 'node:module';
 import http from 'node:http';
@@ -405,5 +405,152 @@ await check('phone widths: no sideways scrolling, nothing cut off, no two-line b
     await Promise.all(Object.entries(jobs).filter(([n]) => !process.env.OM_ONLY || process.env.OM_ONLY.split(',').includes(n)).map(([n, f]) => f().catch(e => found.set(`${n} stopped: ${e.message.split('\n')[0]}`, []))));
     phonesOk();
 }, 4);
+// ---------- Player IDs, statistics, medal table, clean-up ----------
+if (PART === 5 || !PART) {
+    const CLUB = 'SAMARTH VYAYAM SHALA', who = (i) => ({ name: `${['Om', 'Dev', 'Yash', 'Neel', 'Arya'][i % 5]} ${['Rao', 'Joshi', 'Pawar', 'Shinde', 'Kale', 'More'][i % 6]}${i > 29 ? 'kar' : ''}`, dob: `2013-0${1 + i % 9}-1${i % 10}`, gender: 'Boys' });
+    for (const n of ['club5', 'coach5', 'lead5', 'rohan5']) { E[n] = `${n}@example.com`; await account(n, E[n]); }
+    await at(`users/${uids.club5}`).set({ role: 'team', name: CLUB, email: E.club5, state: 'Maharashtra', district: 'Pune', headCoachName: 'Head Coach', address: 'Road', pinCode: '411001', roster: [{ name: 'Rohan Patil', dob: '2013-05-04', gender: 'Boys' }, ...Array.from({ length: 24 }, (_, i) => who(i))] });
+    await at(`users/${uids.coach5}`).set({ role: 'coach', name: 'Mina Kadam', fname: 'Mina', lname: 'Kadam', team: CLUB, email: E.coach5, state: 'Maharashtra', district: 'Pune', dob: '1985-01-01' });
+    const past = async (id, name, date, scores, time) => at(`competitions/${id}`).set({
+        name, organizerName: 'Test', startDate: date, endDate: date, date, ownerId: uids.owner, published: true, isArchived: false, mode: 'invitational', createdAt: new Date(), state: 'Maharashtra', district: 'Pune',
+        competitionSettings: { type: 'invitational', groups: [{ ...group('Boys'), r: false }] }, competitionState: { 'U-14 / Boys / Pole': st({ phase: 'finished', comp1_locked: true, status: 'locked', locked: true }) },
+        allAthletes: scores.map((s, i) => ({ id: i + 1, name: i === 3 ? 'Rohan Patil' : `Kid ${'ABCDEFGHIJKL'[i]} Test`, team: i % 2 ? CLUB : 'SHIVAJI AKHADA', gender: 'Boys', agegroup: 'U-14', apparatus: 'Pole', ...(i < 3 ? { dob: '2013-01-01' } : {}), scores: { comp1: { P: { averageScore: s, tieBreakerScore: s, baseScore: s + .1, time: i === 3 ? time : 80, timeDeduction: i === 3 && time > 90 ? 0.1 : 0, deductions: 0, jScores: [s, s, s], superior: null, timestamp: 1 } }, comp2: {}, comp3: {} } }))
+    });
+    await past('old1', 'Ajinkyatara Chashak', '2026-04-17', [7.6, 7.1, 6.8, 8, 6.2, 5.9, 5.5, 5], 84);
+    await past('old2', 'Mumbaicha Raja Chashak Invitational 2026', '2026-05-26', [8.85, 8.7, 8.5, 8, 8.4, 8.3, 8.2, 8.1, 7.9], 97);
+    await comp('next5', 'Pune Open Cup', { registrationConfig: { enabled: true, academicYear: new Date().getFullYear() } }, { [G1]: st(), [G2]: st() });
+    await at('competitions/next5').update({ allAthletes: [], startDate: `${new Date().getFullYear() + 1}-01-20`, endDate: `${new Date().getFullYear() + 1}-01-21` });
+    const ids = async () => (await db.collection(`${BASE}/player_ids`).get()).docs.map(d => ({ omId: d.id, ...d.data() }));
+    const clubDoc = () => get(`users/${uids.club5}`), record = (p) => p.evaluate(() => document.getElementById('profile-btn').click());
+    const fits = async (p, what) => { await audit(p, what); await p.setViewportSize({ width: 375, height: 740 }); };
+    let rohan;
+    await check('a club opens its roster and every athlete has an ID', async () => {
+        const p = await user('club5'); await p.locator('#lobby-page.active').waitFor(); await record(p);
+        await until('25 IDs', async () => (await ids()).length === 25);
+        rohan = (await ids()).find(d => d.name === 'Rohan Patil');
+        await p.locator('#user-dash-content').getByText(rohan.omId).waitFor();
+        await until('marks on the roster', async () => (await clubDoc()).roster.every(r => r.pid)); assert.equal(JSON.stringify((await clubDoc()).roster).includes('OM-'), false);
+        for (const [k, v] of Object.entries({ fname: 'Veer', lname: 'Sawant', dob: '2014-02-03' })) await p.fill(`#new-roster-${k}`, v);
+        await p.click('#add-to-roster-btn'); await until('26 IDs', async () => (await ids()).length === 26); await p.waitForTimeout(800); assert.equal((await ids()).length, 26);
+        await p.fill('#club-coach-email', E.coach5); await p.locator('[data-club-add] button').click(); await until('coach saved', async () => (await clubDoc()).coachEmails?.length === 1);
+        await fits(p, 'club roster');
+    }, 5);
+    const addAthlete = async (p, v) => { for (const [k, x] of Object.entries(v)) if (k === 'gender') await p.selectOption('#new-roster-gender', x); else await p.fill(`#new-roster-${k}`, x); await p.click('#add-to-roster-btn'); };
+    await check('another coach adds, corrects and removes an athlete, but cannot change who has access', async () => {
+        const p = await user('coach5'); await p.locator('#lobby-page.active').waitFor(); await see(p, CLUB); await record(p); await p.locator('#club-coaches').waitFor();
+        await addAthlete(p, { fname: 'isha', lname: 'gore', dob: '2014-06-07', gender: 'Girls' });
+        await until('27 IDs', async () => (await ids()).length === 27); const d = (await ids()).find(x => x.name === 'Isha Gore'); assert.equal(d.clubUid, uids.club5);
+        await p.locator('#user-dash-content').getByText(d.omId).waitFor(); assert.equal((await clubDoc()).roster.length, 27);
+        const act = (n, b) => p.locator('#user-dash-content tr', { hasText: n }).getByRole('button', { name: b }).click();
+        await act('Isha Gore', 'Edit'); await p.fill('#new-roster-lname', 'Gorey'); await p.click('#add-to-roster-btn'); await until('corrected', async () => (await clubDoc()).roster.some(r => r.name === 'Isha Gorey') && (await ids()).some(x => x.omId === d.omId && x.name === 'Isha Gorey'));
+        await p.locator('#user-dash-content tr', { hasText: 'Isha Gorey' }).waitFor(); await act('Isha Gorey', 'Delete'); await until('removed', async () => (await clubDoc()).roster.length === 26);
+        assert.equal((await ids()).length, 27); // two coaches had the club open: nobody got a second ID
+        assert.equal(await p.locator('[data-club-add], [data-club-do=remove], [data-club-do=head]').count(), 0); assert.equal(await p.locator('[data-club-do=leave]').count(), 1); await fits(p, 'coach club');
+    }, 5);
+    await check('a new coach signs up, asks to join a club, and creates their own', async () => {
+        const p = await user('lead5'); await p.locator('#profile-page.active').waitFor(); assert.deepEqual(await p.locator('#profile-role option').evaluateAll(o => o.map(x => x.value)), ['', 'coach', 'player']);
+        await p.selectOption('#profile-role', 'coach'); for (const [k, v] of Object.entries({ fname: 'Lata', fathername: 'Anil', lname: 'Desai', dob: '1984-05-05' })) await p.fill(`#prof-${k}`, v);
+        assert.equal(await p.locator('#prof-team-select').isVisible(), false); await p.selectOption('#prof-gender', 'Girls'); await p.selectOption('#prof-country', 'India'); await p.selectOption('#prof-state', 'Maharashtra'); await p.selectOption('#prof-district', 'Pune'); await p.check('#prof-consent-ok'); await fits(p, 'coach sign-up'); await p.click('#save-profile-btn');
+        const find = async (box, name) => { await p.fill(`${box} [data-club-find] input`, name); await p.locator(`${box} [data-club-find] button`).click(); };
+        await p.locator('#club-setup').waitFor(); await fits(p, 'club set-up'); await find('#club-setup', 'samarth vyayam  shala'); await p.locator('#club-setup').getByText('already here').waitFor(); assert.equal(await p.locator('[data-club-create]').count(), 0); await fits(p, 'club already here');
+        await p.locator('[data-club-ask]').click(); await until('request', async () => (await clubDoc()).coachRequests?.[0]?.email === E.lead5); await p.locator('#club-setup').getByText('has to say yes').waitFor();
+        await find('#club-setup', 'Samarth Vyayam Shal'); await p.locator('#club-setup').getByText('Is it one of these').waitFor(); await fits(p, 'club almost the same');
+        await find('#club-setup', "St. John's Mallakhamb & Yoga"); await p.locator('[data-club-create]').click(); await p.locator('#club-coaches').waitFor();
+        const id = 'club_ST. JOHN-S MALLAKHAMB - YOGA', mine = () => get(`users/${id}`); assert.equal((await mine()).headEmail, E.lead5); assert.equal((await mine()).name, "ST. JOHN'S MALLAKHAMB & YOGA");
+        await addAthlete(p, { fname: 'Tara', lname: 'Joshi', dob: '2015-02-02', gender: 'Girls' }); await until('28 IDs', async () => (await ids()).length === 28); assert.equal((await ids()).find(d => d.name === 'Tara Joshi').clubUid, id); await fits(p, 'new club');
+        // The head coach of the first club lets them in, on a page that is already open.
+        const h = P.club5; await h.locator('#club-asks').getByText(E.lead5).waitFor(); await fits(h, 'club requests'); await h.locator('[data-club-do=accept]').click(); await until('let in', async () => (await clubDoc()).coachEmails.includes(E.lead5) && !(await clubDoc()).coachRequests.length);
+        await p.locator('#club-switch').waitFor(); await fits(p, 'club switcher'); await p.selectOption('#club-switch', uids.club5); await p.locator('.club-head h4', { hasText: CLUB }).waitFor(); assert.equal(await p.locator('[data-club-add]').count(), 0);
+        await p.locator('[data-club-do=leave]').click(); await until('left', async () => !(await clubDoc()).coachEmails.includes(E.lead5)); await p.locator('.club-head h4', { hasText: 'ST. JOHN' }).waitFor();
+        // Hand the new club over, then see that the old head coach is an ordinary coach.
+        await p.fill('#club-coach-email', E.coach5); await p.locator('[data-club-add] button').click(); await until('coach added', async () => (await mine()).coachEmails[0] === E.coach5);
+        await p.locator('[data-club-do=head]').click(); await until('handed over', async () => (await mine()).headEmail === E.coach5 && (await mine()).coachEmails[0] === E.lead5); await p.locator('[data-club-do=leave]').waitFor(); assert.equal(await p.locator('[data-club-add]').count(), 0);
+        await P.coach5.locator('#club-switch').waitFor(); assert.equal((await get(`users/${uids.coach5}`)).role, 'coach');
+        await p.goto(SITE); await see(p, "ST. JOHN'S"); assert.equal(await p.evaluate(() => document.getElementById('create-comp-btn').classList.contains('hidden')), false);
+    }, 5);
+    await check('a club the admin set up in advance waits for its coach; the admin can name a new head coach', async () => {
+        E.pre5 = 'pre5@example.com'; await account('pre5', E.pre5); await at(`pre_registered_teams/${E.pre5}`).set({ teamName: 'Advance Club', roster: [{ name: 'Ira Kale' }] });
+        const p = await user('pre5'); await p.locator('#profile-page.active').waitFor(); await until('club made', async () => (await get('users/club_ADVANCE CLUB'))?.headEmail === E.pre5); await until('coach chosen', () => p.evaluate(() => document.getElementById('profile-role').value === 'coach')); assert.equal(await get(`users/${uids.pre5}`), undefined);
+        const a = await user('admin'); await a.locator('#lobby-page.active').waitFor(); await a.evaluate(() => document.getElementById('admin-teams-btn').click()); const b = a.locator('.edit-admin-team-btn[data-uid="club_ADVANCE CLUB"]'); await b.waitFor(); await b.click(); assert.equal(await a.inputValue('#admin-team-edit-email'), E.pre5); await fits(a, 'admin club');
+        await a.fill('#admin-team-edit-email', E.lead5); await a.click('#admin-team-edit-save'); await until('new head', async () => (await get('users/club_ADVANCE CLUB')).headEmail === E.lead5);
+    }, 5);
+    await check('a coach answers players who ask to join; an entry link leads a coach without a club to set one up, then opens the entry', async () => {
+        const ask = (n, e) => ({ name: n, dob: '2014-04-04', gender: 'Boys', email: e, requestedAt: 1 }), p = P.coach5; await p.bringToFront(); await p.selectOption('#club-switch', uids.club5).catch(() => { });
+        await at(`users/${uids.club5}`).update({ pendingRequests: [ask('Kabir Naik', 'kabir@example.com'), ask('Zed Wrong', 'zed@example.com')] }); const row = (n, b) => p.locator('#user-dash-content tr', { hasText: n }).getByRole('button', { name: b });
+        await row('Kabir Naik', 'Approve').click(); await until('approved', async () => (await clubDoc()).roster.some(r => r.email === 'kabir@example.com' && r.pid) && (await clubDoc()).pendingRequests.length === 1);
+        await p.locator('#user-dash-content tr', { hasText: 'Kabir Naik' }).getByRole('button', { name: 'Edit' }).waitFor(); await row('Zed Wrong', 'Reject').click(); await until('rejected', async () => (await clubDoc()).pendingRequests.length === 0); assert.equal((await clubDoc()).roster.some(r => r.name === 'Zed Wrong'), false);
+        E.solo5 = 'solo5@example.com'; await account('solo5', E.solo5); await at(`users/${uids.solo5}`).set({ role: 'coach', name: 'Uma Rane', fname: 'Uma', lname: 'Rane', email: E.solo5, state: 'Maharashtra', district: 'Pune', dob: '1985-01-01' });
+        const q = await user('solo5'); await q.locator('#lobby-page.active').waitFor(); await see(q, 'Set up your club'); await fits(q, 'coach home without a club'); await q.goto(`${SITE}&register=next5`); await q.fill('#club-setup input', 'Solo Akhada'); await q.locator('#club-setup [data-club-find] button').click(); await q.locator('[data-club-create]').click();
+        await q.locator('#registration-page.active').waitFor(); await until('club in the entry', () => q.evaluate(() => document.getElementById('reg-club-name').value === 'SOLO AKHADA'));
+    }, 5);
+    await check('a player signs up: a wrong date of birth is refused, the right one brings the results', async () => {
+        const p = await user('rohan5'); await p.locator('#profile-page.active').waitFor(); await p.selectOption('#profile-role', 'player');
+        for (const [k, v] of Object.entries({ fname: 'Rohan', fathername: 'Suresh', lname: 'Patil', dob: '2013-05-05', mobile: '9876543210', 'player-id': rohan.omId.toLowerCase() })) if (await p.locator(`#prof-${k}`).count()) await p.fill(`#prof-${k}`, v);
+        await p.selectOption('#prof-gender', { index: 1 }).catch(() => { });
+        await p.selectOption('#prof-country', 'India'); await p.selectOption('#prof-state', 'Maharashtra'); await p.selectOption('#prof-district', 'Pune').catch(() => { });
+        for (const b of await p.locator('#prof-consent input').all()) if (await b.isVisible()) { if (await b.getAttribute('type') === 'checkbox') await b.check(); else await b.fill((await b.getAttribute('type')) === 'email' ? 'parent@example.com' : (await b.getAttribute('type')) === 'tel' ? '9876543210' : 'Suresh Patil'); }
+        await p.selectOption('#prof-team-select', CLUB);
+        await fits(p, 'sign-up'); await p.click('#save-profile-btn');
+        await p.locator('#profile-error').getByText("doesn't match your profile").waitFor(); await fits(p, 'sign-up refused'); assert.equal((await ids()).find(d => d.pid === rohan.pid).claimedBy, null);
+        await p.fill('#prof-dob', '2013-05-04'); await p.click('#save-profile-btn');
+        await until('claimed', async () => (await ids()).find(d => d.pid === rohan.pid).claimedBy === uids.rohan5);
+        await p.locator('#lobby-page.active').waitFor(); await until('club approved', async () => { const u = await get(`users/${uids.rohan5}`); return u.team === CLUB && u.teamStatus === 'approved' && u.omId === rohan.omId; });
+        await p.waitForTimeout(1500); await record(p); const s = p.locator('#ps'); await s.waitFor();
+        const text = await s.innerText(); for (const t of ['1st of 8', '8th of 9', '1:37']) assert.ok(text.includes(t), `${t} missing in: ${text}`);
+        await p.locator('#ps-upcoming').getByText('Pune Open Cup').waitFor(); await fits(p, 'player record');
+        await p.locator('.ps-all summary').click(); await fits(p, 'player scores');
+        const u = await get(`users/${uids.rohan5}`); assert.equal(u.teamStatus, 'approved');
+        if (SHOTS) for (const dark of [false, true]) { await p.emulateMedia({ colorScheme: dark ? 'dark' : 'light' }); await p.evaluate(d => document.documentElement.classList.toggle('dark', d), dark); await p.setViewportSize({ width: 1100, height: 900 }); await p.waitForTimeout(300); await p.addStyleTag({ content: '#main-header, .om-toasts, #om-toasts { display: none !important }' }); await s.screenshot({ path: path.join(SHOTS, `p-stats-${dark ? 'dark' : 'light'}.png`) }); await p.setViewportSize({ width: 390, height: 800 }); await p.waitForTimeout(200); await s.screenshot({ path: path.join(SHOTS, `p-stats-m-${dark ? 'dark' : 'light'}.png`) }); }
+    }, 5);
+    const signUp = async (n, v, club) => {
+        E[n] = `${n}@example.com`; await account(n, E[n]); const p = await user(n); await p.locator('#profile-page.active').waitFor(); await p.selectOption('#profile-role', 'player');
+        for (const [k, x] of Object.entries(v)) await p.fill(`#prof-${k}`, x); await p.selectOption('#prof-gender', 'Boys');
+        await p.selectOption('#prof-country', 'India'); await p.selectOption('#prof-state', 'Maharashtra'); await p.selectOption('#prof-district', 'Pune'); await p.selectOption('#prof-team-select', club);
+        for (const b of await p.locator('#prof-consent input').all()) if (await b.isVisible()) { if (await b.getAttribute('type') === 'checkbox') await b.check(); else await b.fill((await b.getAttribute('type')) === 'email' ? 'parent@example.com' : (await b.getAttribute('type')) === 'tel' ? '9876543210' : 'Anil Test'); }
+        await p.click('#save-profile-btn'); await p.locator('#lobby-page.active').waitFor(); return p;
+    };
+    const openClub = async (p) => { await p.goto(SITE); await p.locator('#lobby-page.active').waitFor(); await record(p); await p.locator('#club-coaches').waitFor(); if (await p.locator('#club-switch').count()) await p.selectOption('#club-switch', uids.club5); await p.locator('.club-head h4', { hasText: CLUB }).waitFor(); };
+    await check('a player who signs up first gets their own ID; the coach types it and the account is linked', async () => {
+        const p = await signUp('aarav5', { fname: 'Aarav', fathername: 'Anil', lname: 'Lele', dob: '2012-03-04' }, 'Other');
+        const u = () => get(`users/${uids.aarav5}`), mine = async () => (await ids()).filter(d => d.claimedBy === uids.aarav5); await until('own ID', async () => (await mine()).length === 1); const [d] = await mine();
+        assert.equal(d.omId, (await u()).omId); assert.deepEqual([d.clubUid, d.team], ['', '']); await record(p); await p.getByText('Send it only to your coach').waitFor(); await fits(p, 'player with own ID');
+        const c = P.coach5; await openClub(c); const add = async (id) => { await c.fill('#club-player-id', id); await c.locator('[data-club-player] button').click(); }, n = (await clubDoc()).roster.length;
+        await add('OM-MA-PUN-WRONG2'); await c.locator('#club-player').getByText('was not found').waitFor(); await fits(c, 'add by ID'); assert.equal((await clubDoc()).roster.length, n);
+        await add(d.omId.toLowerCase()); await until('on the roster', async () => (await clubDoc()).roster.some(r => r.pid === d.pid)); await c.locator('#user-dash-content tr', { hasText: 'Aarav' }).getByText('Linked to their account').waitFor(); await add(d.omId); await c.waitForTimeout(800); assert.equal((await clubDoc()).roster.length, n + 1);
+        await p.goto(SITE); await until('club on the account', async () => (await u()).team === CLUB && (await u()).teamStatus === 'approved'); assert.equal((await ids()).filter(x => x.name.startsWith('Aarav')).length, 1); assert.equal(JSON.stringify((await clubDoc()).roster).includes('OM-'), false);
+    }, 5);
+    await check('a player already on the roster signs up without the ID: the coach approves, and both IDs belong to one account', async () => {
+        const p = await signUp('veer5', { fname: 'Veer', fathername: 'Anil', lname: 'Sawant', dob: '2014-02-03' }, CLUB), old = (await ids()).find(d => d.name === 'Veer Sawant'), n = (await clubDoc()).roster.length;
+        await until('request', async () => (await clubDoc()).pendingRequests.some(r => r.pid)); const own = (await ids()).find(d => d.claimedBy === uids.veer5); assert.equal(own.askedClub, uids.club5); assert.equal(old.claimedBy, null);
+        const status = async () => (await get(`users/${uids.veer5}`)).teamStatus; assert.equal(await status(), 'pending'); await p.goto(SITE); await p.locator('#lobby-page.active').waitFor(); await p.waitForTimeout(1500); assert.equal(await status(), 'pending');
+        const c = P.coach5; await openClub(c); const row = c.locator('#user-dash-content tr', { hasText: 'Already on your roster' }); await row.waitFor(); await fits(c, 'request already on roster'); await row.getByRole('button', { name: 'Approve' }).click();
+        await until('linked', async () => (await clubDoc()).roster.some(r => r.pid === own.pid) && !(await clubDoc()).pendingRequests.length); assert.equal((await clubDoc()).roster.length, n);
+        const now = await ids(); assert.equal(now.find(d => d.pid === old.pid).claimedBy, uids.veer5); assert.equal(now.find(d => d.pid === own.pid).clubUid, uids.club5); await c.waitForTimeout(1000); assert.equal((await ids()).length, now.length);
+        await p.goto(SITE); await until('approved', async () => (await get(`users/${uids.veer5}`)).teamStatus === 'approved');
+    }, 5);
+    await check('a club entry carries the link into the competition, never the ID or date of birth', async () => {
+        const p = P.club5 || await user('club5'); await p.goto(`${SITE}&register=next5`); const sel = p.locator('.reg-ath-select').first(); await sel.waitFor({ state: 'attached' }).catch(() => { });
+        if (!await sel.count()) await p.evaluate(() => [...document.querySelectorAll('#reg-groups-wrapper button')][0]?.click());
+        await sel.selectOption('Rohan Patil|2013-05-04'); await p.check('#reg-consent-ok'); await p.click('#reg-submit-btn'); await p.locator('#reg-form-success').waitFor();
+        const c = P.coach5; await c.goto(`${SITE}&register=next5`); await c.locator('#reg-club-pick').waitFor(); await c.selectOption('#reg-club-pick', uids.club5); await until('the other coach sees the entry', () => c.evaluate(() => [...document.querySelectorAll('.reg-ath-select')].some(x => x.value === 'Rohan Patil|2013-05-04'))); await fits(c, 'entry by another coach');
+        const o = await user('owner'); await o.goto(`${SITE}&c=next5`); await o.locator('#import-entries-btn').waitFor({ state: 'attached' }); await until('import offered', () => o.evaluate(() => !document.getElementById('import-entries-btn').classList.contains('hidden'))); await o.evaluate(() => document.getElementById('import-entries-btn').click());
+        await until('imported', async () => (await get('competitions/next5')).allAthletes.length === 1); const [a] = (await get('competitions/next5')).allAthletes;
+        assert.equal(a.pid, rohan.pid); assert.equal(/OM-|2013-05/.test(JSON.stringify(a)), false);
+    }, 5);
+    await check('the medal table says what it counts and lists every medal', async () => {
+        const p = await user('guest5'); await p.goto(SITE); const b = p.locator('[data-medal-club]').first(); await b.waitFor(); await b.click(); await p.locator('.om-medtable__list li').first().waitFor();
+        await fits(p, 'medal table'); if (SHOTS) for (const w of [390, 1100]) { await p.setViewportSize({ width: w, height: 900 }); await p.waitForTimeout(200); await p.locator('#om-medals').screenshot({ path: path.join(SHOTS, `medals-${w}.png`) }); }
+    }, 5);
+    await check('the admin clean-up moves marks and dates out of public data and changes no score', async () => {
+        const before = await get('competitions/old2'), p = await user('admin'); await p.goto(SITE); await p.locator('#lobby-page.active').waitFor(); await p.waitForTimeout(800);
+        await p.evaluate(() => document.getElementById('admin-cleanup-btn').click()); await see(p, "9 scores with judges' marks, 3 dates of birth"); await fits(p, 'clean-up');
+        const dl = p.waitForEvent('download'); await p.locator('[data-clean=run]').click(); assert.match((await dl).suggestedFilename(), /backup/); await see(p, 'Finished'); await fits(p, 'clean-up done');
+        const now = await get('competitions/old2'); assert.equal(/jScores|superior|"dob"/.test(JSON.stringify(now)), false);
+        assert.deepEqual(now.allAthletes.map(a => a.scores.comp1.P.averageScore), before.allAthletes.map(a => a.scores.comp1.P.averageScore)); assert.deepEqual(now.competitionState, before.competitionState);
+        assert.deepEqual((await get('competitions/old2/private/scores')).marks['1|comp1|P'].jScores, [8.85, 8.85, 8.85]); assert.equal((await get('competitions/old2/private/dobs')).dobs[1], '2013-01-01');
+    }, 5);
+    await check('no script errors on the new screens', async () => assert.deepEqual(problems, []), 5);
+    await check('the new screens fit every phone width', async () => phonesOk(), 5);
+}
 await check('no script errors anywhere', async () => assert.deepEqual(problems, []), 0);
 console.log('# all passed'); await browser.close(); server.close(); process.exit(0);

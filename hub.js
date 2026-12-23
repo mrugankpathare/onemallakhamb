@@ -158,10 +158,15 @@ function renderDesk() {
             + stat(comps.length, 'Total');
         actions = btn('new-comp', '+ New competition', 'primary') + btn('new-scorebook', '+ Scorebook', 'dark')
             + btn('admin:admin-roles-btn', 'Roles &amp; directory') + btn('jurisdiction', 'All players') + btn('admin:admin-inbox-btn', 'Inbox') + btn('admin:admin-audit-btn', 'Audit log');
-    } else if (r === 'team') {
-        const roster = profile?.roster || [];
-        const pending = (profile?.pendingRequests || []).length;
-        head = `<p class="om-label">Club / Team</p><h2 class="om-desk__title">${esc(profile?.name || 'Your club')}</h2><p class="om-desk__sub">${esc([profile?.district, profile?.state].filter(Boolean).join(', '))}</p>`;
+    } else if ((r === 'team' || r === 'coach') && !ctx.getClub()) {
+        head = `<p class="om-label">Coach</p><h2 class="om-desk__title">${esc(profile?.fname || 'Your club')}</h2><p class="om-desk__sub">Create your club, or ask to join one that is already here.</p>`;
+        stats = stat(entries.length, 'Open for entries');
+        actions = btn('record', 'Set up your club →', 'primary');
+    } else if (r === 'team' || r === 'coach') {
+        const club = ctx.getClub();
+        const roster = club.roster || [];
+        const pending = (club.pendingRequests || []).length + (club.headEmail === (user.email || '').toLowerCase() ? (club.coachRequests || []).length : 0);
+        head = `<p class="om-label">Club / Team</p><h2 class="om-desk__title">${esc(club.name || 'Your club')}</h2><p class="om-desk__sub">${esc([club.district, club.state].filter(Boolean).join(', '))}</p>`;
         stats = stat(roster.length, 'Athletes on roster') + stat(pending, 'Join requests') + stat(mine.length, 'Your competitions') + stat(entries.length, 'Open for entries');
         actions = btn('new-comp', '+ Invitational competition', 'primary') + btn('lobby-dash:team-roster', 'Roster') + btn('lobby-dash:team-upcoming', 'Upcoming') + btn('lobby-dash:team-history', 'History');
         if (entries.length) {
@@ -170,7 +175,7 @@ function renderDesk() {
                 ${btn('enter-team', 'Register →', 'dark', `data-id="${esc(c.id)}"`)}</div>`).join('')}</div>`;
         }
     } else {
-        // player / coach
+        // player
         let tally = { gold: 0, silver: 0, bronze: 0 }, events = 0;
         try {
             const rec = Accounts.playerRecord(ctx.getCompetitions(), Accounts.accountKeys(user, profile));
@@ -250,6 +255,8 @@ export function seasonOf(date) {
     return `${y}-${String((y + 1) % 100).padStart(2, '0')}`;
 }
 let medalYear = null;   // season label, or 'all'
+let medalOpen = null, medalAll = false; // club whose medals are listed; whether every club shows
+const MEDALS = ['gold', 'silver', 'bronze'];
 export function medalTable(season) {
     const clubs = new Map();
     publicComps().filter(c => !season || seasonOf(startOf(c)) === season).forEach(comp => {
@@ -259,11 +266,12 @@ export function medalTable(season) {
             if (!club) return;
             // Same club typed differently across events ("SAMTA KRIDA BHAVAN", "Samta Krida Bhavan,") counts once.
             const key = club.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-            if (!clubs.has(key)) clubs.set(key, { club, gold: 0, silver: 0, bronze: 0, comps: new Set() });
+            if (!clubs.has(key)) clubs.set(key, { key, club, gold: 0, silver: 0, bronze: 0, comps: new Set(), won: [] });
             const row = clubs.get(key);
             if (row.club === row.club.toUpperCase() && club !== club.toUpperCase()) row.club = club; // prefer normal casing
             row[['gold', 'silver', 'bronze'][r.rank - 1]]++;
             row.comps.add(comp.id);
+            row.won.push({ rank: r.rank, name: r.a.name, group: Accounts.groupTitle(b.group).replaceAll(' / ', ' '), event: eventLabel(b), comp: comp.name, start: startOf(comp) });
         }));
     });
     return [...clubs.values()].sort((a, b) => b.gold - a.gold || b.silver - a.silver || b.bronze - a.bronze || a.club.localeCompare(b.club));
@@ -288,15 +296,19 @@ function renderMedalTable() {
                 <option value="all" ${medalYear === 'all' ? 'selected' : ''}>All time</option>
             </select>
         </div>
-        <p class="om-hub-sub">Final, locked results only · squads roll up to their club</p>
+        <p class="om-hub-sub">Medals won by each club's athletes. First, second and third place in a category earn gold, silver and bronze. Clubs are ranked by golds, then silvers, then bronzes. Only final results count, and a club's A and B teams count together. Tap a club to see who won.</p>
         <div class="om-card"><table class="om-table om-medtable">
-            <thead><tr><th class="om-table__rank">#</th><th>Club</th><th class="om-medtable__m" title="Gold"><span class="om-dot om-dot--gold"></span></th><th class="om-medtable__m" title="Silver"><span class="om-dot om-dot--silver"></span></th><th class="om-medtable__m" title="Bronze"><span class="om-dot om-dot--bronze"></span></th><th class="om-medtable__m">Total</th></tr></thead>
-            <tbody>${rows.slice(0, 10).map((r, i) => {
+            <thead><tr><th class="om-table__rank">Rank</th><th>Club</th>${MEDALS.map(m => `<th class="om-medtable__m"><span class="om-dot om-dot--${m}"></span><span class="om-medtable__w">${m[0].toUpperCase() + m.slice(1)}</span></th>`).join('')}<th class="om-medtable__m">Total</th></tr></thead>
+            <tbody>${rows.slice(0, medalAll ? undefined : 10).map((r, i) => {
         const same = i > 0 && rows[i - 1].gold === r.gold && rows[i - 1].silver === r.silver && rows[i - 1].bronze === r.bronze;
         if (!same) shown = i + 1;
-        return `<tr><td class="om-table__rank"><span class="om-rank">${shown}</span></td><td><strong>${esc(r.club)}</strong><span class="om-meta">${r.comps.size} competition${r.comps.size === 1 ? '' : 's'}</span></td>
-                <td class="om-medtable__m">${r.gold}</td><td class="om-medtable__m">${r.silver}</td><td class="om-medtable__m">${r.bronze}</td><td class="om-medtable__m"><strong>${r.gold + r.silver + r.bronze}</strong></td></tr>`;
-    }).join('')}</tbody></table></div>`;
+        const open = medalOpen === r.key;
+        const won = [...r.won].sort((a, b) => a.rank - b.rank || b.start.localeCompare(a.start) || a.name.localeCompare(b.name));
+        return `<tr class="${open ? 'is-open' : ''}"><td class="om-table__rank"><span class="om-rank">${shown}</span></td><td><button type="button" class="om-medtable__club" data-medal-club="${esc(r.key)}" aria-expanded="${open}"><strong>${esc(r.club)}</strong><span class="om-meta">${r.comps.size} competition${r.comps.size === 1 ? '' : 's'} · ${open ? 'Hide medals' : 'See medals'}</span></button></td>
+                ${MEDALS.map(m => `<td class="om-medtable__m ${r[m] ? '' : 'is-zero'}">${r[m]}</td>`).join('')}<td class="om-medtable__m"><strong>${r.gold + r.silver + r.bronze}</strong></td></tr>
+                ${open ? `<tr class="om-medtable__list"><td colspan="6"><ul>${won.map(w => `<li><span class="om-medal om-medal--${MEDALS[w.rank - 1]}">${w.rank}</span><span><strong>${esc(w.name)}</strong><span class="om-meta">${esc([w.group, w.event].filter(Boolean).join(' · '))}<br>${esc(w.comp)}</span></span></li>`).join('')}</ul></td></tr>` : ''}`;
+    }).join('')}</tbody></table></div>
+        ${rows.length > 10 ? `<button type="button" class="om-link mt-3" data-medal-all>${medalAll ? 'Show the top 10' : `Show all ${rows.length} clubs`}</button>` : ''}`;
 }
 
 // ---------------------------------------------------------------------
@@ -435,6 +447,9 @@ export { openDisplay, closeDisplay, isDisplayOpen, updateDisplay } from "./displ
 export function bindHub() {
     bindDisplay();
     document.addEventListener('click', (e) => {
+        const mc = e.target.closest('[data-medal-club]');
+        if (mc) { const k = mc.dataset.medalClub; medalOpen = medalOpen === k ? null : k; renderMedalTable(); document.querySelector(`[data-medal-club="${CSS.escape(k)}"]`)?.focus({ preventScroll: true }); return; }
+        if (e.target.closest('[data-medal-all]')) { medalAll = !medalAll; renderMedalTable(); return; }
         const open = e.target.closest('[data-open-comp]');
         if (open && !e.target.closest('[data-hub-action]')) { ctx.openComp(open.dataset.openComp); return; }
         const t = e.target.closest('[data-jur-tab]');

@@ -16,6 +16,7 @@
 // so lobby cards, history and player records keep working.
 // =====================================================================
 
+import { createLooseId } from "./player-ids.js";
 import {
     doc, addDoc, setDoc, collection, query, where, getDocs, serverTimestamp, runTransaction
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -183,14 +184,12 @@ async function saveSettings(compId, patch, topLevel = {}) {
 /** Create a placeholder profile so a not-yet-registered player still has an OM-ID. */
 async function createPlaceholderPlayer({ fname, lname, gender, dob, team }) {
     const name = `${fname} ${lname}`.replace(/\s+/g, ' ').trim();
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    const code = Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-    const omId = `OM-XX-XXX-${code}`;
+    const { omId, pid } = await createLooseId({ name, dob, gender, team });
     const ref = await addDoc(collection(ctx.db, path('users')), {
         isPlaceholder: true, role: 'player', name, fname, lname, gender, dob: dob || '', team: team || '',
-        omId, createdBy: ctx.getUser()?.email || '', createdAt: serverTimestamp()
+        omId, pid, createdBy: ctx.getUser()?.email || '', createdAt: serverTimestamp()
     });
-    return { uid: ref.id, name, omId, gender, dob: dob || '', email: '' };
+    return { uid: ref.id, name, omId, pid, gender, dob: dob || '', email: '', placeholder: true };
 }
 
 async function addAthlete(compId, { person, team, groupKey }) {
@@ -204,7 +203,8 @@ async function addAthlete(compId, { person, team, groupKey }) {
         added = {
             id: uid('ath'), name: person.name, team, agegroup: ag, gender,
             // Public data: the account id is enough to link the result, so no date of birth or email here.
-            uid: person.uid || null, omId: person.omId || null, hasAccount: !!person.email,
+            // An unclaimed ID works like a key, so it stays out too; `pid` links the result once it is claimed.
+            uid: person.uid || null, omId: person.placeholder ? null : person.omId || null, ...(person.pid ? { pid: person.pid } : {}), hasAccount: !!person.email,
             scores: {}, addedBy: ctx.getUser()?.uid || '', addedAt: Date.now(),
             ...(person.uid ? { linkedAt: Date.now() } : {})
         };
@@ -250,7 +250,7 @@ async function loadRegistries(force = false) {
         getDocs(query(users, where('role', '==', 'team')))
     ]);
     players = p.docs.map(d => tidyUser({ uid: d.id, ...d.data() })).filter(x => !x.mergedInto)
-        .map(x => ({ uid: x.uid, name: x.name || `${x.fname || ''} ${x.lname || ''}`.trim(), omId: x.omId || '', dob: x.dob || '', gender: x.gender || '', team: x.team || '', email: (x.email || '').toLowerCase(), placeholder: !!x.isPlaceholder, district: x.district || '', state: x.state || '' }));
+        .map(x => ({ uid: x.uid, name: x.name || `${x.fname || ''} ${x.lname || ''}`.trim(), omId: x.omId || '', pid: x.pid || '', dob: x.dob || '', gender: x.gender || '', team: x.team || '', email: (x.email || '').toLowerCase(), placeholder: !!x.isPlaceholder, district: x.district || '', state: x.state || '' }));
     teamsReg = t.docs.map(d => tidyUser({ uid: d.id, ...d.data() })).filter(x => !x.mergedInto && x.name)
         .map(x => ({ uid: x.uid, name: x.name, district: x.district || '', state: x.state || '', placeholder: !!x.isPlaceholder }));
 }
@@ -484,7 +484,7 @@ function paintSheet() {
                     const t = sg.total(a);
                     return `<tr>
                         <td class="w-rank">${r ? (r <= 3 ? `<span class="om-medal om-medal--${['gold', 'silver', 'bronze'][r - 1]}">${r}</span>` : `<span class="om-rank">${r}</span>`) : ''}</td>
-                        <td><strong>${esc(a.name)}</strong><span class="om-meta">${esc(a.omId || '')} ${a.uid ? (a.email || a.hasAccount ? '<em class="om-ok">● account</em>' : '<em>○ not signed up</em>') : '<em>○ unlinked</em>'}</span></td>
+                        <td><strong>${esc(a.name)}</strong><span class="om-meta">${esc(a.omId || players?.find(p => p.uid === a.uid)?.omId || '')} ${a.uid ? (a.email || a.hasAccount ? '<em class="om-ok">● account</em>' : '<em>○ not signed up</em>') : '<em>○ unlinked</em>'}</span></td>
                         <td>${esc(a.team)}</td>
                         ${sg.apps.map(([c]) => `<td class="w-score"><input class="om-score" data-sb-score="1" data-ath="${esc(a.id)}" data-app="${c}" inputmode="decimal" autocomplete="off" value="${scoreOf(a, c) === null ? '' : scoreOf(a, c).toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}" ${locked ? 'disabled' : ''} aria-label="${esc(a.name)} ${c}"></td>`).join('')}
                         <td class="w-score om-total">${t ? t.toFixed(3) : '–'}</td>
