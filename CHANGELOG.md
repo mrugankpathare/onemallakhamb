@@ -1,5 +1,23 @@
 # Changelog
 
+## Digital judging (branch `judging`, version `20261226a`)
+Rules, indexes and site change together. Release steps: `docs/judging/ROLLOUT.md`.
+
+- **Header.** The byline under the logo is gone on every page.
+- **Judges.** Anyone signed in can add a judge profile beside their player, coach or club profile. Phone and certificate number are readable by that judge and the admin only. The admin gives the Verified badge and names Judge Supervisors on the roles screen.
+- **Digital judging is off by default** (`competitionSettings.judgingMode: 'judges'`). It is a tick box on "New competition" and in "Edit details", fixed once a score exists.
+- **Panels** of 3, 4 or 5 per category, or per apparatus. J1 is the Superior. Comp 2 and Comp 3 start as copies of Comp 1. A replacement counts only for athletes that judge has not marked.
+- **Slip, change requests, confirm.** Judges mark on their phones. A draft survives a refresh, and a mark sends itself when the phone is back online. The score is public only after the Superior confirms. First marks can't be edited or deleted by anyone.
+- **Flags and statistics.** Flags: Superior, organiser, admin, supervisors. Statistics: admin and supervisors. The rules refuse everyone else.
+- **Manual competitions.** The score form warns when the Superior is outside the tolerance limit. The organiser and admin also see the Base Score there and under "Score details". There is a new "4 judges" format.
+- **One scoring rule for manual and digital.** With 5 judges the score is now the average of the middle two of J2 to J5. The Superior (J1) is left out. Ties use the Base Score, (Superior + average) / 2. Before, manual scoring averaged the middle three of all five. Scores already saved keep their value until someone saves them again or changes the category's judge format. The form now names the seats J1 / Superior and J2 to J5.
+- **The public never sees the judges' marks.** They moved out of the public competition document to `private/scores`. Results show the final score. The big screen shows the final score large, with main points, time and penalty smaller below it. Older competitions keep their marks in the public document until someone next saves a score or athlete there.
+- **Phones.** No sideways scrolling from 320px up. The header fits every phone, so "Sign in" stays on one line. Scoring and admin tables become cards on small screens. Pop-ups fit the screen. `OM_PART=4 npm run test:browser` checks the site at eight widths for scrolling, cut-off content, two-line buttons and overlapping text.
+- **Admin Unlock** on a Comp 2, Comp 3 or Best Player card keeps it in its own stage. Before, it went back to Comp 1 scoring.
+- **Best Player finals** need 1 A, 6 B and 2 C, like Comp 2 and Comp 3.
+- **CSV.** The detailed export has the columns J1_Superior, J2, J3, J4 and J5. Before, it had J1 to J4 and Superior.
+- **Tests.** `npm run test:unit`, `test:rules` and, in a browser at 375px, `test:browser`.
+
 ## Phase 4 — polish (2026-12-23, version `20261223a`, site pushed 2026-12-23)
 No rules changes. Released together with Phases 2 and 3.
 

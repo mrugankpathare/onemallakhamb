@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OneMallakhamb judging mockup</title>
+<style>
+:root{--paper:#f5f5f7;--surface:#fff;--line:#e5e5ea;--line2:#d2d2d7;--text:#1d1d1f;--t2:#424245;--t3:#6e6e73;--accent:#0071e3;--soft:rgba(0,113,227,.10);--ok:#248a3d;--warn:#a15c00;--warns:#fff4e0;--bad:#c4001a;--bads:#ffeceE}
+@media (prefers-color-scheme:dark){:root{--paper:#000;--surface:#1c1c1e;--line:#38383a;--line2:#48484a;--text:#f5f5f7;--t2:#d1d1d6;--t3:#98989d;--accent:#2997ff;--soft:rgba(41,151,255,.18);--ok:#30d158;--warn:#ffb340;--warns:#3a2a10;--bad:#ff6961;--bads:#3d1a1c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--text);font:15px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Arial,sans-serif;font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app{max-width:430px;margin:0 auto;min-height:100vh;padding:0 12px 104px}
+.demo{padding:8px 0 6px;display:grid;gap:6px;border-bottom:1px dashed var(--line2);margin-bottom:8px}
+.demo small{color:var(--t3);font-size:12px}
+.seg{display:flex;background:var(--line);border-radius:9px;padding:2px}
+.seg button{flex:1;min-height:32px;border-radius:7px;font-size:13px;font-weight:600;color:var(--t2);padding:0 4px}
+.seg button[aria-pressed=true]{background:var(--surface);color:var(--text)}
+.who{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 2px 8px}
+.who h1{font-size:19px;letter-spacing:-.02em;margin:0;line-height:1.15}.who p{margin:1px 0 0;color:var(--t3);font-size:13px}
+.seat{background:var(--text);color:var(--surface);border-radius:8px;padding:6px 10px;font-weight:700;font-size:13px;white-space:nowrap}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:9px 10px;margin-bottom:8px}
+.hd{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:7px;font-weight:700}
+.hd span:last-child{font-size:14px}.hd i{font-style:normal;color:var(--t3);font-weight:500}
+.cnt{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.c{border:1px solid var(--line);border-radius:10px;overflow:hidden;text-align:center}
+.c.done{border-color:var(--ok)}
+.c .l{font-size:12px;color:var(--t3);padding-top:4px}.c .l b{color:var(--text);font-size:14px}
+.c .n{font-size:21px;font-weight:700;line-height:1.15}.c .n i{font-style:normal;font-size:13px;color:var(--t3);font-weight:500}
+.c.done .n{color:var(--ok)}
+.c .b{display:grid;grid-template-columns:1fr 1.5fr;margin-top:3px;border-top:1px solid var(--line)}
+.c .b button{height:44px;font-size:22px;font-weight:600}.c .b .p{background:var(--soft);color:var(--accent)}
+.extra{height:15px;font-size:11px;color:var(--warn);font-weight:600}
+.ck{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.ck button{display:flex;align-items:center;gap:7px;min-height:44px;border:1px solid var(--line);border-radius:9px;padding:3px 7px;text-align:left;font-size:12.5px;line-height:1.18}
+.ck .t{flex:1}.ck .v{color:var(--t3);font-size:12px}
+.ck .x{width:18px;height:18px;border:1.5px solid var(--line2);border-radius:5px;flex:none;display:grid;place-items:center;color:#fff;font-size:12px;font-weight:800}
+.ck [aria-pressed=true]{background:var(--soft);border-color:var(--accent)}.ck [aria-pressed=true] .x{background:var(--accent);border-color:var(--accent)}
+.exh{display:flex;justify-content:space-between;align-items:center;font-weight:700}.exh i{font-style:normal;color:var(--t3);font-weight:500;font-size:14px}
+.exh input{width:84px;height:44px;text-align:center;font-family:inherit;font-size:21px;font-weight:700;border:1px solid var(--line2);border-radius:9px;background:var(--paper);color:var(--text)}
+input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--accent);display:block}
+.ck.one{grid-template-columns:1fr;margin-bottom:8px}.ck.one button{background:var(--surface);font-size:15px;padding:3px 10px}.ck.one [aria-pressed=true]{background:var(--soft)}
+.two.one{grid-template-columns:1fr}
+.in{display:grid;grid-template-columns:1fr 1fr;gap:8px}.in label{font-size:13px;color:var(--t3)}.in label:first-child{grid-column:1/-1}.in input{display:block;width:100%;height:44px;margin-top:3px;font:600 18px/1 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;text-align:center;border:1px solid var(--line2);border-radius:9px;background:var(--paper);color:var(--text)}
+.st th:first-child{font-size:15px;color:var(--text);font-weight:700}.st td:last-child{color:var(--t3);white-space:nowrap}.st td:nth-child(2){white-space:nowrap}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);padding:8px 12px calc(10px + env(safe-area-inset-bottom))}
+.bar>div{max-width:406px;margin:auto;display:flex;align-items:center;gap:12px}
+.tot{font-size:27px;font-weight:750;letter-spacing:-.02em;line-height:1}.sub{font-size:11.5px;color:var(--t3);margin-top:3px;white-space:nowrap}
+.go{flex:1;height:50px;border-radius:12px;background:var(--accent);color:#fff;font-weight:700;font-size:16px}
+table{width:100%;border-collapse:collapse;font-size:14px}th{font-size:12px;color:var(--t3);font-weight:600;text-align:right;padding:3px 4px}th:first-child,td:first-child{text-align:left}
+td{text-align:right;padding:8px 4px;border-top:1px solid var(--line)}td b{font-size:15px}
+.fl{background:var(--warns);color:var(--warn);border-radius:5px;padding:2px 4px;font-weight:700}.fr{background:var(--bads);color:var(--bad)}
+.mt{display:flex;justify-content:space-between;padding:5px 0;color:var(--t2)}.mt b{color:var(--text)}.mt.f{border-top:1px solid var(--line);margin-top:4px;padding-top:9px;font-size:18px;font-weight:700;color:var(--text)}
+.flag{border-left:3px solid var(--warn);padding:2px 0 2px 9px;margin:9px 0;font-size:14px}.flag.r{border-color:var(--bad)}.flag p{margin:1px 0 0;color:var(--t3);font-size:13px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.two button{height:44px;border-radius:10px;border:1px solid var(--line2);font-weight:700}.two .y{background:var(--accent);color:#fff;border:0}
+.note{color:var(--t3);font-size:13px;margin:4px 0 0}
+.row{display:grid;grid-template-columns:62px 1fr 48px;gap:8px;align-items:center;padding:6px 0;font-size:14px}
+.trk{height:12px;position:relative;background:var(--line);border-radius:3px}.trk:after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--t3)}
+.trk i{position:absolute;top:0;bottom:0;background:var(--accent);border-radius:2px}.trk i.o{background:var(--bad)}.row span:last-child{text-align:right;font-weight:600}
+[hidden]{display:none!important}
+</style></head><body><div class="app">
+<div class="demo"><small>Mockup controls. Not part of the real screen. All names and marks are samples.</small>
+<div class="seg" id="view"></div><div class="seg" id="comp"></div><div class="seg" id="app"></div></div>
+<main id="m"></main></div><div class="bar" id="bar"></div>
+<script>
+const REQ={team:[4,6,1],ind:[1,6,2]},VAL=[20,40,60],L='ABC';
+const CK={
+Pole:[['Mount B',10],['Full pole used',10],['Both Side Bs',20],['Combination A-A-B',20],['Vertical hold',20],['Horizontal hold',20],['Back-bend hold',10],['2 hold-to-hold transitions',20],['Dismount C',20],['16+ elements',10]],
+Hanging:[['Mount B',10],['Full apparatus used',10],['Both Side As',20],['Combination A-A-B',20],['Vertical hold',20],['Horizontal hold',20],['Back flexibility',10],['1 hold-to-hold transition',20],['Dismount C',20],['14+ elements',10]],
+Rope:[['Mount B',20],['4 meters Foot',20],['Forward + backward flexibility',30],['Vertical + horizontal hold',30],['Strength element',20],['Dismount C',20],['18+ elements',20]]};
+let S={view:'slip',comp:'team',app:'Pole',n:[0,0,0],k:new Set(),e:0,o:false,sent:false,req:null,m:['8.40','8.30','8.10','8.20','6.90'],size:'5'};
+const f=(x,d=2)=>(x/100).toFixed(d),$=s=>document.querySelector(s);
+// Higher elements fill missing lower ones. A filled slot earns that slot's own value, so the part never passes 3.80.
+function fill(n,r){const need=r.map((q,i)=>Math.max(0,q-n[i])),spare=n.map((x,i)=>Math.max(0,x-r[i])),by=[[0,0,0],[0,0,0],[0,0,0]];
+for(const [from,to] of [[2,1],[1,0],[2,0]]){const t=Math.min(spare[from],need[to]);spare[from]-=t;need[to]-=t;by[to][from]+=t}
+return{pts:r.reduce((s,q,i)=>s+(q-need[i])*VAL[i],0),need,spare,by}}
+const combo=()=>[...S.k].reduce((s,i)=>s+CK[S.app][i][1],0);
+const limit=a=>a>=900?10:a>=800?20:a>=700?30:a>=600?40:a>=500?50:100;
+// m[0] is J1, the Superior.
+function calc(m){const s=a=>a.slice().sort((x,y)=>x-y);if(m.length==3)return{avg:(m[0]+m[1]+m[2])/3};
+const p=s(m.length==5?m.slice(1):m),avg=(p[1]+p[2])/2,gap=Math.abs(avg-m[0]);return{avg,gap,lim:limit(avg),over:gap>limit(avg),base:(avg+m[0])/2}}
+function seg(id,opts,key){$(id).innerHTML=opts.map(([v,t])=>`<button data-s="${key}" data-v="${v}" aria-pressed="${S[key]==v}">${t}</button>`).join('')}
+function slip(){const r=REQ[S.comp],F=fill(S.n,r),d=F.pts,c=combo();
+const msg=i=>{const b=[1,2].filter(x=>F.by[i][x]).map(x=>`${F.by[i][x]} from ${L[x]}`).join(', ');const u=[0,1].filter(x=>F.by[x][i]).map(x=>`${F.by[x][i]} used as ${L[x]}`).join(', ');return u||b||(F.spare[i]?`+${F.spare[i]} not scored`:'')};
+$('#m').innerHTML=`<div class="who"><div><h1>Sample Athlete</h1><p>U-14 Boys · ${S.app} · ${S.comp=='team'?'Comp 1':'Comp 2 / 3'} · No. 7</p></div><span class="seat">You: J3</span></div>
+<div class="card"><div class="hd"><span>Difficulty</span><span>${f(d)} <i>/ 3.80</i></span></div><div class="cnt">${r.map((q,i)=>`<div class="c ${F.need[i]?'':'done'}"><div class="l"><b>${L[i]}</b> · ${f(VAL[i])}</div><div class="n">${S.n[i]}<i> / ${q}</i></div><div class="extra">${msg(i)}</div><div class="b"><button data-c="${i}" data-d="-1" aria-label="Remove one ${L[i]}">−</button><button class="p" data-c="${i}" data-d="1" aria-label="Add one ${L[i]}">+</button></div></div>`).join('')}</div></div>
+<div class="card"><div class="hd"><span>Combination</span><span>${f(c)} <i>/ 1.60</i></span></div><div class="ck">${CK[S.app].map(([a,v],i)=>`<button data-k="${i}" aria-pressed="${S.k.has(i)}"><span class="x">${S.k.has(i)?'✓':''}</span><span class="t">${a}</span><span class="v">${f(v)}</span></button>`).join('')}</div></div>
+<div class="card"><div class="exh"><span>Execution</span><span><input id="ei" inputmode="decimal" aria-label="Execution points" value="${f(S.e)}"> <i>/ 4.40</i></span></div><input id="er" type="range" min="0" max="440" step="5" value="${S.e}" aria-label="Execution slider"></div>
+<div class="ck one"><button data-o="1" aria-pressed="${S.o}"><span class="x">${S.o?'✓':''}</span><span class="t"><b>Originality</b></span><span class="v">0.20</span></button></div>`;bar()}
+function bar(){const d=fill(S.n,REQ[S.comp]).pts,c=combo(),o=S.o?20:0;
+$('#bar').innerHTML=`<div><div><div class="tot">${f(d+c+S.e+o)}</div><div class="sub">D ${f(d)} · C ${f(c)} · E ${f(S.e)} · O ${f(o)}</div></div><button class="go" id="go">${S.sent?'Request a change':'Submit marks'}</button></div>`}
+const P=[['J1',[4,6,1],[],300],['J2',[4,6,1],[],290],['J3',[4,5,1],[],310],['J4',[4,6,1],[4],300],['J5',[4,4,1],[1,9],250]];
+function sup(){const R=P.map(([j,n,miss,e])=>{const d=fill(n,REQ.team).pts,c=160-miss.reduce((s,i)=>s+CK.Pole[i][1],0);return{j,n,miss,d,c,e,t:d+c+e}});
+const K=calc(R.map(r=>r.t)),fin=K.avg-20;
+$('#m').innerHTML=`<div class="who"><div><h1>Sample Athlete</h1><p>U-14 Boys · Pole · 5 of 5 marks in</p></div><span class="seat">Superior</span></div>
+<div class="card"><table><thead><tr><th>Judge</th><th>A/B/C</th><th>Diff.</th><th>Comb.</th><th>Exec.</th><th>Total</th></tr></thead><tbody>${R.map(r=>`<tr><td>${r.j}${r.j=='J1'?' (you)':''}</td><td><span class="${r.n+''!='4,6,1'?'fl':''}">${r.n.join('/')}</span></td><td>${f(r.d)}</td><td><span class="${r.miss.length?'fl':''}">${f(r.c)}</span></td><td>${f(r.e)}</td><td><b class="${r.j=='J5'?'fl fr':''}">${f(r.t)}</b></td></tr>`).join('')}</tbody></table><div class="two one"><button>Edit my marks (will be noted)</button></div></div>
+<div class="card"><div class="mt"><span>Average of middle two</span><b>${f(K.avg)}</b></div><div class="mt"><span>Time 1:32 (from scorer)</span><b>−0.20</b></div><div class="mt f"><span>Final score</span><span>${f(fin)}</span></div></div>
+<div class="card"><div class="mt"><span>Your mark against the average</span><b class="fl">${f(K.gap)} apart</b></div><div class="mt"><span>Tolerance limit</span><b>${f(K.lim)}</b></div><div class="mt"><span>Base score</span><b>${f(K.base,3)}</b></div><p class="note">The base score only breaks ties. It does not change the final score.</p></div>
+<div class="card"><div class="hd"><span>Flags</span><span><i>Judges can't see these</i></span></div>
+<div class="flag r"><b>J5 is far below the panel</b><p>${f(R[4].t)} against a panel middle of 8.25. Kept on record.</p></div>
+<div class="flag"><b>Outside the tolerance limit</b><p>${f(K.gap)} apart. The limit is ${f(K.lim)}.</p></div>
+<div class="flag"><b>Element counts differ</b><p>B: J3 counted 5 and J5 counted 4. The others counted 6.</p></div>
+<div class="flag"><b>Same points, different boxes</b><p>J4 and J5 both gave 1.40. J4 left out Vertical hold. J5 left out Full pole used and 16+ elements.</p></div></div>
+<div class="card"><div class="hd"><span>Change request from J3</span></div>${S.req?`<p class="note">${S.req}. The original mark stays on record.</p>`:`<div>B count 5 → 6. Total 8.10 → 8.50</div><p class="note">Reason: "Missed one B on the left side"</p><div class="two"><button data-q="Rejected">Reject</button><button class="y" data-q="Approved">Approve</button></div>`}</div>`;
+$('#bar').innerHTML=`<div><div><div class="tot">${f(fin)}</div><div class="sub">Final after time</div></div><button class="go">Confirm score</button></div>`}
+function manual(){const n=+S.size;
+$('#m').innerHTML=`<div class="who"><div><h1>Sample Athlete</h1><p>U-14 Boys · Pole · scorer-only competition</p></div><span class="seat">Scorer</span></div>
+<div class="seg" id="sz" style="margin-bottom:8px"></div><div class="card"><div class="in">${S.m.slice(0,n).map((v,i)=>`<label>J${i+1}${i?'':' (Superior)'}<input data-m="${i}" inputmode="decimal" value="${v}"></label>`).join('')}</div></div><div id="res"></div>`;
+seg('#sz',[['5','5 judges'],['4','4 judges'],['3','3 judges']],'size');res()}
+function res(){const v=S.m.slice(0,+S.size).map(x=>Math.round(parseFloat(x)*100)),ok=v.every(x=>x>=0&&x<=1000),K=ok?calc(v):null;
+$('#res').innerHTML=!ok?`<p class="note">Enter every mark, from 0 to 10.</p>`:`<div class="card"><div class="mt f0"><span>${v.length==3?'Average of all three':'Average of middle two'}</span><b>${f(K.avg,3)}</b></div>${K.base===undefined?'<p class="note">No tolerance check or base score with 3 judges.</p>':`<div class="mt"><span>Superior against the average</span><b class="${K.over?'fl':''}">${f(K.gap,3)} apart</b></div><div class="mt"><span>Tolerance limit</span><b>${f(K.lim)}</b></div>${K.over?'<div class="flag"><b>Over the tolerance limit</b><p>Tell the Superior Judge before saving. You can still save.</p></div>':''}`}</div>${K.base===undefined?'':`<div class="card"><div class="mt"><span>Base score, breaks ties only</span><b>${f(K.base,3)}</b></div><p class="note">Only the organiser and admin see this card.</p></div>`}`;
+$('#bar').innerHTML=`<div><div><div class="tot">${ok?f(K.avg,3):'–'}</div><div class="sub">Before time and deductions</div></div><button class="go">Save score</button></div>`}
+function stats(){const sg=v=>(v>0?'+':v<0?'−':'')+f(Math.abs(v));const bar=v=>`<div class="trk"><i class="${Math.abs(v)>30?'o':''}" style="${v<0?`right:50%`:`left:50%`};width:${Math.abs(v)}%"></i></div>`;
+const rows=a=>a.map(([n,v])=>`<div class="row"><span>${n}</span>${bar(v)}<span>${sg(v)}</span></div>`).join('');
+const t=(h,a)=>`<div class="card"><table class="st"><thead><tr><th>${h}</th><th>Judge D</th><th>All judges</th></tr></thead><tbody>${a.map(([x,y,z,w])=>`<tr><td>${x}</td><td><b class="${w?'fl':''}">${y}</b></td><td>${z}</td></tr>`).join('')}</tbody></table></div>`;
+$('#m').innerHTML=`<div class="who"><div><h1>Judge D</h1><p>All competitions · 1 Oct to 31 Dec · 72 marks</p></div><span class="seat">Supervisor</span></div>
+<div class="card"><div class="hd"><span>Gap from the panel, by club</span></div>${rows([['Club P',4],['Club Q',-2],['Club R',-46],['Club S',1]])}<p class="note">Left is stricter than the other judges. Right is more generous.</p><div class="flag r"><b>Club R needs a review</b><p>14 marks, on average 0.46 below the panel. This judge is close to the panel for every other club.</p></div></div>
+${t('Fairness',[['Gap for medal contenders','−0.31','0.04',1],['Gap for everyone else','−0.03','0.03'],['Results that would change without this judge','3','1',1]])}
+${t('Accuracy',[['Same athlete order as the panel','81%','92%',1],['Mark dropped as lowest','38%','25%',1],['Mark dropped as highest','11%','25%'],['Exact A/B/C count match','64%','71%'],['Combination boxes that match','90%','93%'],['Most often disagrees on','Back-bend','']])}
+${t('Consistency',[['Usual swing in the gap','0.22','0.12',1],['First hour against last hour','−0.08','−0.02'],['Range of marks used','6.1 to 8.9','5.8 to 9.2'],['Same total given twice in a row','6%','5%']])}
+${t('Conduct',[['Usual time to submit','24 s','19 s'],['Changes asked / approved','6 / 4','3 / 2'],['Far-from-panel flags','9','2',1]])}`;
+$('#bar').innerHTML=`<div><button class="go">Export CSV</button></div>`}
+function draw(){seg('#view',[['slip','Judge'],['sup','Superior'],['manual','Scorer only'],['stats','Statistics']],'view');seg('#comp',[['team','Comp 1 (4/6/1)'],['ind','Comp 2, 3 (1/6/2)']],'comp');seg('#app',[['Pole','Pole'],['Hanging','Hanging'],['Rope','Rope']],'app');
+$('#comp').hidden=$('#app').hidden=S.view!='slip';({slip,sup,stats,manual})[S.view]()}
+document.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
+if(d.s){S[d.s]=d.v;if(d.s=='app')S.k.clear();if(d.s=='view')scrollTo(0,0)}else if(d.c)S.n[d.c]=Math.max(0,S.n[d.c]+ +d.d);else if(d.k){S.k.has(+d.k)?S.k.delete(+d.k):S.k.add(+d.k)}else if(d.o)S.o=!S.o;else if(d.q)S.req=d.q;else if(b.id=='go')S.sent=!S.sent;else return;draw()});
+document.addEventListener('input',e=>{if(e.target.id=='er'){S.e=+e.target.value;$('#ei').value=f(S.e);bar()}else if(e.target.dataset.m){S.m[e.target.dataset.m]=e.target.value;res()}});
+document.addEventListener('change',e=>{if(e.target.id=='ei'){S.e=Math.min(440,Math.max(0,Math.round((parseFloat(e.target.value.replace(',','.'))||0)*20)*5));e.target.value=f(S.e);$('#er').value=S.e;bar()}});
+draw();
+</script></body></html>

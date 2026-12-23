@@ -13,7 +13,7 @@ const __app_id = "mallakkhamb";
 // --- Imports ---
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, OAuthProvider, signInWithPopup, signOut, onAuthStateChanged, connectAuthEmulator, signInWithCredential } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, onSnapshot, setDoc, deleteDoc, addDoc, collection, query, serverTimestamp, where, getDocs, getDoc, deleteField, runTransaction, connectFirestoreEmulator } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, onSnapshot, setDoc, deleteDoc, addDoc, collection, query, serverTimestamp, where, getDocs, getDoc, deleteField, runTransaction, writeBatch, connectFirestoreEmulator } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // Local testing only: on localhost with ?emulator=1 the app talks to the Firebase emulators
 // (never the live project) and exposes a test sign-in. It does nothing on the live site.
@@ -32,6 +32,8 @@ function useLocalEmulators(db, auth) {
 import * as Accounts from "./accounts.js";
 import * as Scorebook from "./scorebook.js";
 import * as Hub from "./hub.js";
+import * as Judging from "./judging.js";
+import * as Judges from "./judges.js";
 import { clubCaps, personName, safeText, tidyComp, tidyUser, bindNameInputs } from "./names.js";
 import { INDIA_STATES, DISTRICTS } from "./locations.js";
 bindNameInputs();
@@ -80,6 +82,7 @@ const pages = {
     'audit-logs': document.getElementById('audit-logs-page'),
     jurisdiction: document.getElementById('jurisdiction-page'),
     scorebook: document.getElementById('scorebook-page'),
+    judging: document.getElementById('judging-page'),
     unpublished: document.getElementById('unpublished-page')
 };
 
@@ -193,6 +196,11 @@ const adminUsersTbody = document.getElementById('admin-users-tbody');
 const adminEditUserModal = document.getElementById('admin-edit-user-modal');
 
 let currentScoring = {};
+let serverAthletes = []; // digital judging only: the athlete list as last received (see saveStateToFirestore)
+/** Which stage a dashboard card scores: comp1, comp2 (also Best Player) or comp3. */
+const stageOfCard = (groupKey) => groupKey.endsWith('(Comp 3)') ? 'comp3' : groupKey.endsWith('(Comp 2)') || groupKey.startsWith('Best Player') ? 'comp2' : 'comp1';
+const FORMAT_NAME = { standard: '5 judges', '4_judge': '4 judges', '3_judge': '3 judges' };
+const formatName = (f) => FORMAT_NAME[f] || FORMAT_NAME.standard;
 
 // --- Globals functions exposure ---
 window.toggleAccordion = function (id) {
@@ -214,6 +222,7 @@ window.handleExport = (isDetailed) => {
         alert("No athletes available to export.");
         return;
     }
+    if (isDetailed && !marksLoaded()) return;
 
     const isInv = competitionSettings.type === 'invitational';
     const keyOf = (a) => `${a.agegroup} / ${a.gender}` + (isInv ? ` / ${a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown'}` : '');
@@ -235,16 +244,16 @@ window.handleExport = (isDetailed) => {
     const APPS = [['P', 'Pole'], ['R', 'Rope'], ['H', 'Hanging']];
     const routine = (a, code, long) => a.scores?.comp1?.[code] ?? a.scores?.comp1?.[long];
     const appScore = (a, code, long) => { const s = routine(a, code, long); return (Number(s?.averageScore ?? s) || 0).toFixed(3); };
-    // With 3 judges, Judge 1 is also the superior, so Judge 4 and Superior stay empty.
+    // J1 is always the Superior. With 3 or 4 judges the later columns stay empty.
     const judgeCells = (a, code, long) => {
         const s = routine(a, code, long);
-        const j = s?.jScores || [];
-        if (!j.length) return Array(8).fill('');
-        return [j[0], j[1], j[2], j.length > 3 ? j[3] : '', j.length > 3 ? (s.superior ?? j[4]) : '', s.time || '', s.timeDeduction || 0, s.deductions || 0];
+        const j = Judging.seatMarks(s);
+        if (!j) return Array(8).fill('');
+        return [...Array.from({ length: 5 }, (_, i) => i < j.length ? j[i] / 100 : ''), s.time || '', s.timeDeduction || 0, s.deductions || 0];
     };
 
     const head = ['Rank', 'Name', 'Team', 'Age Group', 'Gender', 'Apparatus'];
-    if (isDetailed) APPS.forEach(([, long]) => head.push(...['J1', 'J2', 'J3', 'J4', 'Superior', 'Time', 'Time_Penalty', 'Penalty'].map(c => `${long}_${c}`), `Comp1_${long}`));
+    if (isDetailed) APPS.forEach(([, long]) => head.push(...['J1_Superior', 'J2', 'J3', 'J4', 'J5', 'Time', 'Time_Penalty', 'Penalty'].map(c => `${long}_${c}`), `Comp1_${long}`));
     head.push('Comp1_Total');
     const lines = rows.map(({ a, rank }) => [
         rank, a.name, a.team, Accounts.groupTitle(a.agegroup), a.gender, a.apparatus || '-',
@@ -712,7 +721,8 @@ const PAGE_TITLES = {
     login: 'Sign in', setup: 'New competition', registration: 'Enter athletes', profile: 'My profile',
     'role-management': 'Roles and directory', 'audit-logs': 'Audit log', jurisdiction: 'My area'
 };
-const COMP_PAGES = ['dashboard', 'groupScoring', 'finalsScoring', 'scorebook', 'unpublished'];
+const COMP_PAGES = ['dashboard', 'groupScoring', 'finalsScoring', 'scorebook', 'unpublished', 'judging'];
+let judgingFrom = null; // the competition page the judging page was opened from
 const setTitle = (pageId) => {
     const name = COMP_PAGES.includes(pageId) ? currentCompetitionData?.name : PAGE_TITLES[pageId];
     document.title = name ? `${name} | OneMallakhamb` : HOME_TITLE;
@@ -723,6 +733,11 @@ const switchPage = (pageId) => {
     // Leaving a competition for any other page also drops ?c= from the address, so a refresh
     // stays on the page shown. (Not before the opening ?c= link itself has been followed.)
     if (!COMP_PAGES.includes(pageId) && deepLinkDone && currentCompetitionId) leaveCompetition();
+    if (pageId === 'judging') judgingFrom = ['groupScoring', 'finalsScoring'].find(p => pages[p].classList.contains('active')) || null;
+    else {
+        if (pages.judging.classList.contains('active')) Judges.stop();
+        if (Judges.onRoute()) history.replaceState(history.state, '', location.pathname + location.search);
+    }
     setTitle(pageId);
     if (PAGE_TITLES[pageId] || pageId === 'lobby') window.scrollTo(0, 0);
     Object.values(pages).forEach(page => {
@@ -798,11 +813,28 @@ function applyPrivateConfig() {
     document.body.classList.toggle('is-scorer', !!(email && competitionSettings.scorers && competitionSettings.scorers[email]));
 }
 
+// The judges' marks behind each final score live in private/scores (see splitMarks in judging.js).
+// They are joined to allAthletes in memory, for the organiser, admin and scorers only.
+const scoreMarksRef = (compId) => doc(db, `/artifacts/${__app_id}/public/data/competitions/${compId}/private/scores`);
+let scoreMarks = null; // null until loaded
+let unsubscribeScoreMarks = null;
+const marksLoaded = () => {
+    if (!scoreMarks) window.omToast?.("The judges' marks are still loading. Try again in a moment.", 'error');
+    return !!scoreMarks;
+};
+
 function watchPrivateConfig(compId) {
     if (unsubscribePrivateConfig) { unsubscribePrivateConfig(); unsubscribePrivateConfig = null; }
+    if (unsubscribeScoreMarks) { unsubscribeScoreMarks(); unsubscribeScoreMarks = null; }
     privateConfig = null;
+    scoreMarks = null;
     document.body.classList.remove('is-scorer');
     if (!compId || !currentUser) return;
+    unsubscribeScoreMarks = onSnapshot(scoreMarksRef(compId), (snap) => {
+        if (compId !== currentCompetitionId) return;
+        scoreMarks = snap.data()?.marks || {};
+        Judging.joinMarks(allAthletes, scoreMarks);
+    }, () => { /* the public: no marks */ });
     unsubscribePrivateConfig = onSnapshot(privateConfigRef(compId), (snap) => {
         if (compId !== currentCompetitionId) return;
         privateConfig = snap.exists() ? snap.data() : null;
@@ -854,6 +886,31 @@ const saveStateToFirestore = async (dataToSave) => {
 
     const competitionDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, currentCompetitionId);
     try {
+        // With digital judging, Superior Judges confirm scores at the same time. Read the list again
+        // and apply only what changed on this device, so no confirmed score is wiped.
+        // Either way the public list gets final scores only, and the marks go to the private document
+        // in the same write.
+        if (Array.isArray(dataToSave.allAthletes)) {
+            const { athletes: local, marks } = Judging.splitMarks(dataToSave.allAthletes);
+            const changed = Object.fromEntries(Object.entries(marks).filter(([k, m]) => !Judging.sameMarks(m, scoreMarks?.[k])));
+            const saveMarks = (w) => { if (Object.keys(changed).length) w.set(scoreMarksRef(currentCompetitionId), { marks: changed }, { merge: true }); };
+            if (Judges.isDigital(competitionSettings)) {
+                const base = Judging.splitMarks(serverAthletes).athletes;
+                await runTransaction(db, async (tx) => {
+                    const server = Judging.splitMarks((await tx.get(competitionDocRef)).data()?.allAthletes).athletes;
+                    const merged = Judging.mergeAthletes(base, local, server);
+                    merged.forEach(a => computeTotals(a));
+                    tx.set(competitionDocRef, { ...dataToSave, allAthletes: merged }, { merge: true });
+                    saveMarks(tx);
+                });
+            } else {
+                const batch = writeBatch(db);
+                batch.set(competitionDocRef, { ...dataToSave, allAthletes: local }, { merge: true });
+                saveMarks(batch);
+                await batch.commit();
+            }
+            return true;
+        }
         await setDoc(competitionDocRef, dataToSave, { merge: true });
         return true;
     } catch (error) {
@@ -971,7 +1028,8 @@ window.removeBannerText = (index) => {
     saveBannerSettings();
 };
 
-const isHangingEligible = (athlete) => {
+const isHangingEligible = (athlete, settings) => hangingIn(athlete, settings || competitionSettings);
+const hangingIn = (athlete, competitionSettings) => {
     if (typeof competitionSettings !== 'undefined' && competitionSettings && competitionSettings.groups) {
         const groupConfig = competitionSettings.groups.find(g => {
             let agegroupStr = g.prefix === 'OPEN' ? 'OPEN' : `${g.prefix}-${g.limit}`;
@@ -1005,47 +1063,17 @@ const getQualifiers = (list, scoreFn, tieBreakFn, count) => {
     return qualifiers;
 };
 
-const calculateScores = (inputs, formatType) => {
-    // Clamp on the calculation side too, so bad data can never inflate a score:
-    // judges 0–10, penalties and time never negative.
-    const judge = (v) => (typeof v === 'number' && !isNaN(v)) ? Math.min(10, Math.max(0, v)) : v;
-    const j1 = judge(inputs.j1), j2 = judge(inputs.j2), j3 = judge(inputs.j3), j4 = judge(inputs.j4), superior = judge(inputs.superior);
-    const time = (typeof inputs.time === 'number' && inputs.time < 0) ? 0 : inputs.time;
-    const deductions = Math.max(0, Number(inputs.deductions) || 0);
-    let timeDeduction = 0;
-    
-    if (time > 90) {
-        const timeOver = time - 90;
-        timeDeduction = Math.floor(timeOver / 3) * 0.1;
-    }
-
-    if (formatType === '3_judge') {
-        const jScores = [j1, j2, j3].filter(s => typeof s === 'number' && !isNaN(s));
-        if (jScores.length < 3) return { averageScore: 0, tieBreakerScore: 0, jScores: [], superior: 0, time: 0, deductions: 0, timeDeduction: 0 };
-        const total = jScores.reduce((a, b) => a + b, 0);
-        let averageScore = (total / 3) - timeDeduction - deductions;
-        if (averageScore < 0) averageScore = 0;
-        if (averageScore > 10) averageScore = 10;
-        const tieBreakerScore = j1;
-        return { jScores, superior: j1, time, deductions, timeDeduction: round3(timeDeduction), averageScore: round3(averageScore), tieBreakerScore: round3(tieBreakerScore) };
-    } else {
-        // Standard Mode (5 Judge)
-        const jScores = [j1, j2, j3, j4, superior].filter(s => typeof s === 'number' && !isNaN(s));
-        if (jScores.length < 5) return { averageScore: 0, tieBreakerScore: 0, jScores: [], superior: 0, time: 0, deductions: 0, timeDeduction: 0 };
-        
-        const sorted = [...jScores].sort((a, b) => a - b);
-        sorted.pop(); // drop max
-        sorted.shift(); // drop min
-        
-        const midAvg = sorted.reduce((a, b) => a + b, 0) / 3;
-        
-        let finalScore = midAvg - timeDeduction - deductions;
-        if (finalScore < 0) finalScore = 0;
-        if (finalScore > 10) finalScore = 10;
-        
-        return { jScores, superior, time, deductions, timeDeduction: round3(timeDeduction), averageScore: round3(finalScore), baseScore: round3(midAvg), tieBreakerScore: round3(midAvg) };
-    }
+/**
+ * One saved score, the same way for manual and digital judging (judging.js):
+ * 5 judges = the middle two of J2 to J5, with the Superior (J1) left out; 4 = the middle two; 3 = all three.
+ * `marks` are in points, J1 first. A missing mark leaves the score empty.
+ */
+const calculateScores = (marks, time, deductions) => {
+    if (marks.some(m => typeof m !== 'number' || isNaN(m))) return { averageScore: 0, tieBreakerScore: 0, jScores: [], superior: 0, time: 0, deductions: 0, timeDeduction: 0 };
+    // Clamp here too, so bad data can never inflate a score: judges 0–10, penalties and time never negative.
+    return Judging.toSiteScore(marks.map(m => Judging.toCents(Math.min(10, Math.max(0, m)))), Math.max(0, Number(time) || 0), Judging.toCents(Math.max(0, Number(deductions) || 0)));
 };
+const FORMAT_SIZE = { standard: 5, '4_judge': 4, '3_judge': 3 };
 
 const showConfirm = (title, text, onConfirm) => {
     confirmModalTitle.textContent = title;
@@ -1127,10 +1155,12 @@ const athIdFrom = (v) => /^\d+$/.test(String(v)) ? Number(v) : String(v);
 
 // Scores and totals are kept in whole thousandths so the saved total always equals the displayed one.
 const round3 = (x) => Math.round((Number(x) || 0) * 1000) / 1000;
-function computeTotals(a) {
+function computeTotals(a) { totalsIn(a, competitionSettings); }
+function totalsIn(a, settings) {
     const getAppScoreSafe = (c, s, l) => Number(a.scores?.[c]?.[s]?.averageScore ?? a.scores?.[c]?.[s] ?? a.scores?.[c]?.[l]?.averageScore ?? a.scores?.[c]?.[l] ?? 0) || 0;
-    a.comp1_totalScore = round3(getAppScoreSafe('comp1', 'P', 'Pole') + getAppScoreSafe('comp1', 'R', 'Rope') + (isHangingEligible(a) ? getAppScoreSafe('comp1', 'H', 'Hanging') : 0));
-    a.comp2_totalScore = round3(getAppScoreSafe('comp2', 'P', 'Pole') + getAppScoreSafe('comp2', 'R', 'Rope') + (isHangingEligible(a) ? getAppScoreSafe('comp2', 'H', 'Hanging') : 0));
+    const hanging = isHangingEligible(a, settings);
+    a.comp1_totalScore = round3(getAppScoreSafe('comp1', 'P', 'Pole') + getAppScoreSafe('comp1', 'R', 'Rope') + (hanging ? getAppScoreSafe('comp1', 'H', 'Hanging') : 0));
+    a.comp2_totalScore = round3(getAppScoreSafe('comp2', 'P', 'Pole') + getAppScoreSafe('comp2', 'R', 'Rope') + (hanging ? getAppScoreSafe('comp2', 'H', 'Hanging') : 0));
 }
 
 function refreshAllCalculationsAndDisplays() {
@@ -1937,6 +1967,8 @@ function syncOfficialOption(role) {
 async function loadProfileForEditing() {
     if (!currentUser) return;
     syncOfficialOption(userProfile?.role);
+    document.getElementById('profile-judge-link').classList.toggle('hidden', !!userProfile?.role || !!Judges.judge());
+    if (Judges.judge()) document.getElementById('profile-to-lobby-btn').classList.remove('hidden');
     document.getElementById('profile-error').classList.add('hidden');
     document.getElementById('profile-success').classList.add('hidden');
     document.getElementById('prof-email').value = currentUser.email;
@@ -4009,6 +4041,10 @@ function buildGroupSelectionDashboard() {
     let dbStateChanged = false;
     const isAdmin = document.body.classList.contains('is-admin');
 
+    // With digital judging the panel decides how many judges there are, so no format is picked here.
+    const digital = Judges.isDigital(competitionSettings);
+    const formatRadio = (groupKey, current, value, colour) => `<label class="text-xs font-medium text-slate-700 flex items-center cursor-pointer"><input type="radio" name="fmt-${groupKey.replace(/\s/g, '')}" value="${value}" ${current === value ? 'checked' : ''} class="judge-fmt-radio mr-1 text-${colour}-600" data-group="${groupKey}"> ${formatName(value).replace('j', 'J')}</label>`;
+
     // Assigned scorers (not owner/admin) see only the categories they score.
     const scorerOnly = document.body.classList.contains('is-scorer') && !isAdmin && !document.body.classList.contains('is-owner');
 
@@ -4023,23 +4059,22 @@ function buildGroupSelectionDashboard() {
 
             let bpControlHtml = '';
             const currentFormat = state.judgeFormat || 'standard';
-            const isSubmitted = state.formatSubmitted;
+            const isSubmitted = digital || state.formatSubmitted;
 
             if (!isSubmitted) {
                 bpControlHtml = `
                     <div class="mt-4 owner-controls flex-col bg-purple-50 p-3 rounded-xl border border-purple-200">
                         <span class="text-[10px] font-bold text-purple-600 uppercase block mb-2 tracking-wide">Select Judge Format</span>
                         <div class="flex gap-3 mb-3">
-                            <label class="text-xs font-medium text-slate-700 flex items-center cursor-pointer"><input type="radio" name="fmt-${groupKey.replace(/\s/g, '')}" value="standard" ${currentFormat !== '3_judge' ? 'checked' : ''} class="judge-fmt-radio mr-1 text-purple-600" data-group="${groupKey}"> 5 Judges</label>
-                            <label class="text-xs font-medium text-slate-700 flex items-center cursor-pointer"><input type="radio" name="fmt-${groupKey.replace(/\s/g, '')}" value="3_judge" ${currentFormat === '3_judge' ? 'checked' : ''} class="judge-fmt-radio mr-1 text-purple-600" data-group="${groupKey}"> 3 Judges</label>
+                            ${['standard', '4_judge', '3_judge'].map(v => formatRadio(groupKey, currentFormat, v, 'purple')).join('')}
                         </div>
                         <button data-group-key="${groupKey}" class="submit-format-btn w-full bg-purple-800 hover:bg-purple-900 text-white font-bold py-1.5 px-2 rounded-lg text-xs transition-colors">Confirm</button>
                     </div>
                 `;
             } else {
                 const formatBadge = `<div class="text-[10px] text-green-600 font-bold uppercase tracking-wide mb-1 flex items-center justify-between w-full">
-                    <span><span class="w-1.5 h-1.5 rounded-full bg-green-500 inline-block mr-1"></span> ${state.judgeFormat === '3_judge' ? '3 Judges' : '5 Judges'}</span>
-                    ${isAdmin && !isFormatLocked(groupKey) ? `<button data-group-key="${groupKey}" class="admin-reset-format-btn text-blue-500 hover:text-blue-700 underline capitalize">Edit Format</button>` : ''}
+                    <span><span class="w-1.5 h-1.5 rounded-full bg-green-500 inline-block mr-1"></span> ${digital ? 'Digital judging' : formatName(state.judgeFormat).replace('j', 'J')}</span>
+                    ${isAdmin && !digital && !isFormatLocked(groupKey) ? `<button data-group-key="${groupKey}" class="admin-reset-format-btn text-blue-500 hover:text-blue-700 underline capitalize">Edit Format</button>` : ''}
                 </div>`;
 
                 let buttonText = 'Score Championship';
@@ -4124,7 +4159,7 @@ function buildGroupSelectionDashboard() {
 
         let controlHtml = '';
         const currentFormat = state.judgeFormat || 'standard';
-        const isSubmitted = state.formatSubmitted;
+        const isSubmitted = digital || state.formatSubmitted;
 
         let canAccess = isAssignedScorer(groupKey) || document.body.classList.contains('is-owner') || isAdmin;
 
@@ -4133,16 +4168,15 @@ function buildGroupSelectionDashboard() {
                 <div class="mt-4 owner-controls flex-col bg-slate-50 p-3 rounded-xl border border-slate-200">
                     <span class="text-[10px] font-bold text-slate-500 uppercase block mb-2 tracking-wide">Select Judge Format</span>
                     <div class="flex gap-3 mb-3">
-                        <label class="text-xs font-medium text-slate-700 flex items-center cursor-pointer"><input type="radio" name="fmt-${groupKey.replace(/\s/g, '')}" value="standard" ${currentFormat !== '3_judge' ? 'checked' : ''} class="judge-fmt-radio mr-1 text-blue-600" data-group="${groupKey}"> 5 Judges</label>
-                        <label class="text-xs font-medium text-slate-700 flex items-center cursor-pointer"><input type="radio" name="fmt-${groupKey.replace(/\s/g, '')}" value="3_judge" ${currentFormat === '3_judge' ? 'checked' : ''} class="judge-fmt-radio mr-1 text-blue-600" data-group="${groupKey}"> 3 Judges</label>
+                        ${['standard', '4_judge', '3_judge'].map(v => formatRadio(groupKey, currentFormat, v, 'blue')).join('')}
                     </div>
                     <button data-group-key="${groupKey}" class="submit-format-btn w-full bg-slate-800 hover:bg-slate-900 text-white font-bold py-1.5 px-2 rounded-lg text-xs transition-colors">Confirm</button>
                 </div>
             `;
         } else {
             const formatBadge = `<div class="text-[10px] text-green-600 font-bold uppercase tracking-wide mb-1 flex items-center justify-between w-full">
-                <span><span class="w-1.5 h-1.5 rounded-full bg-green-500 inline-block mr-1"></span> ${state.judgeFormat === '3_judge' ? '3 Judges' : '5 Judges'}</span>
-                ${isAdmin && !isFormatLocked(groupKey) ? `<button data-group-key="${groupKey}" class="admin-reset-format-btn text-blue-500 hover:text-blue-700 underline capitalize ml-2">Edit Format</button>` : ''}
+                <span><span class="w-1.5 h-1.5 rounded-full bg-green-500 inline-block mr-1"></span> ${digital ? 'Digital judging' : formatName(state.judgeFormat).replace('j', 'J')}</span>
+                ${isAdmin && !digital && !isFormatLocked(groupKey) ? `<button data-group-key="${groupKey}" class="admin-reset-format-btn text-blue-500 hover:text-blue-700 underline capitalize ml-2">Edit Format</button>` : ''}
             </div>`;
 
             let scoreBtnText = 'Score Comp 1';
@@ -4325,6 +4359,8 @@ document.addEventListener('click', (e) => {
         const id = lb.dataset.liveId;
         const athlete = id !== undefined ? allAthletes.find(a => String(a.id) === String(id)) : null;
         setLive(key, { team: lb.dataset.liveTeam, athleteId: athlete ? athlete.id : null, code });
+        // Calling an athlete opens their slip on the judges' phones.
+        if (athlete && code && Judges.isDigital(competitionSettings)) Judges.openScore(currentCompetitionData, athlete, key.endsWith('(Comp 3)') ? 'comp3' : key.endsWith('(Comp 2)') || key.startsWith('Best Player') ? 'comp2' : 'comp1', code);
     }
 });
 document.addEventListener('change', (e) => {
@@ -4635,7 +4671,7 @@ function createScoreButton(athlete, eventType, scoreType, isLocked = false) {
         disabledAttr = 'disabled';
     }
 
-    return `<button data-id="${athlete.id}" data-type="${eventType}" data-score-type="${scoreType}" class="score-btn font-bold py-1.5 px-4 rounded-lg text-sm border transition-all ${buttonClass}" ${disabledAttr}>${score}</button>`;
+    return `<button data-id="${athlete.id}" data-type="${eventType}" data-score-type="${scoreType}" class="score-btn font-bold py-1.5 px-4 rounded-lg text-sm border transition-all ${buttonClass}" ${disabledAttr}>${score}</button>${Judges.isDigital(competitionSettings) && Judging.isCopiedScore(athlete, scoreType, eventType) ? '<span class="jd-copied">Copied from Comp 1</span>' : ''}`;
 }
 
 function applyTeamFilter(selectedTeam, tbodyId) {
@@ -4710,6 +4746,28 @@ function updateAuthUI(user) {
         createCompBtn.classList.add('hidden');
     }
     if (pages.lobby.classList.contains('active')) Hub.renderHub();
+    Judges.paintDesk();
+}
+
+/** Someone who is only a judge (or supervisor) uses the site without making a player, coach or club profile. */
+async function enterWithoutProfile(user) {
+    if (!Judges.onRoute(openingHash) && !Judges.onRoute() && !await Judges.skipsProfile()) return false;
+    if (currentUser !== user) return true;
+    updateAuthUI(user);
+    listenForCompetitions(); openDeepLinkOnce();
+    if (!document.querySelector('.page.active') || pages.login.classList.contains('active')) { if (!Judges.onRoute() && !currentCompetitionId) switchPage('lobby'); }
+    loadingOverlay.style.display = 'none';
+    return true;
+}
+
+/** Back from a judging page to where it was opened. */
+function leaveJudging() {
+    if (!currentCompetitionId) { switchPage('lobby'); listenForCompetitions(); return; }
+    const to = judgingFrom || 'dashboard';
+    if (to === 'groupScoring') buildGroupScoringPage(currentGroupKey);
+    if (to === 'finalsScoring') buildFinalsScoringPage(currentGroupKey);
+    switchPage(to);
+    refreshAllCalculationsAndDisplays();
 }
 
 async function initializeAppWithAuth() {
@@ -4734,6 +4792,21 @@ async function initializeAppWithAuth() {
     });
     Scorebook.mount();
     initHubContext();
+    Judges.initJudging({
+        db, appId: __app_id,
+        getUser: () => currentUser,
+        getProfile: () => userProfile,
+        isAdmin: () => !!currentUser && currentUser.email === ADMIN_EMAIL,
+        switchPage: (id) => switchPage(id),
+        signIn: () => { openingHash = location.hash; switchPage('login'); },
+        leave: leaveJudging,
+        onRegistered: () => { document.getElementById('profile-judge-link').classList.add('hidden'); if (!competitions.length) listenForCompetitions(); },
+        openComp: (id) => { if (id === currentCompetitionId) leaveJudging(); else { history.replaceState(null, '', location.pathname + location.search); selectCompetition(id); } },
+        totals: totalsIn,
+        hanging: isHangingEligible,
+        setLive: (key, live, id) => { if (id === currentCompetitionId) setLive(key, live); else selectCompetition(id); },
+        byHand: (comp, s) => { if (comp.id !== currentCompetitionId) { selectCompetition(comp.id); return; } openScoringModal(allAthletes.find(a => String(a.id) === s.athleteId), s.apparatus, s.stage, s); }
+    });
 
     const bannerDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, 'global_settings');
     unsubscribeBanner = onSnapshot(bannerDocRef, (docSnap) => {
@@ -4751,6 +4824,7 @@ async function initializeAppWithAuth() {
 
     onAuthStateChanged(auth, async user => {
         currentUser = user;
+        Judges.setUser(user);
         if (currentCompetitionId) watchPrivateConfig(currentCompetitionId);
         if (unsubscribeUser) {
             unsubscribeUser();
@@ -4835,6 +4909,7 @@ async function initializeAppWithAuth() {
                     await applyOfficialRole(user);
 
                     if (!userProfile.role && user.email !== ADMIN_EMAIL) {
+                        if (await enterWithoutProfile(user)) return;
                         updateAuthUI(user);
                         if (!pages.profile.classList.contains('active')) {
                             switchPage('profile');
@@ -4862,8 +4937,9 @@ async function initializeAppWithAuth() {
                     if (user.email === ADMIN_EMAIL) {
                         updateAuthUI(user);
                         listenForCompetitions(); openDeepLinkOnce();
-                        if (!currentCompetitionId) switchPage('lobby');
+                        if (!currentCompetitionId && !Judges.onRoute()) switchPage('lobby');
                     } else {
+                        if (await enterWithoutProfile(user)) return;
                         updateAuthUI(user);
                         if (!pages.profile.classList.contains('active')) {
                             switchPage('profile');
@@ -5049,6 +5125,10 @@ function selectCompetition(competitionId, opts = {}) {
                 allAthletes = data.allAthletes || [];
                 competitionSettings = data.competitionSettings || {};
                 competitionState = data.competitionState || {};
+                const digital = Judges.isDigital(competitionSettings);
+                serverAthletes = digital ? JSON.parse(JSON.stringify(allAthletes)) : [];
+                Judging.joinMarks(allAthletes, scoreMarks);
+                document.getElementById('judges-btn').classList.toggle('hidden', !digital);
                 applyPrivateConfig();
 
                 // Admin scorebook competitions have their own screen (direct final scores, no judges).
@@ -5085,7 +5165,7 @@ function selectCompetition(competitionId, opts = {}) {
                 competitionSummary.textContent = `${formatName} • ${runningParts.join(', ')}`;
 
                 const activePageId = document.querySelector('.page.active')?.id;
-                if (!['dashboard-page', 'group-scoring-page', 'finals-scoring-page'].includes(activePageId)) {
+                if (!['dashboard-page', 'group-scoring-page', 'finals-scoring-page'].includes(activePageId) && !Judges.onRoute()) {
                     switchPage('dashboard');
                 }
 
@@ -5575,6 +5655,8 @@ document.body.addEventListener('click', async (e) => {
                 };
             }
 
+            if (document.getElementById('digital-judging-checkbox').checked) settings.judgingMode = 'judges';
+
             const state = {};
             groupsToSave.forEach(g => {
                 let agegroupStr = g.prefix === 'OPEN' ? 'OPEN' : `${g.prefix}-${g.limit}`;
@@ -5654,6 +5736,12 @@ document.body.addEventListener('click', async (e) => {
             });
             fillDistrictList(comp.state);
 
+            // How marks are entered is fixed once a score exists.
+            const digitalBox = document.getElementById('edit-digital-judging'), started = allAthletes.some(hasAnyScore);
+            digitalBox.checked = Judges.isDigital(competitionSettings);
+            digitalBox.disabled = started;
+            document.getElementById('edit-digital-note').textContent = started ? "Fixed, because this competition already has scores." : "Leave this off if a scorer enters the judges' marks.";
+
             const preview = document.getElementById('edit-comp-image-preview');
             if (comp.imageUrl) {
                 preview.src = comp.imageUrl;
@@ -5683,7 +5771,9 @@ document.body.addEventListener('click', async (e) => {
         if (!name || !startDate || !endDate) { alert('Please fill in the name and both dates.'); return; }
         if (endDate < startDate) { alert('Please choose an end date on or after the start date.'); return; }
 
+        const wantsDigital = document.getElementById('edit-digital-judging').checked, wasDigital = Judges.isDigital(competitionSettings);
         const saved = await saveStateToFirestore({
+            ...(wantsDigital !== wasDigital && !allAthletes.some(hasAnyScore) ? { competitionSettings: { judgingMode: wantsDigital ? 'judges' : 'manual' } } : {}),
             name: name,
             startDate: startDate,
             endDate: endDate,
@@ -5809,7 +5899,7 @@ document.body.addEventListener('click', async (e) => {
         if (isFormatLocked(groupKey)) window.omToast?.('This category is locked. Unlock it before changing the judge format.', 'error');
         else if (confirm(`Admin Action: This will let you edit the format for ${groupTitle(groupKey)}. Proceed?`)) {
             competitionState[groupKey].formatSubmitted = false;
-            const fmt = competitionState[groupKey].judgeFormat === '3_judge' ? '3 judges' : '5 judges';
+            const fmt = formatName(competitionState[groupKey].judgeFormat);
             saveStateToFirestore({ competitionState }).then(ok => ok &&
                 logChange('FORMAT_REOPENED', { category: groupKey, oldValue: `${fmt} (confirmed)`, newValue: `${fmt} (open to change)` }));
             refreshAllCalculationsAndDisplays();
@@ -6149,7 +6239,7 @@ document.body.addEventListener('click', async (e) => {
     if (groupBtn) {
         const groupKey = groupBtn.dataset.groupKey;
         const state = competitionState[groupKey];
-        if (state.phase === 'comp1_scoring') {
+        if (state.phase === 'comp1_scoring' && stageOfCard(groupKey) === 'comp1') {
             buildGroupScoringPage(groupKey); switchPage('groupScoring');
         } else {
             buildFinalsScoringPage(groupKey); switchPage('finalsScoring');
@@ -6160,11 +6250,18 @@ document.body.addEventListener('click', async (e) => {
     if (unlockBtn) {
         const groupKey = unlockBtn.dataset.groupKey;
         if (confirm(`Admin Action: Unlock scoring for ${groupTitle(groupKey)}?`)) {
-            const s = competitionState[groupKey];
-            const before = [s.phase !== 'comp1_scoring' && 'Comp 1', s.comp2_locked && 'Comp 2', s.comp3_locked && 'Comp 3'].filter(Boolean).join(', ') || 'none';
-            s.phase = 'comp1_scoring';
-            s.comp2_locked = false;
-            s.comp3_locked = false;
+            const s = competitionState[groupKey], stage = stageOfCard(groupKey);
+            const before = stage !== 'comp1' ? stage.replace('comp', 'Comp ') : [s.phase !== 'comp1_scoring' && 'Comp 1', s.comp2_locked && 'Comp 2', s.comp3_locked && 'Comp 3'].filter(Boolean).join(', ') || 'none';
+            if (stage === 'comp1') {
+                s.phase = 'comp1_scoring';
+                s.comp2_locked = false;
+                s.comp3_locked = false;
+            } else {
+                // A Comp 2, Comp 3 or Best Player card stays in its own stage. (An older version could
+                // leave it marked as Comp 1 scoring; that is put right here.)
+                s[`${stage}_locked`] = false;
+                if (s.phase === 'comp1_scoring') s.phase = groupKey.startsWith('Best Player') ? 'finals_scoring' : `${stage}_scoring`;
+            }
             saveStateToFirestore({ competitionState }).then(ok => ok &&
                 logChange('SCORES_UNLOCKED', { category: groupKey, oldValue: `locked: ${before}`, newValue: 'open' }));
         }
@@ -6396,8 +6493,8 @@ document.body.addEventListener('click', async (e) => {
             let selected = 'standard';
             radios.forEach(r => { if (r.checked) selected = r.value; });
 
-            if (competitionState[groupKey]) {
-                const fmtName = (f) => f === '3_judge' ? '3 judges' : '5 judges';
+            if (competitionState[groupKey] && marksLoaded()) {
+                const fmtName = formatName;
                 const oldFormat = competitionState[groupKey].formatSubmitted ? fmtName(competitionState[groupKey].judgeFormat) : 'not set';
                 competitionState[groupKey].judgeFormat = selected;
                 competitionState[groupKey].formatSubmitted = true;
@@ -6436,17 +6533,11 @@ document.body.addEventListener('click', async (e) => {
                                     if (a.scores[scoreType][evt]) {
                                         const oldScore = a.scores[scoreType][evt];
                                         if (typeof oldScore.averageScore !== 'undefined') {
-                                            const newScores = calculateScores({
-                                                j1: typeof oldScore.jScores?.[0] === 'number' ? oldScore.jScores[0] : NaN,
-                                                j2: typeof oldScore.jScores?.[1] === 'number' ? oldScore.jScores[1] : NaN,
-                                                j3: typeof oldScore.jScores?.[2] === 'number' ? oldScore.jScores[2] : NaN,
-                                                j4: typeof oldScore.jScores?.[3] === 'number' ? oldScore.jScores[3] : NaN,
-                                                superior: typeof oldScore.superior === 'number' ? oldScore.superior : NaN,
-                                                time: typeof oldScore.time === 'number' ? oldScore.time : 0,
-                                                deductions: typeof oldScore.deductions === 'number' ? oldScore.deductions : 0
-                                            }, selected);
-                                            newScores.timestamp = oldScore.timestamp || Date.now();
-                                            a.scores[scoreType][evt] = newScores;
+                                            // Every judge keeps their seat, J1 the Superior. A seat with no mark
+                                            // leaves the score to be entered again.
+                                            const seats = Judging.seatMarks(oldScore) || [];
+                                            const marks = Array.from({ length: FORMAT_SIZE[selected] || 5 }, (_, i) => i < seats.length ? seats[i] / 100 : NaN);
+                                            a.scores[scoreType][evt] = { ...calculateScores(marks, oldScore.time, oldScore.deductions), timestamp: oldScore.timestamp || Date.now() };
                                         }
                                     }
                                 });
@@ -6548,48 +6639,13 @@ document.body.addEventListener('click', async (e) => {
         const athleteId = athIdFrom(scoreBtn.dataset.id);
         const athlete = allAthletes.find(a => a.id === athleteId);
         if (!athlete) return;
-
-        currentScoring = { athleteId: athlete.id, eventType: scoreBtn.dataset.type, scoreType: scoreBtn.dataset.scoreType };
-
-        let groupKey;
-        if (competitionSettings.type === 'invitational' && currentScoring.scoreType === 'comp2') {
-            groupKey = `Best Player - ${athlete.gender}`;
-        } else if (competitionSettings.type === 'invitational') {
-            const app = athlete.apparatus ? athlete.apparatus.charAt(0).toUpperCase() + athlete.apparatus.slice(1).toLowerCase() : 'Unknown';
-            groupKey = `${athlete.agegroup} / ${athlete.gender} / ${app}`;
-        } else {
-            groupKey = `${athlete.agegroup} / ${athlete.gender}`;
-        }
-        const state = competitionState[groupKey];
-        const format = state?.judgeFormat || 'standard';
-
-        if (format === '3_judge') {
-            modalJ1Label.textContent = 'J1 / Superior';
-            modalJ4Wrapper.style.display = 'none';
-            modalSuperiorWrapper.style.display = 'none';
-        } else {
-            modalJ1Label.textContent = 'Judge 1';
-            modalJ4Wrapper.style.display = 'block';
-            modalSuperiorWrapper.style.display = 'block';
-        }
-
-        const eventName = { P: 'Pole', R: 'Rope', H: 'Hanging' }[currentScoring.eventType];
-        modalTitle.textContent = `Scoring ${eventName} (${currentScoring.scoreType.replace('comp', 'Comp ')}) - ${athlete.name}`;
-        const scoreData = athlete.scores?.[currentScoring.scoreType]?.[currentScoring.eventType];
-        Object.keys(modalInputs).forEach(k => { modalInputs[k].value = ''; modalInputs[k].classList.remove('border-red-500'); });
-        document.getElementById('modal-error').classList.add('hidden');
-        if (scoreData) {
-            modalInputs.j1.value = scoreData.jScores?.[0] ?? ''; modalInputs.j2.value = scoreData.jScores?.[1] ?? '';
-            modalInputs.j3.value = scoreData.jScores?.[2] ?? '';
-            if (format !== '3_judge') {
-                modalInputs.j4.value = scoreData.jScores?.[3] ?? '';
-                modalInputs.superior.value = scoreData.superior ?? '';
-            }
-            modalInputs.time.value = scoreData.time || '';
-            modalInputs.deductions.value = scoreData.deductions || '0';
-        }
-        modal.classList.add('active');
+        // Digital judging: the judges mark on their phones, so this opens the time entry and incoming marks.
+        if (Judges.isDigital(competitionSettings)) Judges.openDesk(currentCompetitionData, athlete, scoreBtn.dataset.scoreType, scoreBtn.dataset.type);
+        else openScoringModal(athlete, scoreBtn.dataset.type, scoreBtn.dataset.scoreType);
     }
+
+    if (target.closest('#judges-btn')) Judges.go(`assign/${currentCompetitionId}`);
+    if (target.closest('#score-check-btn')) Judges.go(`check/${currentCompetitionId}`);
 
     if (target.closest('#export-summary-btn')) promptSecurityCode(() => handleExport(false));
     if (target.closest('#export-detailed-btn')) promptSecurityCode(() => handleExport(true));
@@ -6990,26 +7046,60 @@ document.getElementById('security-code-cancel-btn').addEventListener('click', ()
     securityCallback = null;
 });
 
-document.getElementById('modal-save-btn').addEventListener('click', async () => {
-    const { athleteId, eventType, scoreType } = currentScoring;
-    const athlete = allAthletes.find(a => a.id === athleteId);
+/**
+ * The score form. `byHand` is the digital score it stands in for (organiser and admin only).
+ * J1 is always the Superior. With 5 judges J2 to J5 use the first four fields and the Superior its own,
+ * which is also how they are stored. `seats` lists the fields in seat order, J1 first.
+ */
+const scoringSeats = (format) => {
+    if (format === 'standard') return { keys: ['j1', 'j2', 'j3', 'j4', 'superior'], seats: ['superior', 'j1', 'j2', 'j3', 'j4'], names: { j1: 'J2', j2: 'J3', j3: 'J4', j4: 'J5', superior: 'J1 / Superior' } };
+    const keys = ['j1', 'j2', 'j3', 'j4'].slice(0, FORMAT_SIZE[format]);
+    return { keys, seats: keys, names: { j1: 'J1 / Superior', j2: 'J2', j3: 'J3', ...(keys[3] && { j4: 'J4' }) } };
+};
 
-    let groupKey;
-    if (competitionSettings.type === 'invitational' && scoreType === 'comp2') {
-        groupKey = `Best Player - ${athlete.gender}`;
-    } else if (competitionSettings.type === 'invitational') {
-        const app = athlete.apparatus ? athlete.apparatus.charAt(0).toUpperCase() + athlete.apparatus.slice(1).toLowerCase() : 'Unknown';
-        groupKey = `${athlete.agegroup} / ${athlete.gender} / ${app}`;
-    } else {
-        groupKey = `${athlete.agegroup} / ${athlete.gender}`;
+function openScoringModal(athlete, eventType, scoreType, byHand = null) {
+    if (!athlete || !marksLoaded()) return;
+    const groupKey = Judges.categoryOf(currentCompetitionData, athlete, scoreType);
+    const format = byHand ? { 3: '3_judge', 4: '4_judge', 5: 'standard' }[byHand.size] : (competitionState[groupKey]?.judgeFormat || 'standard');
+    currentScoring = { athleteId: athlete.id, eventType, scoreType, groupKey, format, byHand: !!byHand };
+
+    const { keys, names } = scoringSeats(format);
+    Object.entries(names).forEach(([k, name]) => { document.getElementById(`modal-${k}-label`).textContent = name; });
+    modalJ4Wrapper.style.display = keys.includes('j4') ? 'block' : 'none';
+    modalSuperiorWrapper.style.display = keys.includes('superior') ? 'block' : 'none';
+    document.getElementById('modal-reason-wrapper').classList.toggle('hidden', !byHand);
+    document.getElementById('modal-reason').value = '';
+
+    const eventName = { P: 'Pole', R: 'Rope', H: 'Hanging' }[eventType];
+    modalTitle.textContent = `Scoring ${eventName} (${scoreType.replace('comp', 'Comp ')}) - ${athlete.name}`;
+    const scoreData = athlete.scores?.[scoreType]?.[eventType];
+    Object.keys(modalInputs).forEach(k => { modalInputs[k].value = ''; modalInputs[k].classList.remove('border-red-500'); });
+    document.getElementById('modal-error').classList.add('hidden');
+    if (scoreData) {
+        ['j1', 'j2', 'j3', 'j4'].filter(k => keys.includes(k)).forEach((k, i) => { modalInputs[k].value = scoreData.jScores?.[i] ?? ''; });
+        if (keys.includes('superior')) modalInputs.superior.value = scoreData.superior ?? '';
+        modalInputs.time.value = scoreData.time || '';
+        modalInputs.deductions.value = scoreData.deductions || '0';
     }
-    const state = competitionState[groupKey];
-    const format = state?.judgeFormat || 'standard';
+    showToleranceCheck();
+    modal.classList.add('active');
+}
+
+/** Superior against the average, under the form. It warns; it never changes or blocks the score. */
+function showToleranceCheck() {
+    const marks = scoringSeats(currentScoring.format).seats.map(k => modalInputs[k].value.trim() === '' ? NaN : Number(modalInputs[k].value));
+    const boss = document.body.classList.contains('is-owner') || document.body.classList.contains('is-admin');
+    document.getElementById('modal-check').innerHTML = Judges.formCheck(marks, boss);
+}
+modal.addEventListener('input', showToleranceCheck);
+
+document.getElementById('modal-save-btn').addEventListener('click', async () => {
+    const { athleteId, eventType, scoreType, groupKey, format, byHand } = currentScoring;
+    const athlete = allAthletes.find(a => a.id === athleteId);
 
     // Validate before saving: judges 0–10 (max 2 decimals), penalties and time not negative.
     const errEl = document.getElementById('modal-error');
-    const judgeKeys = format === '3_judge' ? ['j1', 'j2', 'j3'] : ['j1', 'j2', 'j3', 'j4', 'superior'];
-    const judgeName = { j1: format === '3_judge' ? 'J1 / Superior' : 'Judge 1', j2: 'Judge 2', j3: 'Judge 3', j4: 'Judge 4', superior: 'Superior' };
+    const { keys: judgeKeys, names: judgeName, seats } = scoringSeats(format);
     Object.values(modalInputs).forEach(el => el.classList.remove('border-red-500'));
     const fail = (key, msg) => {
         errEl.textContent = msg;
@@ -7017,7 +7107,9 @@ document.getElementById('modal-save-btn').addEventListener('click', async () => 
         modalInputs[key].classList.add('border-red-500');
         modalInputs[key].focus();
     };
-    const allBlank = judgeKeys.every(k => modalInputs[k].value.trim() === '');
+    const reason = document.getElementById('modal-reason').value.trim();
+    if (byHand && reason.length < 3) { errEl.textContent = 'Write why this is entered by hand.'; errEl.classList.remove('hidden'); document.getElementById('modal-reason').focus(); return; }
+    const allBlank = !byHand && judgeKeys.every(k => modalInputs[k].value.trim() === '');
     if (!allBlank) {
         for (const k of judgeKeys) {
             const raw = modalInputs[k].value.trim();
@@ -7033,12 +7125,8 @@ document.getElementById('modal-save-btn').addEventListener('click', async () => 
     if (dedRaw !== '' && (isNaN(Number(dedRaw)) || Number(dedRaw) < 0)) return fail('deductions', 'Penalties cannot be negative.');
     errEl.classList.add('hidden');
 
-    const scores = calculateScores({
-        j1: parseFloat(modalInputs.j1.value), j2: parseFloat(modalInputs.j2.value),
-        j3: parseFloat(modalInputs.j3.value), j4: parseFloat(modalInputs.j4.value),
-        superior: parseFloat(modalInputs.superior.value), time: parseFloat(modalInputs.time.value),
-        deductions: parseFloat(modalInputs.deductions.value) || 0,
-    }, format);
+    const scores = calculateScores(seats.map(k => parseFloat(modalInputs[k].value)), parseFloat(modalInputs.time.value), parseFloat(modalInputs.deductions.value));
+    if (byHand) scores.byHand = true;
 
     scores.timestamp = Date.now();
 
@@ -7050,10 +7138,11 @@ document.getElementById('modal-save-btn').addEventListener('click', async () => 
     modal.classList.remove('active');
     if (await saveStateToFirestore({ allAthletes })) {
         const eventName = { P: 'Pole', R: 'Rope', H: 'Hanging' }[eventType] || eventType;
-        logChange(oldScore ? 'SCORE_MODIFIED' : 'SCORE_SAVED', {
+        if (byHand) window.omToast?.('Score saved by hand and logged.', 'ok');
+        logChange(byHand ? 'SCORE_BY_HAND' : oldScore ? 'SCORE_MODIFIED' : 'SCORE_SAVED', {
             category: `${groupKey} · ${scoreType.replace('comp', 'Comp ')} · ${eventName}`, athlete,
             oldValue: oldScore ? oldScore.averageScore : null, newValue: scores.averageScore,
-            details: oldScore ? `${scoreSummary(oldScore)} → ${scoreSummary(scores)}` : scoreSummary(scores)
+            details: (byHand ? `Reason: ${reason}. ` : '') + (oldScore ? `${scoreSummary(oldScore)} → ${scoreSummary(scores)}` : scoreSummary(scores))
         });
     }
 });
@@ -7274,7 +7363,16 @@ function configureSetupForRole() {
 // Screen links are copied from the big screen by the organiser/admin and open on any device.
 let deepLinkDone = false;
 let pendingDisplay = null;
+let openingHash = location.hash; // #judge… address the site was opened with, or was on before signing in
 function openDeepLinkOnce() {
+    followCompLink();
+    if (!Judges.onRoute(openingHash)) return;
+    const to = openingHash;
+    if (!currentUser) { switchPage('login'); return; }
+    openingHash = '';
+    if (location.hash === to) Judges.show(); else location.hash = to;
+}
+function followCompLink() {
     if (deepLinkDone) {
         // Signed in from the "not published yet" page: check again who may open the competition.
         if (currentUser && currentCompetitionId && pages.unpublished.classList.contains('active')) selectCompetition(currentCompetitionId, { fromHistory: true });
@@ -7382,6 +7480,7 @@ if (adminRolesBtn) {
     adminRolesBtn.addEventListener('click', () => {
         switchPage('role-management');
         loadAdminRoles();
+        Judges.renderAdmin(document.getElementById('judge-admin'));
         if (typeof loadAdminDirectory === 'function') loadAdminDirectory();
     });
 }

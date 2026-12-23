@@ -1,0 +1,22 @@
+{
+  "indexes": [
+    { "collectionGroup": "marks", "queryScope": "COLLECTION_GROUP", "fields": [ { "fieldPath": "competitionId", "order": "ASCENDING" }, { "fieldPath": "judgeUid", "order": "ASCENDING" } ] },
+    { "collectionGroup": "changes", "queryScope": "COLLECTION_GROUP", "fields": [ { "fieldPath": "competitionId", "order": "ASCENDING" }, { "fieldPath": "judgeUid", "order": "ASCENDING" } ] },
+    { "collectionGroup": "changes", "queryScope": "COLLECTION_GROUP", "fields": [ { "fieldPath": "competitionId", "order": "ASCENDING" }, { "fieldPath": "superiorUid", "order": "ASCENDING" } ] }
+  ],
+  "fieldOverrides": [
+    { "collectionGroup": "private", "fieldPath": "marks", "indexes": [] },
+    { "collectionGroup": "panels", "fieldPath": "judgeUids", "indexes": [
+      { "order": "ASCENDING", "queryScope": "COLLECTION" }, { "order": "DESCENDING", "queryScope": "COLLECTION" },
+      { "arrayConfig": "CONTAINS", "queryScope": "COLLECTION" }, { "arrayConfig": "CONTAINS", "queryScope": "COLLECTION_GROUP" } ] },
+    { "collectionGroup": "marks", "fieldPath": "judgeUid", "indexes": [
+      { "order": "ASCENDING", "queryScope": "COLLECTION" }, { "order": "DESCENDING", "queryScope": "COLLECTION" },
+      { "arrayConfig": "CONTAINS", "queryScope": "COLLECTION" }, { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" } ] },
+    { "collectionGroup": "changes", "fieldPath": "judgeUid", "indexes": [
+      { "order": "ASCENDING", "queryScope": "COLLECTION" }, { "order": "DESCENDING", "queryScope": "COLLECTION" },
+      { "arrayConfig": "CONTAINS", "queryScope": "COLLECTION" }, { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" } ] },
+    { "collectionGroup": "changes", "fieldPath": "superiorUid", "indexes": [
+      { "order": "ASCENDING", "queryScope": "COLLECTION" }, { "order": "DESCENDING", "queryScope": "COLLECTION" },
+      { "arrayConfig": "CONTAINS", "queryScope": "COLLECTION" }, { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" } ] }
+  ]
+}

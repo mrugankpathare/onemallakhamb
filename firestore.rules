@@ -49,7 +49,14 @@ service cloud.firestore {
                     || (request.auth.uid == resource.data.ownerId
                         && request.resource.data.ownerId == resource.data.ownerId)
                     || (isScorerOf(compId)
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['allAthletes', 'competitionState'])));
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['allAthletes', 'competitionState'])
+                        // With digital judging a scorer enters the time, never a score.
+                        && (resource.data.get(['competitionSettings', 'judgingMode'], 'manual') != 'judges'
+                            || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['allAthletes'])))
+                    // A Superior Judge publishes confirmed scores: the athlete list only, and nobody added or removed.
+                    || (isSuperiorIn(compId)
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['allAthletes'])
+                        && request.resource.data.allAthletes.size() == resource.data.allAthletes.size()));
 
       // Restrict deletion to ONLY the owner or the admin
       allow delete: if signedIn() && (isAdmin() || request.auth.uid == resource.data.ownerId);
@@ -63,7 +70,92 @@ service cloud.firestore {
                               && docId == 'config'
                               && request.resource.data.keys().hasOnly(['passcode', 'scorers', 'scorerEmails'])
                               && request.resource.data.scorerEmails is list;
+        // Who may publish confirmed scores: { superiorUids: [uid] }, kept by the organiser's panel screen.
+        allow create, update: if (isAdmin() || isOwnerOf(compId))
+                              && docId == 'judging'
+                              && request.resource.data.keys().hasOnly(['superiorUids'])
+                              && request.resource.data.superiorUids is list;
+        // The judges' marks behind each public final score: { marks: {...} }.
+        // Never public. Written together with the score, by whoever may write that score.
+        allow read: if docId == 'scores' && (isScorerOf(compId) || isSupervisor());
+        allow create, update: if docId == 'scores'
+                              && request.resource.data.keys().hasOnly(['marks'])
+                              && request.resource.data.marks is map
+                              && (isAdmin() || isOwnerOf(compId) || isSuperiorIn(compId)
+                                  || (isScorerOf(compId) && get(compPath(compId)).data.get(['competitionSettings', 'judgingMode'], 'manual') != 'judges'));
         allow delete: if isAdmin() || isOwnerOf(compId);
+      }
+
+      // ----- Digital judging (see section 9) -----
+      match /panels/{panelId} {
+        allow read: if isAdmin() || isSupervisor() || isOwnerOf(compId) || isScorerOf(compId) || seatedIn(resource.data);
+        allow create: if (isAdmin() || isOwnerOf(compId)) && validPanel(request.resource.data, compId) && request.resource.data.marked == false;
+        // The required counts are fixed once a first mark is in.
+        allow update: if ((isAdmin() || isOwnerOf(compId)) && validPanel(request.resource.data, compId)
+                          && request.resource.data.marked == resource.data.marked
+                          && request.resource.data.category == resource.data.category
+                          && request.resource.data.stage == resource.data.stage
+                          && request.resource.data.apparatus == resource.data.apparatus
+                          && (resource.data.marked == false || request.resource.data.required == resource.data.required))
+                      || (seatedIn(resource.data)
+                          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['marked'])
+                          && request.resource.data.marked == true);
+        allow delete: if (isAdmin() || isOwnerOf(compId)) && resource.data.marked == false;
+      }
+
+      match /judging/{scoreId} {
+        allow read: if isAdmin() || isSupervisor() || seatedIn(resource.data) || isOwnerOf(compId) || isScorerOf(compId);
+        allow create: if (isAdmin() || isOwnerOf(compId) || isScorerOf(compId)) && opensScore(request.resource.data, compId, scoreId);
+        allow update: if ((isAdmin() || isOwnerOf(compId) || isScorerOf(compId)) && setsTime())
+                      || ((isAdmin() || isOwnerOf(compId)) && replacesJudges(compId, scoreId))
+                      || (isSuperiorHere(resource.data) && hasMark(compId, scoreId, request.auth.uid) && opensPanel())
+                      || ((isAdmin() || isSuperiorHere(resource.data)) && confirmsScore(compId, scoreId));
+        allow delete: if false;
+
+        // The original mark: created once by the seated judge. Nobody edits or deletes it, the admin included.
+        match /marks/{judgeUid} {
+          allow get: if signedIn() && (request.auth.uid == judgeUid || seesMarks(compId, scoreId));
+          allow list: if seesMarks(compId, scoreId);
+          allow create: if signedIn() && request.auth.uid == judgeUid
+                        && request.resource.data.keys().hasOnly(markKeys().concat(['judgeUid', 'competitionId', 'scoreId', 'at']))
+                        && request.resource.data.judgeUid == judgeUid && request.resource.data.competitionId == compId
+                        && request.resource.data.scoreId == scoreId && request.resource.data.at == request.time
+                        && seatedIn(judgingDoc(compId, scoreId))
+                        && judgingDoc(compId, scoreId).status != 'confirmed'
+                        && getAfter(panelPath(compId, judgingDoc(compId, scoreId).panelId)).data.marked == true
+                        && validMark(request.resource.data, judgingDoc(compId, scoreId));
+          allow update, delete: if false;
+        }
+
+        // A judge's change request, or the Superior's own change (applied at once). Kept for good.
+        match /changes/{changeId} {
+          allow read: if signedIn() && (resource.data.judgeUid == request.auth.uid || seesFlags(compId, scoreId));
+          allow create: if signedIn() && validChange(request.resource.data, judgingDoc(compId, scoreId), compId, scoreId);
+          allow update: if signedIn() && (isAdmin() || isSuperiorHere(judgingDoc(compId, scoreId)))
+                        && resource.data.status == 'pending' && request.resource.data.status in ['approved', 'rejected']
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedBy', 'decidedAt'])
+                        && request.resource.data.decidedBy == request.auth.uid && request.resource.data.decidedAt == request.time;
+          allow delete: if false;
+        }
+
+        // Flags and "Reviewed" notes. Judges and scorers are refused whether or not any exist.
+        match /flags/{flagId} {
+          allow read: if seesFlags(compId, scoreId);
+          allow create: if seesFlags(compId, scoreId) && (isAdmin() || isOwnerOf(compId) || isSuperiorHere(judgingDoc(compId, scoreId)))
+                        && request.resource.data.keys().hasOnly(['type', 'level', 'title', 'text', 'items', 'judgeUid', 'competitionId', 'scoreId', 'at', 'by'])
+                        && request.resource.data.competitionId == compId && request.resource.data.scoreId == scoreId
+                        && request.resource.data.by == request.auth.uid && request.resource.data.at == request.time;
+          allow update, delete: if false;
+        }
+        match /reviews/{reviewId} {
+          allow read: if seesFlags(compId, scoreId);
+          allow create: if seesFlags(compId, scoreId)
+                        && request.resource.data.keys().hasOnly(['flagId', 'note', 'by', 'byName', 'at', 'competitionId', 'scoreId'])
+                        && request.resource.data.flagId is string && request.resource.data.note is string && request.resource.data.note.size() <= 500
+                        && request.resource.data.competitionId == compId && request.resource.data.scoreId == scoreId
+                        && request.resource.data.by == request.auth.uid && request.resource.data.at == request.time;
+          allow update, delete: if false;
+        }
       }
     }
 
@@ -194,6 +286,191 @@ service cloud.firestore {
       let name = me.get('name', '').lower();
       return exists(myUserPath()) && me.get('role', '') == 'team' && name != ''
           && (teamKey == name || (teamKey.size() == name.size() + 2 && teamKey.matches('.* [a-z]') && teamKey[0:name.size()] == name));
+    }
+
+    // ==========================================
+    // 9. DIGITAL JUDGING
+    // Judges, supervisors, and the checks used by panels / judging above.
+    // Marks are whole numbers in hundredths (8.30 is 830).
+    // ==========================================
+    match /artifacts/mallakkhamb/public/data/judges/{uid} {
+      // Name, state, district, club and the Verified badge: what an organiser needs to pick a judge.
+      allow read: if signedIn();
+      allow create: if signedIn() && request.auth.uid == uid && validJudge(request.resource.data, uid) && request.resource.data.verified == false;
+      allow update: if isAdmin()
+                    || (signedIn() && request.auth.uid == uid && validJudge(request.resource.data, uid)
+                        // A new name has to be verified again.
+                        && (request.resource.data.verified == false
+                            || (resource.data.verified == true && request.resource.data.name == resource.data.name)));
+      allow delete: if isAdmin();
+      match /private/contact {
+        allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+        allow create, update: if signedIn() && request.auth.uid == uid
+                              && request.resource.data.keys().hasOnly(['phone', 'certificate', 'email', 'updatedAt'])
+                              && request.resource.data.phone is string && request.resource.data.phone.size() <= 20;
+        allow delete: if isAdmin();
+      }
+    }
+    match /artifacts/mallakkhamb/public/data/judge_supervisors/{email} {
+      allow get: if isAdmin() || (signedIn() && email == myEmail());
+      allow list, write: if isAdmin();
+    }
+
+    // Across competitions: a judge finds their own panels, marks and requests; a Superior the requests
+    // sent to them; the admin and supervisors everything. Everyone else is refused.
+    match /{path=**}/panels/{panelId} { allow read: if isAdmin() || isSupervisor() || seatedIn(resource.data); }
+    match /{path=**}/judging/{scoreId} { allow read: if isAdmin() || isSupervisor(); }
+    match /{path=**}/marks/{judgeUid} { allow read: if isAdmin() || isSupervisor() || (signedIn() && resource.data.judgeUid == request.auth.uid); }
+    match /{path=**}/changes/{changeId} {
+      allow read: if isAdmin() || isSupervisor()
+                  || (signedIn() && (resource.data.judgeUid == request.auth.uid || resource.data.superiorUid == request.auth.uid));
+    }
+    match /{path=**}/flags/{flagId} { allow read: if isAdmin() || isSupervisor(); }
+    match /{path=**}/reviews/{reviewId} { allow read: if isAdmin() || isSupervisor(); }
+
+    function isSupervisor() { return signedIn() && exists(/databases/$(database)/documents/artifacts/mallakkhamb/public/data/judge_supervisors/$(myEmail())); }
+    function isSuperiorIn(compId) {
+      let path = /databases/$(database)/documents/artifacts/mallakkhamb/public/data/competitions/$(compId)/private/judging;
+      return signedIn() && exists(path) && request.auth.uid in get(path).data.superiorUids;
+    }
+    function judgePath(uid) { return /databases/$(database)/documents/artifacts/mallakkhamb/public/data/judges/$(uid); }
+    function panelPath(compId, panelId) { return /databases/$(database)/documents/artifacts/mallakkhamb/public/data/competitions/$(compId)/panels/$(panelId); }
+    function judgingPath(compId, scoreId) { return /databases/$(database)/documents/artifacts/mallakkhamb/public/data/competitions/$(compId)/judging/$(scoreId); }
+    function judgingDoc(compId, scoreId) { return get(judgingPath(compId, scoreId)).data; }
+    function hasMark(compId, scoreId, uid) { return exists(/databases/$(database)/documents/artifacts/mallakkhamb/public/data/competitions/$(compId)/judging/$(scoreId)/marks/$(uid)); }
+    function seatedIn(d) { return signedIn() && request.auth.uid in d.judgeUids; }
+    function isSuperiorHere(d) { return signedIn() && request.auth.uid == d.superiorUid; }
+
+    // Anyone seated on this panel marks blind first, even when they are also the organiser or a scorer.
+    function blindDone(compId, scoreId) { return !seatedIn(judgingDoc(compId, scoreId)) || hasMark(compId, scoreId, request.auth.uid); }
+    function seesFlags(compId, scoreId) {
+      // The Superior opens the panel first (panelSeenAt), so a later change is always marked "after seeing".
+      return isAdmin() || (signedIn() && blindDone(compId, scoreId)
+          && (isSuperiorHere(judgingDoc(compId, scoreId)) ? judgingDoc(compId, scoreId).get('panelSeenAt', null) != null : (isOwnerOf(compId) || isSupervisor())));
+    }
+    function seesMarks(compId, scoreId) {
+      return seesFlags(compId, scoreId) || (signedIn() && blindDone(compId, scoreId) && !isSuperiorHere(judgingDoc(compId, scoreId)) && isScorerOf(compId));
+    }
+
+    function validJudge(d, uid) {
+      return d.keys().hasOnly(['uid', 'name', 'state', 'district', 'club', 'verified', 'registeredAt', 'updatedAt'])
+          && d.uid == uid && d.name is string && d.name.size() > 1 && d.name.size() <= 100
+          && d.state is string && d.district is string && d.club is string && d.verified is bool;
+    }
+    // Seats J1 to J3, J4 or J5, one person each, all registered judges, J1 the Superior.
+    function validSeats(d) {
+      return d.size in [3, 4, 5]
+          && d.seats.keys().hasOnly(['J1', 'J2', 'J3', 'J4', 'J5'].removeAll(d.size == 3 ? ['J4', 'J5'] : d.size == 4 ? ['J5'] : []))
+          && d.seats.size() == d.size
+          && d.judgeUids is list && d.judgeUids.size() == d.size
+          && d.judgeUids.toSet().size() == d.size && d.seats.values().toSet() == d.judgeUids.toSet()
+          && d.superiorUid == d.seats.J1;
+    }
+    function count(n) { return n is int && n >= 0 && n <= 60; }
+    function validPanel(d, compId) {
+      return d.competitionId == compId && validSeats(d)
+          && d.stage in ['comp1', 'comp2', 'comp3'] && d.apparatus in ['ALL', 'P', 'R', 'H'] && d.category is string
+          && exists(judgePath(d.seats.J1)) && exists(judgePath(d.seats.J2)) && exists(judgePath(d.seats.J3))
+          && (d.size < 4 || exists(judgePath(d.seats.J4))) && (d.size < 5 || exists(judgePath(d.seats.J5)))
+          && d.required.keys().hasOnly(['a', 'b', 'c']) && count(d.required.a) && count(d.required.b) && count(d.required.c)
+          && d.required.a * 20 + d.required.b * 40 + d.required.c * 60 == 380;
+    }
+
+    // A scorer opens an athlete's score: the panel is copied exactly as assigned.
+    function opensScore(d, compId, scoreId) {
+      let p = get(panelPath(compId, d.panelId)).data;
+      return d.keys().hasOnly(['competitionId', 'competitionName', 'competitionDate', 'panelId', 'athleteId', 'athleteName', 'team', 'district', 'state',
+              'gender', 'agegroup', 'category', 'stage', 'apparatus', 'seats', 'names', 'clubs', 'judgeUids', 'superiorUid', 'size', 'required',
+              'time', 'timeAt', 'status', 'openedAt', 'openedBy'])
+          && d.competitionId == compId && scoreId == d.stage + '_' + d.apparatus + '_' + d.athleteId
+          && d.seats == p.seats && d.judgeUids == p.judgeUids && d.superiorUid == p.superiorUid && d.size == p.size && d.required == p.required
+          && d.names == p.names && d.clubs == p.clubs
+          && d.category == p.category && d.stage == p.stage && d.apparatus in ['P', 'R', 'H'] && p.apparatus in ['ALL', d.apparatus]
+          && d.time == null && d.timeAt == null && d.status == 'open' && d.openedBy == request.auth.uid;
+    }
+    // Time only. A new time on a confirmed score sends it back to the Superior to confirm again.
+    function setsTime() {
+      let d = request.resource.data;
+      return d.diff(resource.data).affectedKeys().hasOnly(['time', 'timeAt', 'status'])
+          && d.time is number && d.time >= 0 && d.time <= 3600
+          && (d.timeAt == resource.data.timeAt || (resource.data.timeAt == null && d.timeAt == request.time))
+          && d.status == (resource.data.status == 'confirmed' ? 'recheck' : resource.data.status);
+    }
+    // Swapping judges on an unconfirmed score: whoever has already marked stays on the panel.
+    function keepsMark(compId, scoreId, seat) {
+      let was = resource.data.seats.get(seat, '');
+      return was == '' || was in request.resource.data.judgeUids || !hasMark(compId, scoreId, was);
+    }
+    function replacesJudges(compId, scoreId) {
+      let d = request.resource.data;
+      let p = get(panelPath(compId, resource.data.panelId)).data;
+      return resource.data.status != 'confirmed'
+          && d.diff(resource.data).affectedKeys().hasOnly(['seats', 'names', 'clubs', 'judgeUids', 'superiorUid', 'size', 'required'])
+          && validSeats(d) && d.judgeUids.hasOnly(resource.data.judgeUids.concat(p.judgeUids))
+          && (d.required == resource.data.required || (p.marked == false && d.required == p.required))
+          && (d.superiorUid == resource.data.superiorUid || !hasMark(compId, scoreId, resource.data.superiorUid))
+          && keepsMark(compId, scoreId, 'J2') && keepsMark(compId, scoreId, 'J3') && keepsMark(compId, scoreId, 'J4') && keepsMark(compId, scoreId, 'J5');
+    }
+    function opensPanel() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['panelSeenAt'])
+          && resource.data.get('panelSeenAt', null) == null && request.resource.data.panelSeenAt == request.time;
+    }
+    // Every seat must have a mark and the time must be in.
+    function confirmsScore(compId, scoreId) {
+      let d = request.resource.data;
+      return d.diff(resource.data).affectedKeys().hasOnly(['status', 'confirmedAt', 'confirmedBy', 'otherDeduction', 'deductionReason'])
+          && d.status == 'confirmed' && d.confirmedBy == request.auth.uid && d.confirmedAt == request.time
+          && resource.data.time is number && d.otherDeduction is int && d.otherDeduction >= 0 && d.otherDeduction <= 1000
+          && hasMark(compId, scoreId, d.seats.J1) && hasMark(compId, scoreId, d.seats.J2) && hasMark(compId, scoreId, d.seats.J3)
+          && (d.size < 4 || hasMark(compId, scoreId, d.seats.J4)) && (d.size < 5 || hasMark(compId, scoreId, d.seats.J5));
+    }
+
+    function markKeys() { return ['counts', 'ticks', 'execution', 'originality', 'difficulty', 'combination', 'total']; }
+    function lower(a, b) { return a < b ? a : b; }
+    function over(a, b) { return a > b ? a - b : 0; }
+    // Same fill rule as judging.js: C fills B, then B fills A, then C fills A.
+    function difficultyOf(n, r) {
+      let cb = lower(over(n.c, r.c), over(r.b, n.b));
+      let ba = lower(over(n.b, r.b), over(r.a, n.a));
+      let ca = lower(over(n.c, r.c) - cb, over(r.a, n.a) - ba);
+      return 60 * lower(n.c, r.c) + 40 * (lower(n.b, r.b) + cb) + 20 * (lower(n.a, r.a) + ba + ca);
+    }
+    function pts(t, id, n) { return id in t ? n : 0; }
+    function combinationOf(t, app) {
+      return app == 'P' ? pts(t, 'p_mount_b', 10) + pts(t, 'p_full', 10) + pts(t, 'p_both_sides', 20) + pts(t, 'p_combo_aab', 20) + pts(t, 'p_vertical', 20)
+                        + pts(t, 'p_horizontal', 20) + pts(t, 'p_backbend', 10) + pts(t, 'p_transitions', 20) + pts(t, 'p_dismount_c', 20) + pts(t, 'p_elements', 10)
+           : app == 'H' ? pts(t, 'h_mount_b', 10) + pts(t, 'h_full', 10) + pts(t, 'h_both_sides', 20) + pts(t, 'h_combo_aab', 20) + pts(t, 'h_vertical', 20)
+                        + pts(t, 'h_horizontal', 20) + pts(t, 'h_backbend', 10) + pts(t, 'h_transitions', 20) + pts(t, 'h_dismount_c', 20) + pts(t, 'h_elements', 10)
+           : pts(t, 'r_mount_b', 20) + pts(t, 'r_foot_4m', 20) + pts(t, 'r_flexibility', 30) + pts(t, 'r_holds', 30) + pts(t, 'r_strength', 20)
+                        + pts(t, 'r_dismount_c', 20) + pts(t, 'r_elements', 20);
+    }
+    function ticksFor(app) {
+      return app == 'P' ? ['p_mount_b', 'p_full', 'p_both_sides', 'p_combo_aab', 'p_vertical', 'p_horizontal', 'p_backbend', 'p_transitions', 'p_dismount_c', 'p_elements']
+           : app == 'H' ? ['h_mount_b', 'h_full', 'h_both_sides', 'h_combo_aab', 'h_vertical', 'h_horizontal', 'h_backbend', 'h_transitions', 'h_dismount_c', 'h_elements']
+           : ['r_mount_b', 'r_foot_4m', 'r_flexibility', 'r_holds', 'r_strength', 'r_dismount_c', 'r_elements'];
+    }
+    // Every part in range, the points match the counts and ticks, and the total matches its parts.
+    function validMark(m, j) {
+      return m.keys().hasAll(markKeys())
+          && m.counts.keys().hasOnly(['a', 'b', 'c']) && count(m.counts.a) && count(m.counts.b) && count(m.counts.c)
+          && m.ticks is list && m.ticks.hasOnly(ticksFor(j.apparatus)) && m.ticks.toSet().size() == m.ticks.size()
+          && m.execution is int && m.execution >= 0 && m.execution <= 440 && m.execution % 5 == 0
+          && m.originality is bool
+          && m.difficulty == difficultyOf(m.counts, j.required)
+          && m.combination == combinationOf(m.ticks, j.apparatus)
+          && m.total == m.difficulty + m.combination + m.execution + (m.originality ? 20 : 0);
+    }
+    function validChange(c, j, compId, scoreId) {
+      return c.keys().hasOnly(['judgeUid', 'superiorUid', 'kind', 'status', 'old', 'mark', 'reason', 'afterSeen', 'at', 'competitionId', 'scoreId'])
+          && c.judgeUid == request.auth.uid && seatedIn(j) && c.superiorUid == j.superiorUid
+          && c.competitionId == compId && c.scoreId == scoreId && c.at == request.time
+          && c.reason is string && c.reason.size() <= 500 && c.old is map
+          && hasMark(compId, scoreId, request.auth.uid)
+          && c.mark.keys().hasOnly(markKeys()) && validMark(c.mark, j)
+          && (request.auth.uid == j.superiorUid
+              ? c.kind == 'superior' && c.status == 'approved' && c.afterSeen == (j.get('panelSeenAt', null) != null)
+              // A request shows a judge's marks to the Superior, so it waits until the Superior has marked blind and opened the panel.
+              : c.kind == 'request' && j.get('panelSeenAt', null) != null && c.status == 'pending' && c.reason.size() > 2 && c.afterSeen == false);
     }
   }
 }

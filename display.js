@@ -14,7 +14,6 @@ import * as Accounts from "./accounts.js";
 
 const APP = { P: 'Pole', R: 'Rope', H: 'Hanging' };
 const CODE = { pole: 'P', rope: 'R', hanging: 'H' };
-const TIME_LIMIT = 90;            // seconds; matches calculateScores() in app.js
 const PAGE_MS = 12000;            // scoreboard: time per category when paging
 const SCROLL_PX_PER_S = 36;       // scoreboard auto-scroll speed
 const AUTO = '__auto';            // panel category that follows what the scorers put on screen
@@ -22,9 +21,9 @@ const AUTO = '__auto';            // panel category that follows what the scorer
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const score3 = (n) => (Number(n) || 0).toFixed(3);
 const cmp = (x, y) => (x === y ? 0 : x < y ? -1 : 1);
+const fmtTime = (t) => (t > 0 ? `${Math.floor(Math.round(t) / 60)}:${String(Math.round(t) % 60).padStart(2, '0')}` : '—');
 const titleCase = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : 'Unknown';
 const clock = () => new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
-const fmtTime = (t) => (t > 0 ? `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}` : '—');
 const ordinal = (n) => { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
 
 const D = {
@@ -76,18 +75,14 @@ function detail(a, phase, code) {
     if (s === undefined || s === null || s === '') return null;
     if (typeof s !== 'object') {                       // scorebook: one final number
         const v = Number(s);
-        return isNaN(v) ? null : { final: v, main: null, time: 0, pen: 0, ded: 0, ts: 0 };
+        return isNaN(v) ? null : { final: v, main: null, ts: 0 };
     }
-    const j = (s.jScores || []).map(Number).filter(n => !isNaN(n));
-    if (s.averageScore === undefined || (!j.length && !Number(s.averageScore))) return null;
-    let main = typeof s.baseScore === 'number' ? s.baseScore : null;
-    if (main === null && j.length >= 5) { const mid = [...j].sort((x, y) => x - y).slice(1, -1); main = mid.reduce((t, v) => t + v, 0) / mid.length; }
-    else if (main === null && j.length) main = j.reduce((t, v) => t + v, 0) / j.length;
-    return {
-        final: Number(s.averageScore) || 0, main,
-        time: Number(s.time) || 0, pen: Number(s.timeDeduction) || 0, ded: Number(s.deductions) || 0,
-        ts: Number(s.timestamp) || 0
-    };
+    // Judged, even when the final score is 0. The marks themselves are never shown here.
+    if (s.averageScore === undefined || (!s.panelSize && !s.jScores?.length && !Number(s.averageScore))) return null;
+    const time = Number(s.time) || 0, pen = (Number(s.timeDeduction) || 0) + (Number(s.deductions) || 0), final = Number(s.averageScore) || 0;
+    // Main points: the judges' average before penalties. Scores from the older site may not have it.
+    const main = typeof s.baseScore === 'number' ? s.baseScore : final > 0 && 'timeDeduction' in s ? final + pen : null;
+    return { final, main, time, pen, ts: Number(s.timestamp) || 0 };
 }
 
 /** Every category that can have a panel screen, with its routines (athlete × apparatus). */
@@ -498,7 +493,6 @@ function paintPanel() {
         side = runningOrder(null);
     } else if (item) {
         const d = item.d;
-        const over = d ? Math.max(0, Math.round(d.time - TIME_LIMIT)) : 0;
         const n = cur.items.indexOf(item) + 1;
         stage = `
             <div class="om-pcard">
@@ -506,12 +500,9 @@ function paintPanel() {
                 <h1>${esc(item.a.name)}</h1>
                 <p class="om-pcard__team">${esc(item.a.team || '')}</p>
                 ${d ? `<div class="om-pcard__stats">
-                    ${statBox('Main points', d.main === null ? '—' : score3(d.main))}
-                    ${statBox('Time', fmtTime(d.time), d.time ? `${Math.round(d.time)} s` : '')}
-                    ${statBox('Penalty', d.main === null ? '—' : (d.pen ? `−${score3(d.pen)}` : '0'), d.main === null ? '' : (d.pen ? `${over} s over ${TIME_LIMIT} s` : 'Within time'), d.pen ? 'is-pen' : '')}
                     ${statBox('Final score', score3(d.final), '', 'is-final')}
-                </div>
-                ${d.ded ? `<p class="om-pcard__note">Includes other deductions of −${score3(d.ded)}</p>` : ''}`
+                    ${d.main === null ? '' : statBox('Main points', score3(d.main)) + statBox('Time', fmtTime(d.time)) + statBox('Penalty', d.pen ? `−${d.pen.toFixed(2)}` : '0', '', d.pen ? 'is-pen' : '')}
+                </div>`
                 : `<div class="om-pcard__await"><span>Status</span><b>Awaiting score</b></div>`}
             </div>`;
         side = roster(cur, item);

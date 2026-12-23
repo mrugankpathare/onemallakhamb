@@ -62,16 +62,20 @@
     <!-- Bump ?v= here, on style.css and on the main script whenever any file changes, so nobody gets a stale mix. -->
     <script type="importmap">
         { "imports": {
-            "./locations.js": "./locations.js?v=20261223a",
-            "./names.js": "./names.js?v=20261223a",
-            "./accounts.js": "./accounts.js?v=20261223a",
-            "./hub.js": "./hub.js?v=20261223a",
-            "./display.js": "./display.js?v=20261223a",
-            "./scorebook.js": "./scorebook.js?v=20261223a"
+            "./locations.js": "./locations.js?v=20261226a",
+            "./names.js": "./names.js?v=20261226a",
+            "./accounts.js": "./accounts.js?v=20261226a",
+            "./hub.js": "./hub.js?v=20261226a",
+            "./display.js": "./display.js?v=20261226a",
+            "./scorebook.js": "./scorebook.js?v=20261226a",
+            "./judging.js": "./judging.js?v=20261226a",
+            "./judges.js": "./judges.js?v=20261226a",
+            "./judge-stats.js": "./judge-stats.js?v=20261226a",
+            "./judge-stats-page.js": "./judge-stats-page.js?v=20261226a"
         } }
     </script>
-    <link rel="stylesheet" href="style.css?v=20261223a">
-    <script src="site.js?v=20261223a" defer></script>
+    <link rel="stylesheet" href="style.css?v=20261226a">
+    <script src="site.js?v=20261226a" defer></script>
 </head>
 
 <body class="flex flex-col min-h-screen">
@@ -92,7 +96,6 @@
                 <a class="om-brand__mark" href="./" aria-label="OneMallakhamb home"><span class="om-logo" aria-hidden="true"></span></a>
                 <div class="om-brand__text">
                     <a class="om-brand__word" href="./" tabindex="-1" aria-hidden="true">One<b>Mallakhamb</b></a>
-                    <a class="om-brand__by" href="https://instagram.com/mrugankpathare" target="_blank" rel="noopener">by Mrugank Pathare</a>
                 </div>
             </div>
 
@@ -182,6 +185,8 @@
                     <button id="profile-to-lobby-btn"
                         class="text-sm font-bold text-slate-400 hover:text-slate-600 dark:text-slate-300 hidden">Cancel, back to competitions</button>
                 </div>
+
+                <p id="profile-judge-link" class="hidden om-fine mb-6">Only here to judge? <a href="#judge/register" class="om-link">Register as a judge</a>. You do not need a player, coach or club profile.</p>
 
                 <div id="profile-admin-notice"
                     class="hidden bg-amber-50 border border-amber-200 text-amber-800 text-xs p-3 rounded-lg mb-6">
@@ -386,6 +391,7 @@
 
             <!-- Role desk: what this account can do right now (player / club / association / admin) -->
             <section id="om-desk" class="om-desk hidden" aria-label="Your desk"></section>
+            <section id="om-judge-desk" aria-label="Judging" hidden></section>
 
             <section id="lobby-action-buttons" class="hidden" aria-hidden="true">
                 <div class="bg-white dark:bg-slate-900 p-6 rounded-3xl shadow-sm dark:shadow-none border border-slate-100 dark:border-slate-800 flex flex-wrap gap-4 items-center justify-center">
@@ -686,6 +692,10 @@
                                 class="ml-2 text-sm font-medium text-slate-700 dark:text-slate-200 select-none">Publish immediately</label>
                         </div>
                     </div>
+                    <div class="mt-3 text-center">
+                        <label class="inline-flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200"><input id="digital-judging-checkbox" type="checkbox" class="h-4 w-4"> Digital judging: each judge marks on their own phone</label>
+                        <p class="om-fine mt-1">Leave this off if a scorer enters the judges' marks.</p>
+                    </div>
                 </div>
 
                 <div class="mt-10 text-center">
@@ -726,6 +736,8 @@
                             <button id="setup-registration-btn" class="om-btn om-btn--ghost om-btn--sm">Registration link</button>
                             <button id="import-entries-btn" class="om-btn om-btn--primary om-btn--sm hidden" title="Add athletes that clubs sent through the registration link">Import entries</button>
                             <button id="manage-scorers-dash-btn" class="om-btn om-btn--ghost om-btn--sm">Manage scorers</button>
+                            <button id="judges-btn" class="om-btn om-btn--ghost om-btn--sm hidden">Judges</button>
+                            <button id="score-check-btn" class="om-btn om-btn--ghost om-btn--sm" title="Tolerance check and Base Score for each score. Only the organiser and admin see it.">Score details</button>
                             <button id="edit-comp-btn" class="om-btn om-btn--ghost om-btn--sm">Edit details</button>
                             <button id="publish-toggle-btn" class="om-btn om-btn--sm"></button>
                             <button id="export-summary-btn" class="om-btn om-btn--ghost om-btn--sm">Summary CSV</button>
@@ -807,6 +819,8 @@
                     <p class="om-meta">District associations need both state and district; state associations need the state only. Spellings must match the players' profiles: pick from the suggestions.</p>
                     <datalist id="om-state-list"></datalist><datalist id="om-district-list"></datalist>
                 </div>
+
+                <section id="judge-admin" class="jd-admin" aria-label="Judges and supervisors"></section>
 
                 <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden mb-8">
                     <div class="bg-slate-100 dark:bg-slate-800 p-4 border-b border-slate-200 dark:border-slate-700">
@@ -1005,6 +1019,7 @@
         <div id="scorebook-page" class="page"></div>
         <div id="group-scoring-page" class="page"></div>
         <div id="finals-scoring-page" class="page"></div>
+        <div id="judging-page" class="page"></div>
 
     </main>
 
@@ -1322,6 +1337,8 @@
                     <img id="edit-comp-image-preview" alt="Preview of the competition image" class="mt-4 rounded-xl max-h-32 object-cover shadow-sm dark:shadow-none hidden" />
                 </div>
             </div>
+            <label class="inline-flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200 mt-4"><input id="edit-digital-judging" type="checkbox" class="h-4 w-4"> Digital judging: each judge marks on their own phone</label>
+            <p id="edit-digital-note" class="om-fine"></p>
             <p class="om-fine mt-4">Age groups, apparatus and the competition mode are set when the competition is created and can't be changed here. If they are wrong, archive this competition and create it again.</p>
             <div class="mt-6 flex justify-end gap-3">
                 <button id="cancel-comp-edit-btn"
@@ -1392,19 +1409,19 @@
                             1</label><input type="number" step="0.1" id="modal-j1"
                             class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none">
                     </div>
-                    <div><label for="modal-j2" class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Judge 2</label><input type="number"
+                    <div><label for="modal-j2" id="modal-j2-label" class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Judge 2</label><input type="number"
                             step="0.1" id="modal-j2"
                             class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none">
                     </div>
-                    <div><label for="modal-j3" class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Judge 3</label><input type="number"
+                    <div><label for="modal-j3" id="modal-j3-label" class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Judge 3</label><input type="number"
                             step="0.1" id="modal-j3"
                             class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none">
                     </div>
-                    <div id="modal-j4-wrapper"><label for="modal-j4" class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Judge
+                    <div id="modal-j4-wrapper"><label for="modal-j4" id="modal-j4-label" class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Judge
                             4</label><input type="number" step="0.1" id="modal-j4"
                             class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none">
                     </div>
-                    <div id="modal-superior-wrapper"><label for="modal-superior"
+                    <div id="modal-superior-wrapper"><label for="modal-superior" id="modal-superior-label"
                             class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Superior</label><input type="number"
                             step="0.1" id="modal-superior"
                             class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none">
@@ -1419,6 +1436,9 @@
                             class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-center font-mono text-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none">
                     </div>
                 </div>
+                <div id="modal-check" aria-live="polite"></div>
+                <label id="modal-reason-wrapper" class="hidden block text-xs font-bold text-slate-500 dark:text-slate-400 mt-4">Why is this entered by hand?
+                    <input id="modal-reason" maxlength="200" class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-base font-normal"></label>
             </div>
             <div class="p-6 bg-slate-50 dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 flex justify-end items-center gap-4">
                 <p id="modal-error" class="hidden text-sm font-bold text-red-600 mr-auto" role="alert"></p>
@@ -1787,7 +1807,7 @@
         </div>
     </footer>
 
-    <script type="module" src="app.js?v=20261223a"></script>
+    <script type="module" src="app.js?v=20261226a"></script>
 
     <datalist id="om-state-list"></datalist>
     <datalist id="om-district-list"></datalist>

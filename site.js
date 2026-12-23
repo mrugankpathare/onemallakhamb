@@ -141,6 +141,16 @@
                 || t.querySelector('input, select, textarea')) return;
             t.classList.add('om-stack');
         });
+        // Other wide tables (scoring, admin lists): each row becomes a card with labelled cells (.om-cards).
+        d.querySelectorAll('table:not(.om-stack):not(.om-cards):not(.jd-marks):not(.om-pairs)').forEach(t => {
+            if ((t.tHead?.rows[0]?.cells.length || 0) >= (t.matches('.om-table') ? 5 : 3)) t.classList.add('om-cards');
+        });
+        d.querySelectorAll('table.om-cards').forEach(t => t.classList.toggle('om-cards--scores', !!t.querySelector('.om-team-row')));
+        d.querySelectorAll('table.om-cards tbody tr:not([data-om-l])').forEach(r => {
+            r.dataset.omL = '1';
+            const heads = [...(r.closest('table').tHead?.rows[0]?.cells || [])].map(c => c.textContent.trim());
+            [...r.cells].forEach((c, i) => { if (i && c.colSpan === 1 && heads[i] && !/^actions?$/i.test(heads[i])) c.dataset.label = heads[i]; });
+        });
         d.querySelectorAll('table.om-stack tbody tr:not([data-om-l])').forEach(r => {
             r.dataset.omL = '1';
             const heads = [...(r.closest('table').tHead?.rows[0]?.cells || [])].map(c => c.textContent.trim());

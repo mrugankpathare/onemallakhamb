@@ -114,7 +114,8 @@ const phaseTotal = (a, phase, settings) =>
     appScore(a, phase, 'P') + appScore(a, phase, 'R') + (hangingEligible(a, settings) ? appScore(a, phase, 'H') : 0);
 
 // Tie-break rule = the tieBreakerScore saved with each score by calculateScores() in app.js:
-// 3-judge = Judge 1 (the superior); 5-judge = average of the middle three of five before penalties (scores saved before Dec 2026 hold (superior + average) / 2).
+// 3 judges = J1 (the Superior); 4 or 5 judges = the Base Score, (Superior + average) / 2, less penalties.
+// 5-judge scores saved by versions before 20261226a keep the value they were saved with.
 export const appTieBreak = (a, phase, code) => {
     const s = a?.scores?.[phase];
     if (!s) return 0;
