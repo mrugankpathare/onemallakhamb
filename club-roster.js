@@ -4,11 +4,12 @@
 //   users/{club}/private/roster  people: { [k]: { dob, email, … } }             the club's coaches and the admin
 //   users/{club}/members/{email} { k }                                      the same people, and the owner of that email
 //   users/{club}/requests/{uid}  a player asking to join                        the same people, and that player
+//   users/{club}/coach_requests/{uid}  a coach asking to join                   the head coach and the admin, and that coach
 //
 // `members` lets a player find their own line without anyone else seeing the email. `mail` only says there is one.
 // The rest of the site works with one `roster` and one `pendingRequests` list, put together here.
 // Older clubs still hold both lists, dates of birth included, in their own document until movePrivate() has run.
-import { doc, getDoc, getDocs, setDoc, deleteDoc, collection, query, where, runTransaction, deleteField } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, where, runTransaction, deleteField } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { tidyUser } from "./names.js";
 
 let ctx = null;
@@ -18,6 +19,8 @@ const clubRef = (uid) => doc(ctx.db, base(), uid);
 export const privateRef = (uid) => doc(ctx.db, `${base()}/${uid}/private`, 'roster');
 const memberRef = (uid, email) => doc(ctx.db, `${base()}/${uid}/members`, email);
 export const requestsOf = (uid) => collection(ctx.db, `${base()}/${uid}/requests`);
+/** Coaches asking to join: one request each, seen by that coach, the head coach and the admin. */
+export const coachAsksOf = (uid) => collection(ctx.db, `${base()}/${uid}/coach_requests`);
 const low = (s) => String(s || '').trim().toLowerCase();
 
 const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(36).padStart(2, '0')).join('');
@@ -80,7 +83,7 @@ export async function change(uid, edit, withRequests = false) {
         const { stored, roster } = await read(tx, uid), asks = [];
         for (const r of refs) { const s = await tx.get(r); if (s.exists()) asks.push({ ...s.data(), id: s.id }); }
         const older = (stored.pendingRequests || []).filter(r => !asks.some(a => low(a.email) === low(r.email)));
-        const club = tidyUser({ uid, ...stored, old: isOld(stored), roster, pendingRequests: [...asks, ...older.map(r => ({ ...r }))], coachEmails: stored.coachEmails || [], coachRequests: stored.coachRequests || [] });
+        const club = tidyUser({ ...stored, uid, old: isOld(stored), roster, pendingRequests: [...asks, ...older.map(r => ({ ...r }))], coachEmails: stored.coachEmails || [], coachRequests: stored.coachRequests || [] });
         const fields = edit(club);
         if (!fields) return fields;
         const { roster: nextRoster, pendingRequests: left, ...extra } = fields;
@@ -100,7 +103,7 @@ export async function change(uid, edit, withRequests = false) {
 export const changeOpen = (uid, edit) => runTransaction(ctx.db, async (tx) => {
     const snap = await tx.get(clubRef(uid));
     if (!snap.exists()) throw new Error('This club no longer exists.');
-    const fields = edit(tidyUser({ uid, ...snap.data(), coachEmails: snap.data().coachEmails || [], coachRequests: snap.data().coachRequests || [] }));
+    const fields = edit(tidyUser({ ...snap.data(), uid, coachEmails: snap.data().coachEmails || [], coachRequests: snap.data().coachRequests || [] }));
     if (fields) tx.update(clubRef(uid), fields);
     return fields;
 });
@@ -113,7 +116,17 @@ export async function whole(clubs) {
 }
 /** Admin: what belongs to a club goes with it. */
 export async function removeClub(uid) {
-    for (const part of ['requests', 'members']) for (const d of (await getDocs(collection(ctx.db, `${base()}/${uid}/${part}`))).docs) await deleteDoc(d.ref);
+    const at = (name) => collection(ctx.db, base().replace(/users$/, name));
+    // A club's address is its name, so somebody can create it again later. Nothing of the old club may open for them:
+    // IDs nobody claimed go, claimed ones and sent entries no longer name the club.
+    for (const d of (await getDocs(query(at('player_ids'), where('clubUid', '==', uid)))).docs) {
+        const was = d.data();
+        if (!was.claimedBy) await deleteDoc(d.ref);
+        else await updateDoc(d.ref, { clubUid: '', team: '', pastTeams: [...(was.pastTeams || []), was.team].filter(Boolean) });
+    }
+    for (const d of (await getDocs(query(at('player_ids'), where('askedClub', '==', uid)))).docs) await updateDoc(d.ref, { askedClub: '' });
+    for (const d of (await getDocs(query(at('registrations'), where('clubUid', '==', uid)))).docs) await updateDoc(d.ref, { clubUid: deleteField() });
+    for (const part of ['requests', 'members', 'coach_requests']) for (const d of (await getDocs(collection(ctx.db, `${base()}/${uid}/${part}`))).docs) await deleteDoc(d.ref);
     await deleteDoc(privateRef(uid));
     await deleteDoc(clubRef(uid));
 }

@@ -1,12 +1,12 @@
 // clubs.js — a club is a page run by its coaches, not a login of its own.
-//   users/{club_NAME}: { role: 'team', name, headEmail, headCoachName, coachEmails[], coachRequests[], athletes[], … }
+//   users/{club_NAME}: { role: 'team', name, headEmail, headCoachName, coachEmails[], athletes[], … }
 // Its athletes' dates of birth and its join requests are private: see club-roster.js.
 // Clubs made before this are a login's own profile, users/{uid}: that login is the head coach until it hands over.
-import { doc, getDocs, setDoc, addDoc, collection, query, where, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { doc, getDoc, getDocs, setDoc, addDoc, deleteDoc, collection, query, where, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import * as Ids from "./player-ids.js";
 import * as Roster from "./club-roster.js";
 import { esc, clubOf } from "./hub.js";
-import { clubCaps, personName, tidyUser } from "./names.js";
+import { clubCaps, personName, tidyUser, userFrom } from "./names.js";
 
 const details = new Map();                        // club → its private roster and join requests
 let ctx = null, shown = [];                       // IDs on screen, for the copy buttons
@@ -36,7 +36,7 @@ export function watch() {
     waiting = Promise.all(Object.entries(wheres).map(([k, w]) => new Promise(done => {
         stops.push(onSnapshot(query(users(), where('role', '==', 'team'), w), snap => {
             if (watching !== key) return;
-            found[k] = snap.docs.map(d => tidyUser({ uid: d.id, ...d.data() }));
+            found[k] = snap.docs.map(d => userFrom(d));
             follow(); done(); if (settled) ctx.onChange();
         }, e => { console.error('Clubs', k, e); found[k] = found[k] || []; done(); toast('Your clubs did not load fully. Check your connection and reload the page.', 'error'); }));
     }))).then(() => Promise.all([...details.values()].map(d => d.ready))).then(() => { settled = true; if (watching === key) ctx.onChange(); });
@@ -45,10 +45,11 @@ export function watch() {
 // The private half of each club this person runs.
 function follow() {
     const clubs = new Map(Object.values(found).flat().filter(runs).map(c => [c.uid, c]));
-    details.forEach((d, uid) => { if (!clubs.has(uid)) { d.stop(); details.delete(uid); } });
+    // Somebody who became head coach, or no longer is, starts again: only the head coach sees who asks.
+    details.forEach((d, uid) => { if (!clubs.has(uid) || d.head !== isHead(clubs.get(uid))) { d.stop(); details.delete(uid); } });
     clubs.forEach((c, uid) => {
         if (details.has(uid)) return;
-        const off = {}, first = {}, d = { people: {}, asks: [], stop: () => Object.values(off).forEach(f => f()) };
+        const off = {}, first = {}, d = { people: {}, asks: [], coachAsks: [], stop: () => Object.values(off).forEach(f => f()) };
         details.set(uid, d);
         const seen = (part, value) => { d[part] = value; first[part]?.(); if (details.get(uid) === d) later(); };
         // A club created a moment ago may not have reached the database yet: try again before giving up.
@@ -60,9 +61,12 @@ function follow() {
                 toast('Dates of birth and requests did not load. Reload the page.', 'error');
             });
         };
-        d.ready = Promise.all(['people', 'asks'].map(part => new Promise(r => { first[part] = r; })));
+        const head = isHead(c), parts = ['people', 'asks', ...(head ? ['coachAsks'] : [])];
+        d.head = head;
+        d.ready = Promise.all(parts.map(part => new Promise(r => { first[part] = r; })));
         listen('people', Roster.privateRef(uid), s => s.data()?.people || {});
         listen('asks', Roster.requestsOf(uid), s => tidyUser({ pendingRequests: s.docs.map(x => ({ ...x.data(), id: x.id })) }).pendingRequests);
+        if (head) listen('coachAsks', Roster.coachAsksOf(uid), s => tidyUser({ coachRequests: s.docs.map(x => ({ ...x.data(), id: x.id })) }).coachRequests);
         if (Roster.isOld(c)) Roster.movePrivate(uid).catch(e => console.warn('Club not moved yet', uid, e.code || e.message));
     });
 }
@@ -70,8 +74,9 @@ let soon = 0;
 function later() { clearTimeout(soon); const key = watching; soon = setTimeout(() => { if (key && watching === key) ctx.onChange(); }, 60); } // the two halves of one change arrive together
 /** The club with its whole roster and the players asking to join. */
 function whole(c) {
-    const d = details.get(c.uid) || { people: {}, asks: [] };
-    const full = { ...c, uid: c.uid, roster: Roster.join(c, d.people), pendingRequests: [...d.asks, ...(c.pendingRequests || []).filter(r => !d.asks.some(a => low(a.email) === low(r.email)))] };
+    const d = details.get(c.uid) || { people: {}, asks: [], coachAsks: [] };
+    const other = (list, more) => [...list, ...(more || []).filter(r => !list.some(a => low(a.email) === low(r.email)))]; // older clubs keep both kinds of request in the club itself
+    const full = { ...c, uid: c.uid, roster: Roster.join(c, d.people), pendingRequests: other(d.asks, c.pendingRequests), coachRequests: other(d.coachAsks, c.coachRequests) };
     if (c.typedName) Object.defineProperty(full, 'typedName', { value: c.typedName, enumerable: false });
     return full;
 }
@@ -209,11 +214,13 @@ async function findClub(form) {
     if (squash(name).length < 3) return say('Type the full name of the club.');
     say('Looking for the club…');
     let clubs;
-    try { clubs = (await getDocs(query(users(), where('role', '==', 'team')))).docs.map(d => tidyUser({ uid: d.id, ...d.data() })).filter(c => c.name); }
+    try { clubs = (await getDocs(query(users(), where('role', '==', 'team')))).docs.map(d => userFrom(d)).filter(c => c.name); }
     catch (e) { console.error('Find club', e); return say('The clubs did not load. Check your connection and try again.'); }
     const { same, near } = alike(name, clubs), mine = new Set(all().map(c => c.uid));
+    // Everyone sees only their own request, so ask for each club on the list.
+    const asked = new Set((await Promise.all([...same, ...near].map(async c => [c.uid, (await getDoc(doc(Roster.coachAsksOf(c.uid), ctx.getUser().uid)).catch(() => null))?.exists()]))).filter(([, yes]) => yes).map(([id]) => id));
     const row = (c) => `<li class="om-list__row"><div><strong>${esc(c.name)}</strong><span class="om-meta">${esc([place(c), headEmail(c) ? c.headCoachName && `Head coach ${c.headCoachName}` : 'No head coach yet'].filter(Boolean).join(' · '))}</span></div>
-        <div class="om-actions">${mine.has(c.uid) ? '<span class="om-meta">You already run this club</span>' : (c.coachRequests || []).some(r => low(r.email) === myEmail()) ? '<span class="om-meta">You asked to join. The head coach has to say yes.</span>' : `<button type="button" class="om-btn om-btn--primary om-btn--sm" data-club-ask="${esc(c.uid)}">Ask to join</button>`}</div></li>`;
+        <div class="om-actions">${mine.has(c.uid) ? '<span class="om-meta">You already run this club</span>' : asked.has(c.uid) || (c.coachRequests || []).some(r => low(r.email) === myEmail()) ? '<span class="om-meta">You asked to join. The head coach has to say yes.</span>' : `<button type="button" class="om-btn om-btn--primary om-btn--sm" data-club-ask="${esc(c.uid)}">Ask to join</button>`}</div></li>`;
     out.innerHTML = (same.length ? `<p class="club-note">This club is already here.</p><ul class="om-list">${same.map(row).join('')}</ul>` : '')
         + (!same.length && near.length ? `<p class="club-note">Is it one of these?</p><ul class="om-list">${near.map(row).join('')}</ul>` : '')
         + (same.length ? '' : `<p class="club-note">${near.length ? 'If not, create' : 'This club is not here yet. Create'} <strong>${esc(name)}</strong> and you become its head coach. Check the spelling: results are matched by this name.</p><button type="button" class="om-btn om-btn--${near.length ? 'ghost' : 'primary'}" data-club-create="${esc(name)}">Create this club</button>`);
@@ -221,16 +228,19 @@ async function findClub(form) {
 
 async function askToJoin(uid) {
     const name = ctx.getProfile()?.name || '', u = ctx.getUser();
-    let club;
-    await Roster.changeOpen(uid, c => { club = c; return c.coachRequests.some(r => low(r.email) === myEmail()) ? null : { coachRequests: [...c.coachRequests, { name: String(name).slice(0, 120), email: myEmail(), at: Date.now() }] }; });
+    const snap = await getDoc(doc(users(), uid));
+    if (!snap.exists()) throw new Error('This club no longer exists.');
+    const club = userFrom(snap);
+    await setDoc(doc(Roster.coachAsksOf(uid), u.uid), { name: String(name).slice(0, 120), email: myEmail(), at: Date.now() });
     // Nobody can say yes in a club without a head coach, so the admin is told.
-    if (!headEmail(club)) await addDoc(collection(ctx.db, `/artifacts/${ctx.appId}/public/data/admin_inbox`), { userName: name, userEmail: u.email, message: `Asks to run ${club.name}, which has no head coach.`, createdAt: serverTimestamp() });
+    if (!headEmail(club)) await addDoc(collection(ctx.db, `/artifacts/${ctx.appId}/public/data/admin_inbox`), { userId: u.uid, userName: name, userEmail: myEmail(), message: `Asks to run ${club.name}, which has no head coach.`, createdAt: serverTimestamp() });
     return headEmail(club) ? 'You asked to join. The head coach has to say yes.' : 'This club has no head coach yet, so your request went to the site administrator.';
 }
 
+const answered = (c, e) => ({ coachRequests: c.coachRequests.filter(r => low(r.email) !== e) }); // the ones older clubs keep
 const ACTIONS = {
-    accept: { edit: (c, e) => ({ coachRequests: c.coachRequests.filter(r => low(r.email) !== e), coachEmails: [...new Set([...c.coachEmails, e])] }), done: (e) => `${e} can now run the club.` },
-    decline: { edit: (c, e) => ({ coachRequests: c.coachRequests.filter(r => low(r.email) !== e) }), done: () => 'Request declined.' },
+    accept: { edit: (c, e) => ({ ...answered(c, e), coachEmails: [...new Set([...c.coachEmails, e])] }), done: (e) => `${e} can now run the club.` },
+    decline: { edit: (c, e) => answered(c, e), done: () => 'Request declined.' },
     remove: { sure: (e, c) => `Remove ${e}? They will no longer see ${c.name}.`, edit: (c, e) => ({ coachEmails: c.coachEmails.filter(x => x !== e) }), done: (e) => `${e} removed.` },
     leave: { sure: (e, c) => `Leave ${c.name}? To come back, the head coach has to add you again.`, edit: (c, e) => ({ coachEmails: c.coachEmails.filter(x => x !== e) }), done: () => 'You left the club.' },
     head: { sure: (e, c) => `Make ${e} the head coach of ${c.name}? You stay on as a coach, and only they can change who has access.`, edit: (c, e) => ({ headEmail: e, headCoachName: '', coachEmails: [...new Set([...c.coachEmails.filter(x => x !== e), myEmail()])] }), done: (e) => `${e} is now the head coach.` }
@@ -259,6 +269,7 @@ document.addEventListener('submit', async (e) => {
             if (email === headEmail(club) || (club.coachEmails || []).includes(email)) { msg.textContent = 'They already run this club.'; return; }
             if ((club.coachEmails || []).length >= 30) { msg.textContent = 'A club can have 30 coaches. Remove one first.'; return; }
             await change(club.uid, c => ACTIONS.accept.edit(c, email));
+            for (const r of (club.coachRequests || []).filter(r => r.id && low(r.email) === email)) await deleteDoc(doc(Roster.coachAsksOf(club.uid), r.id));
             const box = document.getElementById('club-coach-email'); if (box) box.value = '';
             toast('Coach added.');
         } else { await change(club.uid, () => ({ address: v('#club-address'), pinCode: v('#club-pin') })); toast('Address saved.'); }
@@ -271,7 +282,11 @@ document.addEventListener('click', async (e) => {
     if (a && (!club || (a.sure && !confirm(a.sure(email, club))))) return;
     b.disabled = true;
     try {
-        if (a) { await change(club.uid, c => a.edit(c, email)); toast(a.done(email)); }
+        if (a) {
+            await change(club.uid, c => a.edit(c, email));
+            for (const r of (club.coachRequests || []).filter(r => r.id && ['accept', 'decline'].includes(clubDo) && low(r.email) === email)) await deleteDoc(doc(Roster.coachAsksOf(club.uid), r.id));
+            toast(a.done(email));
+        }
         else if (clubAsk) { const said = await askToJoin(clubAsk); b.closest('.om-actions').innerHTML = `<span class="om-meta">${said}</span>`; }
         else { await create(clubCreate); toast(`${clubCreate} is ready. Add your athletes next.`); }
     } catch (err) {

@@ -597,6 +597,19 @@ body.is-admin .admin-only { display: flex !important; }
 .w-rank { width: 48px; }
 .w-score { width: 108px; text-align: right !important; }
 .w-x { width: 40px; text-align: right; }
+.w-team-in { display: none; }
+/* Score sheet on a phone: the team goes under the name, so every score box fits without sideways scrolling. */
+@media (max-width: 560px) {
+    .om-sheet__table .w-team { display: none; }
+    .om-sheet__table .w-team-in { display: block; }
+    .om-sheet__table td, .om-sheet__table th { padding-left: .3rem; padding-right: .3rem; }
+    .om-sheet__table td { overflow-wrap: anywhere; }
+    .om-sheet__table .w-rank { width: 30px; }
+    .om-sheet__table .w-score { width: 58px; }
+    .om-sheet__table .w-x { width: 24px; }
+    .om-sheet__table .om-score { width: 100%; min-width: 0; padding-left: .2rem; padding-right: .2rem; }
+    .om-sheet__table .om-total { font-size: 1rem; }
+}
 .om-total { font-family: var(--f-display); font-stretch: var(--w-display); font-weight: 800; font-size: 1.2rem; font-variant-numeric: tabular-nums; }
 .om-score {
     width: 92px; text-align: right; font-family: var(--f-display); font-stretch: var(--w-display); font-weight: 700; font-size: 1.2rem; font-variant-numeric: tabular-nums;

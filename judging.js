@@ -202,11 +202,28 @@ export function toleranceOf(score) {
 // ---------------------------------------------------------------------
 // Changes and flags
 // ---------------------------------------------------------------------
+const when = (t) => Number(t?.toMillis?.() ?? t) || 0;
+const settled = (c) => when(c.decidedAt) || when(c.at);
 /** What a judge's mark is now: the original, or the newest approved change. */
 export function effectiveMark(original, changes = []) {
     const ok = changes.filter(c => c.status === 'approved' && c.judgeUid === original.judgeUid)
-        .sort((x, y) => (x.decidedAt || x.at || 0) - (y.decidedAt || y.at || 0) || (x.at || 0) - (y.at || 0));
+        .sort((x, y) => settled(x) - settled(y) || when(x.at) - when(y.at));
     return ok.length ? { ...original, ...ok.at(-1).mark } : original;
+}
+/** Any saved mark with every part of the kind the pages expect. */
+export const safeMark = (m) => {
+    const n = (v) => Number(v) || 0;
+    return { ...m, counts: Object.fromEntries(CLASSES.map(k => [k, n(m?.counts?.[k])])), ticks: (Array.isArray(m?.ticks) ? m.ticks : []).filter(t => typeof t === 'string'),
+        execution: n(m?.execution), originality: m?.originality === true, difficulty: n(m?.difficulty), combination: n(m?.combination), total: n(m?.total) };
+};
+/**
+ * The mark a change started from: the judge's first mark with the changes approved before this one. The
+ * `old` stored in a change was written by the judge who asked, so it is used only when the first mark is not there.
+ */
+export function markBefore(original, changes, change) {
+    if (!original) return safeMark(change.old);
+    const at = when(change.at);
+    return safeMark(effectiveMark({ ...original, judgeUid: change.judgeUid }, changes.filter(c => c !== change && c.id !== change.id && settled(c) <= at)));
 }
 
 export const median = (list) => {
@@ -267,8 +284,8 @@ export function computeFlags(seats, marks, changes = [], names = {}) {
     }
     changes.filter(c => c.status !== 'pending').forEach(c => { // a request raises its flag once it is decided
         const seat = order.find(p => p.uid === c.judgeUid)?.seat || 'A replaced judge';
-        const when = c.kind === 'superior' ? ` Changed ${c.afterSeen ? 'after' : 'before'} seeing the other marks.` : ` Request ${c.status}.`;
-        out.push({ id: `changed_${c.id}`, type: 'changed', level: 'strong', judgeUid: c.judgeUid, title: `Mark changed: ${seat}`, text: `${fmt(c.old.total)} → ${fmt(c.mark.total)}.${when}${c.reason ? ` Reason: ${c.reason}` : ''}` });
+        const seen = c.kind === 'superior' ? ` Changed ${c.afterSeen ? 'after' : 'before'} seeing the other marks.` : ` Request ${c.status}.`;
+        out.push({ id: `changed_${c.id}`, type: 'changed', level: 'strong', judgeUid: c.judgeUid, title: `Mark changed: ${seat}`, text: `${fmt(markBefore(marks[c.judgeUid], changes, c).total)} → ${fmt(safeMark(c.mark).total)}.${seen}${c.reason ? ` Reason: ${c.reason}` : ''}` });
     });
     return out;
 }
@@ -327,6 +344,20 @@ export function splitMarks(athletes) {
     });
     return { athletes: out, marks };
 }
+
+/** One new score on an athlete, with the rest of the entry as it is stored. Returns the entry to publish and the private half. */
+export function withScore(athlete, stage, code, score) {
+    const { athletes: [half], marks } = splitMarks([{ id: athlete.id, scores: { [stage]: { [code]: score } } }]);
+    const next = JSON.parse(JSON.stringify(athlete));
+    next.scores = { ...(next.scores || {}), [stage]: { ...(next.scores?.[stage] || {}) } };
+    if (score === null) delete next.scores[stage][code]; else next.scores[stage][code] = half.scores[stage][code];
+    return { athlete: next, marks };
+}
+/**
+ * What a scorer or a Superior Judge writes beside one score, so the database can check that nothing else
+ * changed: the athlete's place in the list, and which score. The organiser's own changes don't need it.
+ */
+export const editOf = (by, at, i, athlete, group, stage, app, more = {}) => ({ by, at, i, key: `${athlete.id}|${stage}|${app}`, group, stage, app, ...more });
 
 /** Is this private half already stored as it is? */
 export const sameMarks = (a, b) => !!b && [...PRIVATE_FIELDS, 'final', 'ts'].every(f => same(a[f], b[f]));

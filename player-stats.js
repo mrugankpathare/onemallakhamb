@@ -1,7 +1,7 @@
 // player-stats.js — a player's performance worked out from public results. Pure functions, no page code.
 // A score means little on its own: 8.00 can win one competition and come ninth in another. So every score
 // is compared with the athletes who did the same apparatus, in the same category, at the same competition.
-import { rankRows, appTieBreak, groupTitle } from "./accounts.js";
+import { rankRows, appTieBreak, groupTitle, safely } from "./accounts.js";
 
 export const CODES = { P: 'Pole', R: 'Rope', H: 'Hanging' };
 export const TIME_LIMIT = 90;
@@ -22,13 +22,20 @@ export function scoreOf(a, stage, code) {
 
 const inv = (comp) => comp.competitionSettings?.type === 'invitational' && comp.competitionSettings?.mode !== 'scorebook';
 const title = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : '');
-const yes = (a) => (a['best-championship'] || '').toLowerCase() === 'yes';
+const low = (v) => String(v || '').toLowerCase();
+const yes = (a) => low(a['best-championship']) === 'yes';
+const fields = new WeakMap(); // one ranked list per competition, category, stage and apparatus
 
 /** Everyone scored on this apparatus in the same category, best first, with the same places as the results page. */
 export function fieldOf(comp, a, stage, code) {
     const best = inv(comp) && stage === 'comp2';
+    const key = JSON.stringify([stage, code, a.gender, ...(best ? [] : [a.agegroup, inv(comp) ? low(a.apparatus) : ''])]), kept = fields.get(comp) || fields.set(comp, new Map()).get(comp);
+    if (!kept.has(key)) kept.set(key, rankField(comp, a, stage, code, best));
+    return kept.get(key);
+}
+function rankField(comp, a, stage, code, best) {
     const list = (comp.allAthletes || []).filter(x => x.gender === a.gender && (best ? yes(x)
-        : x.agegroup === a.agegroup && (!inv(comp) || (x.apparatus || '').toLowerCase() === (a.apparatus || '').toLowerCase())));
+        : x.agegroup === a.agegroup && (!inv(comp) || low(x.apparatus) === low(a.apparatus))));
     const manual = inv(comp) && !best ? comp.competitionState?.[`${a.agegroup} / ${a.gender} / ${title(a.apparatus)}`]?.manualRanks : null;
     return rankRows(list, x => scoreOf(x, stage, code)?.final || 0, x => appTieBreak(x, stage, code), manual);
 }
@@ -48,7 +55,7 @@ const isGirl = (g) => /^(g|f|w)/i.test(g || '');
 /** Every score in a player's record, newest first, next to its category. */
 export function performances(record) {
     const out = [];
-    (record?.entries || []).forEach(({ comp, athlete: a }) => ['comp1', 'comp2', 'comp3'].forEach(stage => Object.keys(CODES).forEach(code => {
+    (record?.entries || []).forEach(({ comp, athlete: a }) => safely(comp, () => ['comp1', 'comp2', 'comp3'].forEach(stage => Object.keys(CODES).forEach(code => {
         const s = scoreOf(a, stage, code);
         if (!s) return;
         const rows = fieldOf(comp, a, stage, code), me = rows.find(r => r.a.id === a.id);
@@ -59,7 +66,7 @@ export function performances(record) {
             category: `${groupTitle(a.agegroup)} ${a.gender || ''}`.trim(), age: ageClass(a.agegroup), girl: isGirl(a.gender),
             ...s, ...f, rank: me.rank, diff: s.final - f.avg, beat: f.n > 3 ? (f.n - me.rank) / (f.n - 1) : null
         });
-    })));
+    }))));
     return out.sort((x, y) => y.date.localeCompare(x.date) || y.stage.localeCompare(x.stage) || 'PRH'.indexOf(x.code) - 'PRH'.indexOf(y.code));
 }
 
@@ -79,7 +86,7 @@ export function summary(list) {
 export function elsewhere(competitions, p) {
     if (!p) return [];
     const out = [];
-    (competitions || []).filter(c => c.published !== false && !c.isArchived).forEach(comp => {
+    (competitions || []).filter(c => c.published !== false && !c.isArchived).forEach(comp => safely(comp, () => {
         const seen = new Set();
         (comp.allAthletes || []).forEach(a => {
             const key = `${a.agegroup}|${a.gender}|${a.apparatus || ''}`;
@@ -90,7 +97,7 @@ export function elsewhere(competitions, p) {
             const own = comp.id === p.compId && p.stage === 'comp1';
             out.push({ compId: comp.id, comp: comp.name || '', date: String(comp.startDate || '').slice(0, 10), own, ...shape(rows), place: own ? p.rank : 1 + rows.filter(r => r.score > p.final + 1e-9).length });
         });
-    });
+    }));
     return out.sort((x, y) => y.date.localeCompare(x.date));
 }
 

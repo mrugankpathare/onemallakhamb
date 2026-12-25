@@ -1,6 +1,6 @@
 // team-stats.js — a club's performance worked out from public results. Pure functions, no page code.
 // It covers results entered under the club's name (all its squads) and results linked to the athletes on its roster.
-import { groupStandings, nameKey, norm } from "./accounts.js";
+import { groupStandings, nameKey, norm, safely } from "./accounts.js";
 import { performances, median, TIME_LIMIT } from "./player-stats.js";
 import { clubOf } from "./hub.js";
 
@@ -19,7 +19,7 @@ export function teamRecord(competitions, club) {
     // Older entries carry no link: they join a linked athlete only when a single one has that name.
     const idOf = (a) => { const s = pidsOf.get(nameKey(a.name)); return a.pid || (s?.size === 1 ? [...s][0] : `n:${nameKey(a.name)}`); };
     const names = new Map(roster.filter(r => r.pid).map(r => [r.pid, r.name]));
-    mine.forEach(({ comp, list }) => {
+    mine.forEach(({ comp, list }) => safely(comp, () => {
         const ids = new Map(list.map(a => [a.id, idOf(a)]));
         list.forEach(a => {
             const id = ids.get(a.id);
@@ -29,7 +29,7 @@ export function teamRecord(competitions, club) {
         groupStandings(comp).filter(g => g.final).forEach(g => g.rows.forEach(r => {
             if (r.rank <= 3 && ids.has(r.a.id)) medals.push({ compId: comp.id, date: String(comp.startDate || '').slice(0, 10), person: ids.get(r.a.id), colour: COLOURS[r.rank - 1], event: g.event, group: g.group });
         }));
-    });
+    }));
     return { people: [...people.values()].map(({ entries, ...p }) => ({ ...p, list: performances({ entries }) })).filter(p => p.list.length), medals };
 }
 

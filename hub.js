@@ -8,7 +8,7 @@
 import { collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import * as Accounts from "./accounts.js";
 import { bindDisplay } from "./display.js";
-import { tidyUser } from "./names.js";
+import { csvCell, userFrom } from "./names.js";
 
 let ctx = null;
 export function initHub(c) { ctx = c; }
@@ -164,7 +164,7 @@ function renderDesk() {
     } else if (r === 'team' || r === 'coach') {
         const club = ctx.getClub();
         const roster = club.roster || [];
-        const pending = (club.pendingRequests || []).length + (club.headEmail === (user.email || '').toLowerCase() ? (club.coachRequests || []).length : 0);
+        const pending = (club.pendingRequests || []).length + (ctx.isHead?.(club) ? (club.coachRequests || []).length : 0);
         head = `<p class="om-label">Club / Team</p><h2 class="om-desk__title">${esc(club.name || 'Your club')}</h2><p class="om-desk__sub">${esc([club.district, club.state].filter(Boolean).join(', '))}</p>`;
         stats = stat(roster.length, 'Athletes on roster') + stat(pending, 'Join requests') + stat(mine.length, 'Your competitions') + stat(entries.length, 'Open for entries');
         actions = btn('new-comp', '+ Invitational competition', 'primary') + btn('lobby-dash:team-roster', 'Roster') + btn('lobby-dash:team-upcoming', 'Upcoming') + btn('lobby-dash:team-history', 'History');
@@ -255,11 +255,16 @@ export function openJurisdiction(tab = 'players') {
     renderJurisdiction();
     if (!jur.users && !jur.loading) loadJurisdictionUsers();
 }
-export function resetJurisdiction() { jur = { tab: 'players', search: '', users: null, error: null, loading: false }; }
+/** Another person signed in, or nobody: what the last one could see goes. */
+export function resetJurisdiction() {
+    jur = { tab: 'players', search: '', users: null, error: null, loading: false };
+    const page = document.getElementById('jurisdiction-page');
+    if (page) page.innerHTML = '';
+}
 
 async function loadJurisdictionUsers() {
     const profile = ctx.getProfile();
-    const r = role();
+    const r = role(), mine = jur;
     jur.loading = true; jur.error = null; renderJurisdiction();
     try {
         const ref = collection(ctx.db, `/artifacts/${ctx.appId}/public/data/users`);
@@ -267,17 +272,18 @@ async function loadJurisdictionUsers() {
         if (r === 'district_admin') q = query(ref, where('state', '==', profile?.state || ''), where('district', '==', profile?.district || ''));
         else if (r === 'state_admin') q = query(ref, where('state', '==', profile?.state || ''));
         const snap = await getDocs(q);
-        jur.users = snap.docs.map(d => tidyUser({ uid: d.id, ...d.data() }))
+        if (mine !== jur) return; // somebody else signed in meanwhile
+        jur.users = snap.docs.map(userFrom)
             .filter(u => !u.mergedInto && !OFFICIAL_ROLES.includes(u.role))
             .filter(u => r !== 'district_admin' || String(u.state || '').toLowerCase() === String(profile?.state || '').toLowerCase());
     } catch (e) {
         console.error('Jurisdiction load failed', e);
-        jur.error = e.code === 'permission-denied'
+        mine.error = e.code === 'permission-denied'
             ? 'Your account cannot read the player registry yet. Ask the platform admin to allow association accounts to read users in their territory (Firestore rules).'
             : `Could not load the registry: ${e.message}`;
     } finally {
-        jur.loading = false;
-        renderJurisdiction();
+        mine.loading = false;
+        if (mine === jur) renderJurisdiction();
     }
 }
 
@@ -298,13 +304,14 @@ function jurPeople(kind) {
         .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
 }
 
+const athletesIn = (u) => [u.athletes, u.roster].find(Array.isArray)?.length || 0;
+
 export function exportJurisdictionCsv() {
     const rows = jurPeople(jur.tab === 'teams' ? 'teams' : 'players');
     const cols = jur.tab === 'teams'
-        ? [['Club', 'name'], ['Head coach', 'headCoachName'], ['District', 'district'], ['State', 'state'], ['Athletes', u => (u.athletes || u.roster || []).length], ['Email', 'email']]
+        ? [['Club', 'name'], ['Head coach', 'headCoachName'], ['District', 'district'], ['State', 'state'], ['Athletes', athletesIn], ['Email', 'email']]
         : [['Name', 'name'], ['OM-ID', 'omId'], ['Role', 'role'], ['Gender', 'gender'], ['DOB', 'dob'], ['Team', 'team'], ['District', 'district'], ['State', 'state'], ['Status', u => u.isPlaceholder ? 'Placeholder' : 'Registered']];
-    const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const csv = [cols.map(c => cell(c[0])).join(','), ...rows.map(u => cols.map(([, k]) => cell(typeof k === 'function' ? k(u) : u[k])).join(','))].join('\n');
+    const csv = [cols.map(c => csvCell(c[0])).join(','), ...rows.map(u => cols.map(([, k]) => csvCell(typeof k === 'function' ? k(u) : u[k])).join(','))].join('\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     a.download = `onemallakhamb-${jur.tab}-${todayStr()}.csv`;
@@ -342,7 +349,7 @@ function renderJurisdiction() {
         body = teams.length ? `<div class="om-card"><table class="om-table">
             <thead><tr><th>Club</th><th>Head coach</th><th>District</th><th style="text-align:right">Athletes</th></tr></thead>
             <tbody>${teams.map(u => `<tr><td><strong>${esc(u.name)}</strong>${u.isPlaceholder ? '<span class="om-meta">Not yet claimed</span>' : `<span class="om-meta">${esc(u.email || '')}</span>`}</td>
-                <td>${esc(u.headCoachName || '—')}</td><td>${esc(u.district || '—')}</td><td style="text-align:right" class="om-table__score">${(u.athletes || u.roster || []).length}</td></tr>`).join('')}</tbody></table></div>`
+                <td>${esc(u.headCoachName || '—')}</td><td>${esc(u.district || '—')}</td><td style="text-align:right" class="om-table__score">${athletesIn(u)}</td></tr>`).join('')}</tbody></table></div>`
             : '<p class="om-empty">No clubs found.</p>';
     } else {
         body = players.length ? `<div class="om-card" style="overflow-x:auto"><table class="om-table">

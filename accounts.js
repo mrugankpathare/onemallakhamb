@@ -26,7 +26,7 @@ import {
     serverTimestamp, runTransaction, arrayUnion
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-import { clubCaps, personName, tidyUser } from "./names.js";
+import { clubCaps, compFrom, personName, safeText, userFrom } from "./names.js";
 
 let ctx = null; // { db, appId, getUser, getProfile, getCompetitions, onChange }
 
@@ -38,17 +38,13 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<'
 // ---------------------------------------------------------------------
 // Normalisation
 // ---------------------------------------------------------------------
-export const norm = (s) => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+export const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 
 // "Patil Rohan" and "Rohan Patil" are the same person: compare sorted tokens.
 export const nameKey = (s) => norm(s).replace(/[^a-z0-9 ]/g, '').split(' ').filter(Boolean).sort().join(' ');
 
-// Team names in results can carry a squad suffix ("Club A - B", "Club A (B)").
-const teamRelated = (a, b) => {
-    const x = norm(a), y = norm(b);
-    if (!x || !y) return false;
-    return x === y || x.startsWith(y) || y.startsWith(x);
-};
+// Team names in results can carry a squad letter ("SAMTA KRIDA BHAVAN - B"). "SHIVAJI" and "SHIVAJI AKHADA" are two clubs.
+export const teamRelated = (a, b) => !!clubKey(a) && clubKey(a) === clubKey(b);
 
 // ---------------------------------------------------------------------
 // Identity
@@ -91,11 +87,11 @@ const vouchedFor = (entry, keys) => {
 // How (if at all) an entry belongs to this account.
 export function linkReason(entry, keys) {
     if (!entry || !keys?.uid) return null;
-    if ((entry.rejectedUids || []).includes(keys.uid)) return null;
+    if (Array.isArray(entry.rejectedUids) && entry.rejectedUids.includes(keys.uid)) return null;
     if (entry.pid && keys.pids?.has(entry.pid)) return 'player-id';
     if (entry.uid) return entry.uid === keys.uid ? 'account' : null;
     if (entry.omId && keys.omIds.has(entry.omId)) return 'om-id';
-    if (entry.email && keys.email && entry.email.toLowerCase() === keys.email) return 'email';
+    if (entry.email && keys.email && norm(entry.email) === keys.email) return 'email';
     if (vouchedFor(entry, keys)) return 'club';
     return null;
 }
@@ -350,6 +346,9 @@ const resultsFor = (comp) => {
     return resultsCache.get(comp);
 };
 
+// Any organiser writes their own competition: one that is broken is left out, the rest still show.
+export const safely = (comp, fn) => { try { fn(); } catch (e) { console.warn('Competition skipped:', comp?.id, e.message); } };
+
 /**
  * Full competitive record for an account.
  */
@@ -358,7 +357,7 @@ export function playerRecord(competitions, keys) {
     const tally = { gold: 0, silver: 0, bronze: 0 };
     const provisional = { gold: 0, silver: 0, bronze: 0 };
 
-    (competitions || []).forEach(comp => {
+    (competitions || []).forEach(comp => safely(comp, () => {
         const mine = (comp.allAthletes || []).map(a => ({ a, how: linkReason(a, keys) })).filter(x => x.how && !keys.dismissed?.has(`${comp.id}:${x.a.id}`));
         // Matched by name and club only: when two different people could be meant, take neither.
         const slot = (a) => [a.agegroup, a.gender, a.apparatus].join('|').toLowerCase();
@@ -371,7 +370,7 @@ export function playerRecord(competitions, keys) {
             });
             entries.push({ comp, athlete: a, results, how });
         });
-    });
+    }));
 
     entries.sort((x, y) => String(y.comp.startDate || '').localeCompare(String(x.comp.startDate || '')));
     return { entries, tally, provisional };
@@ -383,10 +382,10 @@ export function playerRecord(competitions, keys) {
 export function findSuggestions(competitions, keys) {
     if (!keys.nameKey) return [];
     const out = [];
-    (competitions || []).forEach(comp => {
+    (competitions || []).forEach(comp => safely(comp, () => {
         (comp.allAthletes || []).forEach(a => {
             if (a.uid || linkReason(a, keys)) return;
-            if (a.email && a.email.toLowerCase() !== keys.email) return; // belongs to another email
+            if (a.email && norm(a.email) !== keys.email) return; // belongs to another email
             if ((a.rejectedUids || []).includes(keys.uid)) return;
             if (keys.dismissed.has(`${comp.id}:${a.id}`)) return;
             if (nameKey(a.name) !== keys.nameKey) return;
@@ -396,23 +395,23 @@ export function findSuggestions(competitions, keys) {
             if (!dobMatch && !teamMatch) return;
             out.push({ comp, athlete: a, dobMatch, teamMatch, strong: dobMatch && teamMatch && keys.teamApproved });
         });
-    });
+    }));
     return out;
 }
 
 // ---------------------------------------------------------------------
 // Safe entry patching
 // ---------------------------------------------------------------------
-/** Patch athlete entries of one competition atomically. mutate(entry) → true if changed. */
+/** Patch athlete entries of one competition atomically. mutate(entry, competition) → true if changed. */
 export async function patchEntries(compId, mutate) {
     const ref = doc(ctx.db, path('competitions'), compId);
     try {
         return await runTransaction(ctx.db, async (tx) => {
             const snap = await tx.get(ref);
             if (!snap.exists()) throw new Error('Competition not found');
-            const list = snap.data().allAthletes || [];
+            const stored = snap.data(), list = Array.isArray(stored.allAthletes) ? stored.allAthletes : [];
             let changed = 0;
-            list.forEach(a => { if (mutate(a)) changed++; });
+            list.forEach(a => { if (a && mutate(a, stored)) changed++; });
             if (changed) tx.update(ref, { allAthletes: list });
             return changed;
         });
@@ -427,11 +426,12 @@ export async function patchEntries(compId, mutate) {
     }
 }
 
-const stampEntry = (a, account) => {
-    a.uid = account.uid;
-    if (account.omId) a.omId = account.omId;
+// Competition files are public: the account id alone links the result. No email, no date of birth, and
+// no OM-ID, which works like a key.
+const stampEntry = (a, uid) => {
+    a.uid = uid;
     a.hasAccount = true;
-    delete a.email; delete a.dob; // linked by account id now; competition files are public
+    ['email', 'dob', 'omId', 'legacyOmId'].forEach(k => delete a[k]);
     a.linkedAt = Date.now();
 };
 
@@ -444,7 +444,7 @@ export async function audit(action, details, extra = {}) {
     if (!user) return false;
     try {
         await addDoc(collection(ctx.db, path('audit_logs')), {
-            ...extra, action, details: details || '', timestamp: Date.now(),
+            ...extra, action, details: String(details || '').slice(0, 2000), timestamp: Date.now(),
             userId: user.uid, performedBy: user.email || ''
         });
         return true;
@@ -465,7 +465,7 @@ export async function hardenLinks(record) {
             await patchEntries(compId, a => {
                 if (!ids.includes(a.id) || (a.uid && a.uid !== user.uid)) return false;
                 if (a.uid === user.uid) return false;
-                stampEntry(a, { uid: user.uid, omId: profile.omId, email: user.email });
+                stampEntry(a, user.uid);
                 return true;
             });
         } catch (e) { console.warn('hardenLinks', compId, e.message); }
@@ -511,7 +511,7 @@ export async function claimEntry(compId, athleteId) {
         try {
             n = await patchEntries(compId, a => {
                 if (String(a.id) !== String(athleteId) || a.uid) return false;
-                stampEntry(a, { uid: user.uid, omId: profile.omId, email: user.email });
+                stampEntry(a, user.uid);
                 return true;
             });
         } catch (e) { if (e.code !== 'permission-denied') throw e; }
@@ -530,8 +530,8 @@ export async function claimEntry(compId, athleteId) {
     await addDoc(collection(ctx.db, path('link_requests')), {
         compId, compName: comp.name || '', athleteId: athlete.id, athleteName: athlete.name || '',
         team: athlete.team || '', teamKey: norm(athlete.team), agegroup: athlete.agegroup || '',
-        requesterUid: user.uid, requesterEmail: (user.email || '').toLowerCase(),
-        requesterName: profile.name || '', requesterOmId: profile.omId || '', // no date of birth: everyone signed in can read this
+        // Everyone signed in can read this: no email, no date of birth, and no OM-ID (it works like a key).
+        requesterUid: user.uid, requesterName: profile.name || '',
         requesterTeam: profile.team || '', status: 'pending', createdAt: serverTimestamp()
     });
     return 'requested';
@@ -554,7 +554,7 @@ export async function disownEntry(compId, athleteId) {
         if (String(a.id) !== String(athleteId)) return false;
         if (a.uid && a.uid !== user.uid) return false;
         delete a.uid; delete a.linkedAt;
-        if (a.email && a.email.toLowerCase() === (user.email || '').toLowerCase()) delete a.email;
+        if (a.email && norm(a.email) === norm(user.email)) delete a.email;
         a.rejectedUids = [...new Set([...(a.rejectedUids || []), user.uid])];
         return true;
     }); } catch (e) { if (e.code !== 'permission-denied') throw e; }
@@ -564,7 +564,7 @@ export async function disownEntry(compId, athleteId) {
 // ---------------------------------------------------------------------
 // One-step claiming of placeholder profiles (players added before they registered)
 // ---------------------------------------------------------------------
-const placeholderLive = (d) => d.isPlaceholder && !d.mergedInto && d.role !== 'team';
+const placeholderLive = (d) => d.isPlaceholder === true && !d.mergedInto && d.role !== 'team';
 
 /** Placeholder profiles that are almost certainly this player: same date of birth AND same name. */
 export async function findMyPlaceholders() {
@@ -572,7 +572,7 @@ export async function findMyPlaceholders() {
     if (!profile?.dob || !user) return [];
     const snap = await getDocs(query(collection(ctx.db, path('users')), where('dob', '==', profile.dob)));
     const me = nameKey(profile.name || `${profile.fname || ''} ${profile.lname || ''}`);
-    return snap.docs.map(d => tidyUser({ uid: d.id, ...d.data() }))
+    return snap.docs.map(userFrom)
         .filter(d => d.uid !== user.uid && placeholderLive(d) && nameKey(d.name) === me);
 }
 
@@ -585,8 +585,12 @@ export async function claimPlaceholder(placeholderUid) {
 export async function loadLinkRequests({ teamName = null } = {}) {
     const base = collection(ctx.db, path('link_requests'));
     const snap = await getDocs(query(base, where('status', '==', 'pending')));
-    let reqs = snap.docs.map(d => ({ id: d.id, ...d.data() }))
-        .map(r => ({ ...r, requesterName: personName(r.requesterName), athleteName: personName(r.athleteName), team: clubCaps(r.team) }));
+    const text = (v) => (typeof v === 'string' ? safeText(v) : '');
+    let reqs = snap.docs.map(d => { const r = d.data(); return {
+        id: d.id, compId: text(r.compId), athleteId: r.athleteId, status: 'pending', createdAt: r.createdAt, requesterUid: text(r.requesterUid),
+        requesterName: personName(text(r.requesterName)), requesterTeam: clubCaps(text(r.requesterTeam)), athleteName: personName(text(r.athleteName)),
+        team: clubCaps(text(r.team)), agegroup: text(r.agegroup), compName: text(r.compName), ...(r.kind && { kind: 'placeholder' })
+    }; });
     if (teamName) reqs = reqs.filter(r => teamRelated(r.team, teamName));
     return reqs.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
 }
@@ -596,20 +600,23 @@ export async function decideLinkRequest(reqId, approve) {
     const snap = await getDoc(ref);
     if (!snap.exists()) throw new Error('Request not found');
     const r = snap.data();
-    if (approve && r.kind === 'placeholder') {
-        await mergePlaceholder(r.placeholderUid, r.requesterUid);
-    } else if (approve) {
-        const n = await patchEntries(r.compId, a => {
+    if (r.status !== 'pending') throw new Error('This request was already decided.');
+    if (approve && r.kind) throw new Error('This is an old kind of request. Reject it, and use “Merge a profile” in Roles and directory.');
+    if (approve) {
+        const n = await patchEntries(r.compId, (a, comp) => {
             if (String(a.id) !== String(r.athleteId)) return false;
             if (a.uid && a.uid !== r.requesterUid) throw new Error('Entry is already linked to a different account.');
-            stampEntry(a, { uid: r.requesterUid, omId: r.requesterOmId, email: r.requesterEmail });
+            // The words on the request were written by the person who asks: they must be the entry's own.
+            const same = [[a.name, r.athleteName], [a.team, r.team], [comp.name, r.compName]].every(([x, y]) => norm(safeText(x)) === norm(safeText(y)));
+            if (!same) throw new Error('This request does not describe the result it asks for. Reject it.');
+            stampEntry(a, r.requesterUid);
             return true;
         });
         if (!n) throw new Error('Entry no longer exists.');
     }
     await setDoc(ref, { status: approve ? 'approved' : 'rejected', decidedBy: ctx.getUser()?.email || '', decidedAt: serverTimestamp(), ...(ctx.getClubUid?.() && { clubUid: ctx.getClubUid() }) }, { merge: true });
     await audit(approve ? 'LINK_APPROVED' : 'LINK_REJECTED',
-        `${r.requesterName} ⇄ "${r.athleteName}" (${r.compName})`, { competitionId: r.compId });
+        `${r.requesterName} ⇄ "${r.athleteName}" (${r.compName})`, { competitionId: String(r.compId || '') });
 }
 
 // ---------------------------------------------------------------------
@@ -629,25 +636,26 @@ export async function linkFromRoster({ email, name, teamName }) {
     // Only the admin may look a player up by email (profiles are private).
     if (!account && ctx.isAdmin?.()) try {
         const usersSnap = await getDocs(query(collection(ctx.db, path('users')), where('email', '==', email)));
-        if (!usersSnap.empty) account = { uid: usersSnap.docs[0].id, ...usersSnap.docs[0].data() };
+        // Anyone can type any email into their own profile: when two profiles carry it, link neither.
+        if (usersSnap.size === 1) account = userFrom(usersSnap.docs[0]);
     } catch (e) { if (e.code !== 'permission-denied') throw e; }
     if (!account) return 0;
     const nk = nameKey(name);
     let total = 0;
     // Only the admin may list or change every competition; anyone else, just the ones they organise.
-    const comps = ctx.isAdmin?.() ? (await getDocs(collection(ctx.db, path('competitions')))).docs.map(d => ({ ...d.data(), id: d.id }))
+    const comps = ctx.isAdmin?.() ? (await getDocs(collection(ctx.db, path('competitions')))).docs.map(compFrom)
         : ctx.getCompetitions().filter(c => c.ownerId === me.uid);
     for (const c of comps) {
         if (c.id === 'global_settings') continue;
         const list = c.allAthletes || [];
-        const hit = list.some(a => !a.uid && (!a.email || a.email.toLowerCase() === email) && nameKey(a.name) === nk && teamRelated(a.team, teamName));
+        const hit = list.some(a => !a.uid && (!a.email || norm(a.email) === email) && nameKey(a.name) === nk && teamRelated(a.team, teamName));
         if (!hit) continue;
         try {
             total += await patchEntries(c.id, a => {
-                if (a.uid || (a.email && a.email.toLowerCase() !== email)) return false;
+                if (a.uid || (a.email && norm(a.email) !== email)) return false;
                 if (nameKey(a.name) !== nk || !teamRelated(a.team, teamName)) return false;
                 if ((a.rejectedUids || []).includes(account.uid)) return false;
-                stampEntry(a, { uid: account.uid, omId: account.omId, email });
+                stampEntry(a, account.uid);
                 return true;
             });
         } catch (e) { console.warn('linkFromRoster', c.id, e.message); }
@@ -667,20 +675,22 @@ export async function mergePlaceholder(placeholderUid, targetUid) {
     const [pSnap, tSnap] = await Promise.all([getDoc(doc(ctx.db, usersPath, placeholderUid)), getDoc(doc(ctx.db, usersPath, targetUid))]);
     if (!pSnap.exists()) throw new Error('Placeholder not found.');
     if (!tSnap.exists()) throw new Error('Target account not found.');
-    const p = pSnap.data(), t = tSnap.data();
+    const p = userFrom(pSnap), t = userFrom(tSnap);
+    // Only a stand-in profile the admin made may be merged away, never somebody's account.
+    if (placeholderUid === targetUid || !placeholderLive(p) || p.email) throw new Error('That is not an unclaimed profile, so nothing was merged.');
+    if (t.mergedInto || placeholderLive(t)) throw new Error('Results can only be moved to a person’s own account.');
     const aliasIds = [p.omId, ...(p.linkedOmIds || [])].filter(Boolean);
 
     let moved = 0;
     const comps = await getDocs(collection(ctx.db, path('competitions')));
     for (const c of comps.docs) {
         if (c.id === 'global_settings') continue;
-        const list = c.data().allAthletes || [];
+        const list = compFrom(c).allAthletes || [];
         if (!list.some(a => a.uid === placeholderUid || (a.omId && aliasIds.includes(a.omId)))) continue;
         moved += await patchEntries(c.id, a => {
             if (a.uid !== placeholderUid && !(a.omId && aliasIds.includes(a.omId))) return false;
             if (a.uid && a.uid !== placeholderUid && a.uid !== targetUid) return false;
-            a.legacyOmId = a.omId || null;
-            stampEntry(a, { uid: targetUid, omId: t.omId || a.omId, email: t.email });
+            stampEntry(a, targetUid);
             return true;
         });
     }
@@ -743,7 +753,7 @@ export function renderRecordHtml(record, suggestions, { requests = [] } = {}) {
     <section class="om-panel">
         <header class="om-panel__head"><h4>Add a player ID</h4></header>
         <p class="om-panel__sub">Got a player ID from your club or coach? Type it here. If your name and date of birth match, your past results show on your account straight away.</p>
-        <form class="om-claim" onsubmit="event.preventDefault(); OMAccounts.claimOmId(this)">
+        <form class="om-claim" data-acc-claim>
             <input name="omid" class="om-input" aria-label="Player ID" placeholder="OM-XX-XXX-000000" autocomplete="off" spellcheck="false" required>
             <button class="om-btn om-btn--primary">Add ID</button>
         </form>
@@ -766,8 +776,8 @@ export function renderRecordHtml(record, suggestions, { requests = [] } = {}) {
                         </div>
                         <div class="om-actions">
                             ${pending ? `<span class="om-tag">Awaiting team</span>` : `
-                            <button class="om-btn om-btn--primary om-btn--sm" onclick="OMAccounts.claim('${esc(s.comp.id)}','${esc(s.athlete.id)}', this)">${s.strong ? 'Link — it\'s me' : 'Request link'}</button>
-                            <button class="om-btn om-btn--ghost om-btn--sm" onclick="OMAccounts.dismiss('${esc(s.comp.id)}','${esc(s.athlete.id)}', this)">Not me</button>`}
+                            <button class="om-btn om-btn--primary om-btn--sm" data-acc="claim" data-comp="${esc(s.comp.id)}" data-ath="${esc(s.athlete.id)}">${s.strong ? 'Link — it\'s me' : 'Request link'}</button>
+                            <button class="om-btn om-btn--ghost om-btn--sm" data-acc="dismiss" data-comp="${esc(s.comp.id)}" data-ath="${esc(s.athlete.id)}">Not me</button>`}
                         </div>
                     </li>`;
                 }).join('')}
@@ -787,7 +797,7 @@ export function renderRecordHtml(record, suggestions, { requests = [] } = {}) {
                     <h5>${esc(e.comp.name)}</h5>
                     <span class="om-meta">${fmtDate(e.comp.startDate)} · ${esc(e.athlete.team)} · ${esc(groupTitle(e.athlete.agegroup))} ${esc(e.athlete.gender || '')}</span>
                 </div>
-                <button class="om-link" onclick="OMAccounts.disown('${esc(e.comp.id)}','${esc(e.athlete.id)}', this)" title="Remove this result from your account">Not me?</button>
+                <button class="om-link" data-acc="disown" data-comp="${esc(e.comp.id)}" data-ath="${esc(e.athlete.id)}" title="Remove this result from your account">Not me?</button>
             </header>
             ${e.results.length ? `<table class="om-table"><tbody>
                 ${e.results.map(r => `<tr>
@@ -806,7 +816,7 @@ export function renderFoundPlaceholdersHtml(list) {
     if (!list.length) return '';
     return `<ul class="om-list">${list.map(p => `<li class="om-list__row">
         <div><strong>We found your profile: ${esc(p.omId)}</strong><span class="om-meta">${esc(p.name)} · ${esc(p.team || 'No team')} · created by an organiser</span></div>
-        <div class="om-actions"><button class="om-btn om-btn--primary om-btn--sm" onclick="OMAccounts.claimFound('${esc(p.uid)}', this)">That's me — claim</button></div>
+        <div class="om-actions"><button class="om-btn om-btn--primary om-btn--sm" data-acc="claimFound" data-id="${esc(p.uid)}">That's me — claim</button></div>
     </li>`).join('')}</ul>`;
 }
 
@@ -819,14 +829,13 @@ export function renderRequestsHtml(reqs, { title = 'Result link requests' } = {}
         <ul class="om-list">
             ${reqs.map(r => `<li class="om-list__row">
                 <div>
-                    <strong>${esc(r.requesterName)}</strong> <span class="om-meta">${esc(r.requesterOmId)} · ${esc(r.requesterEmail)}</span>
-                    <span class="om-meta">${r.kind === 'placeholder'
-                        ? `wants to claim profile ${esc(r.placeholderOmId)} (“${esc(r.athleteName)}”, ${esc(r.team)}) and all of its results`
+                    <strong>${esc(r.requesterName)}</strong>${r.requesterTeam ? ` <span class="om-meta">${esc(r.requesterTeam)}</span>` : ''}
+                    <span class="om-meta">${r.kind ? 'An old kind of request, which can only be rejected.'
                         : `wants “${esc(r.athleteName)}” — ${esc(r.team)} · ${esc(groupTitle(r.agegroup))} · ${esc(r.compName)}`}</span>
                 </div>
                 <div class="om-actions">
-                    <button class="om-btn om-btn--primary om-btn--sm" onclick="OMAccounts.decide('${esc(r.id)}', true, this)">Approve</button>
-                    <button class="om-btn om-btn--ghost om-btn--sm" onclick="OMAccounts.decide('${esc(r.id)}', false, this)">Reject</button>
+                    <button class="om-btn om-btn--primary om-btn--sm" data-acc="approve" data-id="${esc(r.id)}">Approve</button>
+                    <button class="om-btn om-btn--ghost om-btn--sm" data-acc="reject" data-id="${esc(r.id)}">Reject</button>
                 </div>
             </li>`).join('')}
         </ul>
@@ -834,12 +843,12 @@ export function renderRequestsHtml(reqs, { title = 'Result link requests' } = {}
 }
 
 // ---------------------------------------------------------------------
-// Window bindings for inline handlers
+// Buttons
 // ---------------------------------------------------------------------
 const busy = (btn, text) => { if (btn) { btn.disabled = true; btn.dataset.label = btn.textContent; btn.textContent = text; } };
 const unbusy = (btn) => { if (btn) { btn.disabled = false; btn.textContent = btn.dataset.label || btn.textContent; } };
 
-window.OMAccounts = {
+const actions = {
     async claim(compId, athleteId, btn) {
         busy(btn, '…');
         try {
@@ -881,3 +890,13 @@ window.OMAccounts = {
         catch (e) { alert(e.message); unbusy(btn); }
     }
 };
+
+document.addEventListener('click', (e) => {
+    const b = e.target.closest?.('[data-acc]');
+    if (!b) return;
+    const { acc, comp, ath, id } = b.dataset;
+    if (acc === 'approve' || acc === 'reject') actions.decide(id, acc === 'approve', b);
+    else if (acc === 'claimFound') actions.claimFound(id, b);
+    else actions[acc]?.(comp, ath, b);
+});
+document.addEventListener('submit', (e) => { if (e.target.matches?.('[data-acc-claim]')) { e.preventDefault(); actions.claimOmId(e.target); } });
