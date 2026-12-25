@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:rules": "firebase emulators:exec --only firestore --project demo-mallakkhamb --config ../firebase.json \"node --test --test-concurrency=1 rules.test.mjs judging-rules.test.mjs player-rules.test.mjs\"",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-mallakkhamb --config ../firebase.json \"node --test --test-concurrency=1 rules.test.mjs judging-rules.test.mjs player-rules.test.mjs rules-limit.test.mjs\"",
     "test:browser": "firebase emulators:exec --only firestore,auth --project demo-mallakkhamb --config ../firebase.json \"node judging-browser.mjs\"",
     "test:unit": "node --test ranking.test.mjs judging.test.mjs judge-stats.test.mjs player-tools.test.mjs"
   },
