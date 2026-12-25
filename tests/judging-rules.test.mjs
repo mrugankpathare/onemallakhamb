@@ -26,7 +26,7 @@ const root = (fn) => env.withSecurityRulesDisabled(c => fn(c.firestore()));
 const allMarks = (list = Object.values(seats)) => root(async db => { for (const u of list) await setDoc(doc(db, `${S}/marks/${u}`), mark(u)); await updateDoc(doc(db, P), { marked: true }); });
 const athletes = [7, 8].map((id, i) => ({ id, name: 'AB'[i], agegroup: 'U-14', gender: 'Boys' }));
 
-before(async () => { env = await initializeTestEnvironment({ projectId: 'demo-judging', firestore: { rules: RULES, host: '127.0.0.1', port: 8080 } }); });
+before(async () => { env = await initializeTestEnvironment({ projectId: 'demo-judging', firestore: { rules: RULES, host: '127.0.0.1', port: Number((process.env.FIRESTORE_EMULATOR_HOST || ':8080').split(':').pop()) } }); });
 after(() => env?.cleanup());
 beforeEach(async () => {
     await env.clearFirestore();

@@ -441,7 +441,7 @@ service cloud.firestore {
           && c.get(['competitionSettings', 'registrationConfig', 'enabled'], false) == true && c.get('isArchived', false) != true
           && d.clubName is string && d.clubName.size() > 0 && d.clubName.size() <= 200
           && d.athletes is list && d.athletes.size() > 0 && d.athletes.size() <= 300 && d.submittedAt == request.time
-          && ('clubUid' in d ? managesClub(d.clubUid) && d.clubName == get(userPath(d.clubUid)).data.name : true);
+          && ('clubUid' in d ? managesClub(d.clubUid) && d.clubName.upper() == get(userPath(d.clubUid)).data.name.upper() : true);
     }
     match /artifacts/mallakkhamb/public/data/registrations/{regId} {
       allow read: if isAdmin()

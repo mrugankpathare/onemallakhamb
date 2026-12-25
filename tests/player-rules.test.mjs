@@ -13,7 +13,7 @@ const idDoc = (o = {}) => ({ pid: 'p_ABCDEFGHJKLMNP', name: 'Rohan Patil', first
 const player = (o = {}) => ({ role: 'player', fname: 'Rohan', fathername: 'Suresh', lname: 'Patil', name: 'Rohan Suresh Patil', dob: '2013-05-04', ...o });
 const claim = (who, id = ID, o = {}) => updateDoc(doc(as(who), P, id), { claimedBy: who, claimedAt: serverTimestamp(), ...o });
 
-before(async () => { env = await initializeTestEnvironment({ projectId: 'demo-mallakkhamb', firestore: { rules: RULES, host: '127.0.0.1', port: 8080 } }); });
+before(async () => { env = await initializeTestEnvironment({ projectId: 'demo-mallakkhamb', firestore: { rules: RULES, host: '127.0.0.1', port: Number((process.env.FIRESTORE_EMULATOR_HOST || ':8080').split(':').pop()) } }); });
 after(() => env?.cleanup());
 beforeEach(async () => {
     await env.clearFirestore();
@@ -113,7 +113,7 @@ test('the club lists its coaches find it by', async () => {
 });
 test("the club's coaches see each other's entries, and nobody enters for a club they don't run", async () => {
     const reg = (w, o = {}) => setDoc(doc(as(w), REG, `r-${w}`), { competitionId: 'c1', clubName: 'SAMARTH', athletes: [{ name: 'A B' }], submittedBy: w, submittedAt: serverTimestamp(), clubUid: 'club', ...o });
-    await assertSucceeds(reg('coach')); await assertFails(reg('coach', { clubName: 'SHIVAJI' })); await assertFails(reg('nosy')); const list = (w) => getDocs(query(collection(as(w), REG), where('competitionId', '==', 'c1'), where('clubUid', '==', 'club')));
+    await assertSucceeds(reg('coach')); await assertFails(reg('coach', { clubName: 'SHIVAJI' })); await assertSucceeds(reg('club', { clubName: 'Samarth' })); await assertFails(reg('nosy')); const list = (w) => getDocs(query(collection(as(w), REG), where('competitionId', '==', 'c1'), where('clubUid', '==', 'club')));
     for (const w of ['club', 'coach']) await assertSucceeds(list(w)); for (const w of ['nosy', 'rival']) await assertFails(list(w)); await assertSucceeds(getDocs(query(collection(as('owner'), REG), where('competitionId', '==', 'c1'))));
 });
 test('a coach decides a result request for their own club only', async () => {

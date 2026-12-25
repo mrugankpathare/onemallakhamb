@@ -141,7 +141,7 @@ export function alike(name, clubs) {
 // ---------- Screens ----------
 /** For a player who has signed up already: they send their ID, the coach types it. */
 export const addByIdHtml = () => `<form class="om-panel club-find" id="club-player" data-club-player><label for="club-player-id">Player already has an account?</label>
-    <div class="club-find__row"><input id="club-player-id" class="om-input" placeholder="OM-XX-XXX-000000" autocomplete="off" spellcheck="false" required><button class="om-btn om-btn--primary">Add player</button></div>
+    <div class="club-find__row"><input id="club-player-id" class="om-input" placeholder="OM-XX-XXX-0000000000" autocomplete="off" spellcheck="false" required><button class="om-btn om-btn--primary">Add player</button></div>
     <p class="om-fine">Type the player ID they send you. They join your roster with their account linked.</p><p class="om-claim__msg" role="status"></p></form>`;
 /** Puts a signed-up player on the roster under their own ID, and answers their request if they sent one. */
 export async function addPlayer(club, rawId, email = '') {

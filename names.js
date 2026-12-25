@@ -72,6 +72,7 @@ export function tidyComp(comp) {
         asText(set, ['type', 'mode', 'code', 'rankBy', 'judgingMode']);
         asMap(set, ['registrationConfig', 'scorers']);
         asList(set, ['groups', 'teams']);
+        if (set.teamSize !== undefined && set.teamSize !== null) set.teamSize = Math.min(50, Math.max(1, parseInt(set.teamSize, 10) || 6)); // a number, whatever was stored
         [set, set.registrationConfig].filter(Boolean).forEach(o => {
             asList(o, ['groups']);
             if (o.groups) { o.groups = objects(o.groups); o.groups.forEach(g => asText(g, ['prefix', 'gender', 'custom', 'limit'])); }

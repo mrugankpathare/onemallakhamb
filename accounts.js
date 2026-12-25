@@ -754,7 +754,7 @@ export function renderRecordHtml(record, suggestions, { requests = [] } = {}) {
         <header class="om-panel__head"><h4>Add a player ID</h4></header>
         <p class="om-panel__sub">Got a player ID from your club or coach? Type it here. If your name and date of birth match, your past results show on your account straight away.</p>
         <form class="om-claim" data-acc-claim>
-            <input name="omid" class="om-input" aria-label="Player ID" placeholder="OM-XX-XXX-000000" autocomplete="off" spellcheck="false" required>
+            <input name="omid" class="om-input" aria-label="Player ID" placeholder="OM-XX-XXX-0000000000" autocomplete="off" spellcheck="false" required>
             <button class="om-btn om-btn--primary">Add ID</button>
         </form>
         <p class="om-claim__msg" role="status"></p>

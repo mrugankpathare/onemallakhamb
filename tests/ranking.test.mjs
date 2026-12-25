@@ -14,6 +14,7 @@ src = src.replace('import { change, whole, openRoster } from "./club-roster.js";
 src = 'globalThis.window = globalThis.window || {};\n' + src;
 const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'om-')), 'accounts.mjs');
 fs.writeFileSync(tmp, src);
+globalThis.document ??= { addEventListener() { } }; // names.js listens for typing when it loads
 const A = await import(tmp);
 
 const rank = (rows, manual) => A.rankRows(rows, r => r.s, r => r.t, manual).map(r => `${r.a.id}:${r.rank}`).join(' ');

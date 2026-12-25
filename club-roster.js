@@ -99,14 +99,6 @@ export async function change(uid, edit, withRequests = false) {
         return fields;
     });
 }
-/** The same for someone who doesn't run the club: `edit` sees only what everyone signed in can read. */
-export const changeOpen = (uid, edit) => runTransaction(ctx.db, async (tx) => {
-    const snap = await tx.get(clubRef(uid));
-    if (!snap.exists()) throw new Error('This club no longer exists.');
-    const fields = edit(tidyUser({ ...snap.data(), uid, coachEmails: snap.data().coachEmails || [], coachRequests: snap.data().coachRequests || [] }));
-    if (fields) tx.update(clubRef(uid), fields);
-    return fields;
-});
 /** Moves an older club's dates of birth, emails and requests to the private place. */
 export const movePrivate = (uid) => change(uid, c => (c.old ? { roster: c.roster, pendingRequests: c.pendingRequests } : null), true);
 

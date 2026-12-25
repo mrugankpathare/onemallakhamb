@@ -31,7 +31,7 @@ const as = (who) => {
 before(async () => {
     env = await initializeTestEnvironment({
         projectId: 'demo-mallakkhamb',
-        firestore: { rules: RULES, host: '127.0.0.1', port: 8080 },
+        firestore: { rules: RULES, host: '127.0.0.1', port: Number((process.env.FIRESTORE_EMULATOR_HOST || ':8080').split(':').pop()) },
     });
 });
 after(async () => { await env?.cleanup(); });

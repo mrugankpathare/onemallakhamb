@@ -70,7 +70,7 @@
     const isOpen = (m) => m.id === 'lobby-dashboard-modal' ? !m.classList.contains('hidden') : m.classList.contains('active');
     const openModals = []; // newest last
     const closeModal = (m) => [...m.querySelectorAll('button')].find(b =>
-        /cancel|close/i.test(b.id) || /^(cancel|close|×)$/i.test(b.textContent.trim()) || /remove\('active'\)/.test(b.getAttribute('onclick') || ''))?.click();
+        /cancel|close/i.test(b.id) || /^(cancel|close)$/i.test(b.textContent.trim()) || (b.textContent.trim() === '×' && b.getAttribute('aria-label') === 'Close') || /remove\('active'\)/.test(b.getAttribute('onclick') || ''))?.click();
 
     const watchModal = (m) => {
         if (m.dataset.omWatched) return;
