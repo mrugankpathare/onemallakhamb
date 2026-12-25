@@ -359,6 +359,19 @@ export function withScore(athlete, stage, code, score) {
  */
 export const editOf = (by, at, i, athlete, group, stage, app, more = {}) => ({ by, at, i, key: `${athlete.id}|${stage}|${app}`, group, stage, app, ...more });
 
+/**
+ * Runs a score's transaction again when the database refuses it. If another score was saved between the read
+ * and the save, the rules compare with the new list and refuse, and the database's own client gives up on that.
+ */
+export async function retrying(run, tries = 5) {
+    for (let n = 1; ; n++) {
+        try { return await run(); } catch (e) {
+            if (n >= tries || e?.code !== 'permission-denied') throw e;
+            await new Promise(r => setTimeout(r, 100 * n + Math.random() * 200)); // not at the same moment as the other one again
+        }
+    }
+}
+
 /** Is this private half already stored as it is? */
 export const sameMarks = (a, b) => !!b && [...PRIVATE_FIELDS, 'final', 'ts'].every(f => same(a[f], b[f]));
 

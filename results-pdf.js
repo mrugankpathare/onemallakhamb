@@ -16,7 +16,7 @@ const isBook = (comp) => comp.competitionSettings?.mode === 'scorebook'; // one 
 // ---------- What goes in the file ----------
 const keyOf = (comp, a) => `${a.agegroup} / ${a.gender}${isInv(comp) ? ` / ${capital(a.apparatus)}` : ''}`;
 const membersOf = (comp, key) => (comp.allAthletes || []).filter(a => (key.startsWith('Best Player - ')
-    ? isInv(comp) && String(a['best-championship'] || '').toLowerCase() === 'yes' && key === `Best Player - ${a.gender}`
+    ? isInv(comp) && Accounts.inBestPlayer(a, comp.competitionState) && key === `Best Player - ${a.gender}`
     : keyOf(comp, a) === key));
 
 /** Every category with athletes: [{ key, title, scored }] */

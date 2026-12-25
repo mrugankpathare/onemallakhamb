@@ -1,7 +1,7 @@
 // player-stats.js — a player's performance worked out from public results. Pure functions, no page code.
 // A score means little on its own: 8.00 can win one competition and come ninth in another. So every score
 // is compared with the athletes who did the same apparatus, in the same category, at the same competition.
-import { rankRows, appTieBreak, groupTitle, safely } from "./accounts.js";
+import { inBestPlayer, rankRows, appTieBreak, groupTitle, safely } from "./accounts.js";
 
 export const CODES = { P: 'Pole', R: 'Rope', H: 'Hanging' };
 export const TIME_LIMIT = 90;
@@ -23,7 +23,6 @@ export function scoreOf(a, stage, code) {
 const inv = (comp) => comp.competitionSettings?.type === 'invitational' && comp.competitionSettings?.mode !== 'scorebook';
 const title = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : '');
 const low = (v) => String(v || '').toLowerCase();
-const yes = (a) => low(a['best-championship']) === 'yes';
 const fields = new WeakMap(); // one ranked list per competition, category, stage and apparatus
 
 /** Everyone scored on this apparatus in the same category, best first, with the same places as the results page. */
@@ -34,7 +33,7 @@ export function fieldOf(comp, a, stage, code) {
     return kept.get(key);
 }
 function rankField(comp, a, stage, code, best) {
-    const list = (comp.allAthletes || []).filter(x => x.gender === a.gender && (best ? yes(x)
+    const list = (comp.allAthletes || []).filter(x => x.gender === a.gender && (best ? inBestPlayer(x, comp.competitionState)
         : x.agegroup === a.agegroup && (!inv(comp) || low(x.apparatus) === low(a.apparatus))));
     const manual = inv(comp) && !best ? comp.competitionState?.[`${a.agegroup} / ${a.gender} / ${title(a.apparatus)}`]?.manualRanks : null;
     return rankRows(list, x => scoreOf(x, stage, code)?.final || 0, x => appTieBreak(x, stage, code), manual);

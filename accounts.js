@@ -237,6 +237,12 @@ function scorebookResults(comp) {
     return out;
 }
 
+/** In the Best Player final: chosen as a finalist, or marked for it when the entry was made. */
+export const inBestPlayer = (a, state) => {
+    const best = state?.[`Best Player - ${a.gender}`];
+    return !!best && (String(a['best-championship'] || '').toLowerCase() === 'yes' || (best.qualifiers?.comp2_all_round || []).some(id => String(id) === String(a.id)));
+};
+
 /**
  * Every placement in a competition.
  * @returns Map<athleteId, Array<{event, group, rank, score, final}>>
@@ -260,7 +266,7 @@ export function competitionResults(comp) {
         const keys = [];
         if (isInv) {
             keys.push(`${a.agegroup} / ${a.gender} / ${titleCase(a.apparatus)}`);
-            if ((a['best-championship'] || '').toLowerCase() === 'yes' && state[`Best Player - ${a.gender}`]) {
+            if (inBestPlayer(a, state)) {
                 keys.push(`Best Player - ${a.gender}`);
             }
         } else {

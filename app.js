@@ -204,6 +204,7 @@ const adminUsersTbody = document.getElementById('admin-users-tbody');
 const adminEditUserModal = document.getElementById('admin-edit-user-modal');
 
 let currentScoring = {};
+let serverState = {}; // the categories as last received
 let serverAthletes = []; // the athlete list as last received (see saveStateToFirestore)
 /** Which stage a dashboard card scores: comp1, comp2 (also Best Player) or comp3. */
 const stageOfCard = (groupKey) => groupKey.endsWith('(Comp 3)') ? 'comp3' : groupKey.endsWith('(Comp 2)') || groupKey.startsWith('Best Player') ? 'comp2' : 'comp1';
@@ -863,6 +864,8 @@ const saveStateToFirestore = async (dataToSave) => {
     if (Array.isArray(dataToSave.allAthletes)) dataToSave.allAthletes.forEach(computeTotals);
 
     const competitionDocRef = doc(db, `/artifacts/${__app_id}/public/data/competitions`, currentCompetitionId);
+    // Each part is replaced whole. Merging inside it would bring back what was taken out (a changed rank, a running order).
+    const mergeFields = Object.entries(dataToSave).flatMap(([k, v]) => (k === 'competitionSettings' ? Object.keys(v).map(s => new FieldPath(k, s)) : [k]));
     try {
         // Scorers and Superior Judges save scores at the same time. Read the list again and apply only
         // what changed on this device, so nobody's score is wiped.
@@ -876,16 +879,21 @@ const saveStateToFirestore = async (dataToSave) => {
                 const server = Judging.splitMarks((await tx.get(competitionDocRef)).data()?.allAthletes).athletes;
                 const merged = Judging.mergeAthletes(base, local, server);
                 merged.forEach(a => computeTotals(a));
-                tx.set(competitionDocRef, { ...dataToSave, allAthletes: merged }, { merge: true });
+                tx.set(competitionDocRef, { ...dataToSave, allAthletes: merged }, { mergeFields });
                 if (Object.keys(changed).length) tx.set(scoreMarksRef(currentCompetitionId), { marks: changed }, { merge: true });
             });
             return true;
         }
-        await setDoc(competitionDocRef, dataToSave, { merge: true });
+        await setDoc(competitionDocRef, dataToSave, { mergeFields });
         return true;
     } catch (error) {
-        console.error("Error saving state to Firestore:", error);
-        window.omToast?.('That change was not saved. Check your connection and try again.', 'error');
+        saveFailed(error);
+        // The change is still in memory here: go back to what is saved, so it isn't shown or saved later by mistake.
+        if (competitionDocRef.id !== currentCompetitionId) return;
+        allAthletes = JSON.parse(JSON.stringify(serverAthletes));
+        competitionState = JSON.parse(JSON.stringify(serverState));
+        Judging.joinMarks(allAthletes, scoreMarks);
+        refreshAllCalculationsAndDisplays();
     }
 };
 const isBoss = () => document.body.classList.contains('is-owner') || document.body.classList.contains('is-admin');
@@ -899,16 +907,18 @@ const saveFailed = (e) => {
 async function saveOneScore(athleteId, stage, code, score, group) {
     const compId = currentCompetitionId, ref = doc(db, `/artifacts/${__app_id}/public/data/competitions`, compId);
     try {
-        await runTransaction(db, async (tx) => {
+        await Judging.retrying(() => runTransaction(db, async (tx) => {
             const comp = (await tx.get(ref)).data(), i = (comp?.allAthletes || []).findIndex(a => String(a.id) === String(athleteId));
             if (i < 0) throw { say: 'Not saved. This athlete is no longer in the competition.' };
             if (Judges.isStageLocked({ ...comp, id: compId }, group, stage)) throw { say: 'Not saved. This category was locked in the meantime.' };
             const { athlete, marks } = Judging.withScore(comp.allAthletes[i], stage, code, score);
             totalsIn(athlete, comp.competitionSettings || {});
-            const list = [...comp.allAthletes]; list[i] = athlete;
+            let list = [...comp.allAthletes]; list[i] = athlete;
+            // Scores from the older site still have their marks in the public list. The organiser's saves move them.
+            if (isBoss()) { const rest = Judging.splitMarks(list); list = rest.athletes; Object.assign(marks, rest.marks); }
             tx.update(ref, { allAthletes: list, lastEdit: Judging.editOf(currentUser.uid, serverTimestamp(), i, athlete, group, stage, code) });
             if (Object.keys(marks).length) tx.set(scoreMarksRef(compId), { marks }, { merge: true });
-        });
+        }));
         return true;
     } catch (e) { return saveFailed(e); }
 }
@@ -1064,7 +1074,7 @@ const hangingIn = (athlete, competitionSettings) => {
 };
 
 const getQualifiers = (list, scoreFn, tieBreakFn, count) => {
-    const sorted = [...list].sort((a, b) => { const diff = scoreFn(b) - scoreFn(a); return diff !== 0 ? diff : tieBreakFn(b) - tieBreakFn(a); });
+    const sorted = list.filter(a => scoreFn(a) > 0).sort((a, b) => { const diff = scoreFn(b) - scoreFn(a); return diff !== 0 ? diff : tieBreakFn(b) - tieBreakFn(a); });
     const qualifiers = []; const teamCount = {};
     for (const athlete of sorted) { if (qualifiers.length >= count) break; const key = `${athlete.team}|${athlete.agegroup}|${athlete.gender}`; const tc = teamCount[key] || 0; if (tc < 2) { qualifiers.push(athlete.id); teamCount[key] = tc + 1; } }
     return qualifiers;
@@ -1097,8 +1107,9 @@ const autoCreateComp2 = (groupKey) => {
     if (!competitionState[newKey]) {
         competitionState[newKey] = JSON.parse(JSON.stringify(state));
         competitionState[newKey].phase = 'comp2_scoring';
-        competitionState[newKey].qualifiers = { comp2_all_round: [...state.qualifiers.comp2_all_round] };
     }
+    // Comp 1 locked again after a correction: the finalists follow the corrected scores.
+    competitionState[newKey].qualifiers = { comp2_all_round: [...state.qualifiers.comp2_all_round] };
 
     state.qualifiers.comp2_all_round.forEach(athleteId => {
         const athlete = allAthletes.find(a => a.id === athleteId);
@@ -1107,8 +1118,6 @@ const autoCreateComp2 = (groupKey) => {
         }
     });
     // state.comp2_declared = true; // DO NOT set declared true here. Declared means scores are copy-pasted.
-
-    saveStateToFirestore({ allAthletes, competitionState });
 };
 
 const autoCreateComp3 = (groupKey) => {
@@ -1119,12 +1128,12 @@ const autoCreateComp3 = (groupKey) => {
     if (!competitionState[newKey]) {
         competitionState[newKey] = JSON.parse(JSON.stringify(state));
         competitionState[newKey].phase = 'comp3_scoring';
-        competitionState[newKey].qualifiers = {
-            comp3_pole: state.qualifiers.comp3_pole ? [...state.qualifiers.comp3_pole] : [],
-            comp3_rope: state.qualifiers.comp3_rope ? [...state.qualifiers.comp3_rope] : [],
-            comp3_hanging: state.qualifiers.comp3_hanging ? [...state.qualifiers.comp3_hanging] : []
-        };
     }
+    competitionState[newKey].qualifiers = {
+        comp3_pole: state.qualifiers.comp3_pole ? [...state.qualifiers.comp3_pole] : [],
+        comp3_rope: state.qualifiers.comp3_rope ? [...state.qualifiers.comp3_rope] : [],
+        comp3_hanging: state.qualifiers.comp3_hanging ? [...state.qualifiers.comp3_hanging] : []
+    };
 
     const apparatuses = ['pole', 'rope', 'hanging'];
     apparatuses.forEach(app => {
@@ -1139,8 +1148,6 @@ const autoCreateComp3 = (groupKey) => {
             });
         }
     });
-    // state.comp3_declared = true;
-    saveStateToFirestore({ allAthletes, competitionState });
 };
 
 // New athletes get a random unique id (no clashes when two people add at once). Existing
@@ -1347,8 +1354,7 @@ function displayFancyResults() {
             const app = a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown';
             keys.push(`${a.agegroup} / ${a.gender} / ${app}`);
 
-            const isBestChamp = a['best-championship'] && a['best-championship'].toLowerCase() === 'yes';
-            if (isBestChamp && competitionState[`Best Player - ${a.gender}`]) {
+            if (Accounts.inBestPlayer(a, competitionState)) {
                 keys.push(`Best Player - ${a.gender}`);
             }
         } else {
@@ -1996,7 +2002,8 @@ function clearAccountScreens() {
     });
     if (profTeamSelect) profTeamSelect.disabled = false;
     ['user-dash-content', 'lobby-dashboard-content', 'admin-users-tbody', 'admin-teams-tbody', 'admin-players-tbody', 'admin-inbox-tbody', 'admin-link-requests',
-        'admin-player-details-content', 'admin-team-edit-roster', 'reg-groups-wrapper', 'current-scorers-list', 'audit-logs-tbody'].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = ''; });
+        'admin-player-details-content', 'admin-team-edit-roster', 'reg-groups-wrapper', 'current-scorers-list', 'audit-logs-list', 'assigned-roles-list',
+        'directory-hierarchy-list', 'directory-main-list', 'directory-action-panel', 'judge-admin'].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = ''; });
     document.getElementById('user-dashboard-area').classList.add('hidden');
     document.querySelectorAll('.modal-overlay.active').forEach(m => m.classList.remove('active'));
     document.getElementById('lobby-dashboard-modal').classList.add('hidden');
@@ -4954,6 +4961,7 @@ async function initializeAppWithAuth() {
     });
 
     onAuthStateChanged(auth, async user => {
+        if (currentUser && currentUser.uid !== user?.uid) clearAccountScreens();
         currentUser = user;
         Judges.setUser(user);
         if (currentCompetitionId) watchPrivateConfig(currentCompetitionId);
@@ -4995,9 +5003,9 @@ async function initializeAppWithAuth() {
                     const emailSnap = await getDocs(qEmail);
 
                     if (!emailSnap.empty) {
-                        const matchedDocs = emailSnap.docs.filter(d => d.id !== user.uid && d.data().role !== 'team');
+                        const matchedDocs = emailSnap.docs.filter(d => d.id !== user.uid && d.data().role !== 'team' && !d.data().mergedInto);
                         for (const matchedDoc of matchedDocs) {
-                            const dataToMove = matchedDoc.data();
+                            const { isPlaceholder, ...dataToMove } = tidyUser(matchedDoc.data());
 
                             const realUserDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid));
                             if (realUserDoc.exists()) continue; // their own profile stands
@@ -5013,12 +5021,16 @@ async function initializeAppWithAuth() {
                 loadingOverlay.style.display = 'none';
             }
 
+            if (currentUser !== user) return; // somebody else signed in, or signed out, in the meantime
             let hadProfile = false;
             unsubscribeUser = onSnapshot(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), async (userDocSnap) => {
                 if (userDocSnap.exists()) {
                     if (!userDocSnap.metadata.hasPendingWrites && !userDocSnap.metadata.fromCache) hadProfile = true; // confirmed by the server
+                    const before = userProfile?.role;
                     userProfile = tidyUser(userDocSnap.data());
                     await applyOfficialRole(user);
+                    if (currentUser !== user) return;
+                    if (OFFICIAL_ROLES.includes(before) && before !== userProfile.role) clearAccountScreens(); // the role was taken away
 
                     if (!userProfile.role && user.email !== ADMIN_EMAIL) {
                         if (await enterWithoutProfile(user)) return;
@@ -5240,6 +5252,7 @@ function selectCompetition(competitionId, opts = {}) {
                 competitionState = data.competitionState || {};
                 const digital = Judges.isDigital(competitionSettings);
                 serverAthletes = JSON.parse(JSON.stringify(allAthletes));
+                serverState = JSON.parse(JSON.stringify(competitionState));
                 Judging.joinMarks(allAthletes, scoreMarks);
                 document.getElementById('judges-btn').classList.toggle('hidden', !digital);
                 applyPrivateConfig();
@@ -6188,7 +6201,7 @@ document.body.addEventListener('click', async (e) => {
             await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, uid), updatedData, { merge: true });
             const uIndex = allUsersList.findIndex(x => x.uid === uid);
             if (uIndex > -1) {
-                allUsersList[uIndex] = { ...allUsersList[uIndex], ...updatedData };
+                allUsersList[uIndex] = { ...allUsersList[uIndex], ...updatedData, aadhar: undefined };
             }
             renderAdminUsers();
             adminEditUserModal.classList.remove('active');
@@ -6259,6 +6272,7 @@ document.body.addEventListener('click', async (e) => {
 
         // extract roster changes
         const t = adminTeamsList.find(x => x.uid === uid);
+        if (!t || !newName) { window.omToast?.(t ? 'Enter the name of the team.' : 'This team is no longer in the list. Close this window and open it again.', 'error'); return; }
         const rosterUl = document.getElementById('admin-team-edit-roster');
         const updatedRoster = [];
         if (t && t.roster) {
@@ -6323,7 +6337,7 @@ document.body.addEventListener('click', async (e) => {
         e.stopPropagation();
         if (confirm("Restore this competition?")) {
             const id = restoreCompBtn.dataset.id;
-            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, id), { isArchived: false }, { merge: true });
+            await setDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, id), { isArchived: false }, { merge: true }).catch(saveFailed);
         }
     }
 
@@ -6336,8 +6350,16 @@ document.body.addEventListener('click', async (e) => {
                 // Registrations first, so a competition is never deleted while its entries stay behind.
                 const regs = await getDocs(query(collection(db, `/artifacts/${__app_id}/public/data/registrations`), where('competitionId', '==', id)));
                 await Promise.all(regs.docs.map(d => deleteDoc(d.ref)));
-                await deleteDoc(privateConfigRef(id)).catch(() => {});
-                await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, id));
+                // Then who scored and judged it, and the marks. A panel with marks stays, as the record of who judged.
+                const compPath = `/artifacts/${__app_id}/public/data/competitions/${id}`;
+                const panels = await getDocs(query(collection(db, `${compPath}/panels`), where('marked', '==', false)));
+                await Promise.all(panels.docs.map(d => deleteDoc(d.ref)));
+                for (const part of ['judging', 'scores', 'dobs', 'config']) await deleteDoc(doc(db, `${compPath}/private/${part}`));
+                // The id goes on the list of used ids in the same step, so nobody can take it over with a competition of their own.
+                const batch = writeBatch(db);
+                batch.set(doc(db, `/artifacts/${__app_id}/public/data/deleted_competitions`, id), { by: currentUser.uid, at: serverTimestamp() });
+                batch.delete(doc(db, `/artifacts/${__app_id}/public/data/competitions`, id));
+                await batch.commit();
                 window.omToast?.(`Competition deleted, with ${regs.size} registration${regs.size === 1 ? '' : 's'}.`, 'ok');
             } catch (err) {
                 console.error('Permanent delete failed', err);
@@ -6351,7 +6373,7 @@ document.body.addEventListener('click', async (e) => {
         e.stopPropagation();
         const id = featureBtn.dataset.id;
         const isFeat = featureBtn.dataset.featured === 'true';
-        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, id), { isFeatured: !isFeat }, { merge: true });
+        await setDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, id), { isFeatured: !isFeat }, { merge: true }).catch(saveFailed);
     }
 
     const deleteLobbyBtn = target.closest('.delete-comp-lobby-btn');
@@ -6411,7 +6433,9 @@ document.body.addEventListener('click', async (e) => {
         const name = deleteAthleteBtn.dataset.name;
         if (confirm(`Delete athlete ${name}? This will erase their scores entirely.`)) {
             allAthletes = allAthletes.filter(a => a.id !== id);
-            saveStateToFirestore({ allAthletes });
+            // They leave the lists of finalists too.
+            Object.values(competitionState).forEach(s => Object.keys(s.qualifiers || {}).forEach(q => { s.qualifiers[q] = s.qualifiers[q].filter(x => x !== id); }));
+            saveStateToFirestore({ allAthletes, competitionState });
         }
     }
 
@@ -6488,42 +6512,14 @@ document.body.addEventListener('click', async (e) => {
                 addTeamCustom.classList.add('hidden');
             }
 
-            const renderAddTeamRows = (count) => {
-                const wrap = document.getElementById('add-team-rows');
-                let rowsHtml = '';
-                const currentTeam = addTeamSelect.value;
-                let rosterOpts = '<option value="">Manual Entry</option>';
-
-                if (currentTeam !== '__new__' && allTeamRosters[currentTeam] && allTeamRosters[currentTeam].roster.length > 0) {
-                    rosterOpts += allTeamRosters[currentTeam].roster.map(r => `<option value="${r.name}">${r.name}</option>`).join('');
-                }
-
-                for (let i = 0; i < count; i++) {
-                    rowsHtml += `
-                    <div class="flex flex-col sm:flex-row gap-2 bg-white p-2 rounded shadow-sm border border-slate-100 bulk-add-row">
-                        <select class="bulk-roster-sel w-full sm:w-1/3 border border-slate-300 rounded p-2 text-xs" onchange="const tr = this.closest('.bulk-add-row'); if(this.value){ const pts = this.value.split(' '); tr.querySelector('.b-fname').value=pts[0]||''; tr.querySelector('.b-lname').value=pts.slice(1).join(' ')||''; } else { tr.querySelector('.b-fname').value=''; tr.querySelector('.b-lname').value=''; }">
-                            ${rosterOpts}
-                        </select>
-                        <input type="text" class="b-fname w-full sm:w-1/3 border border-slate-300 rounded p-2 text-sm" placeholder="First Name">
-                        <input type="text" class="b-lname w-full sm:w-1/3 border border-slate-300 rounded p-2 text-sm" placeholder="Last Name">
-                    </div>`;
-                }
-                wrap.innerHTML = rowsHtml;
-            };
-
-            // Set dynamic limit UI
-            const limit = competitionSettings.teamSize || 6;
-            const currentCount = allAthletes.filter(a => a.team === (addTeamSelect.value === '__new__' ? addTeamCustom.value : addTeamSelect.value) && a.agegroup === age && a.gender === gender).length;
-            const allowedToAdd = Math.max(0, limit - currentCount);
-
-            renderAddTeamRows(allowedToAdd > 0 ? allowedToAdd : 1);
+            addTeamSelect.dispatchEvent(new Event('change')); // one row for each free place in the team
 
             document.getElementById('add-team-email').value = '';
             // Pre-registering a club email is an admin task.
             document.getElementById('add-team-email').closest('div').classList.toggle('hidden', currentUser?.email !== ADMIN_EMAIL);
             addTeamError.textContent = '';
             addTeamError.classList.add('hidden');
-            addTeamMaxLimit.textContent = limit;
+            addTeamMaxLimit.textContent = competitionSettings.teamSize || 6;
 
             modalEl.classList.add('active');
         });
@@ -6555,7 +6551,7 @@ document.body.addEventListener('click', async (e) => {
                 const eventTieBreakerFn = (a, event) => a.scores.comp1[event]?.tieBreakerScore || 0;
 
                 if (competitionSettings.type === 'invitational') {
-                    if (competitionSettings.runComp3 && athletesInGroup.length) {
+                    if (competitionSettings.runComp3 && athletesInGroup.length && !competitionState[`${groupKey} (Comp 3)`]?.comp3_locked) {
                         // One apparatus per category, so its final has one list.
                         const [code, title] = Accounts.APPS.find(([, t]) => groupKey.endsWith(` / ${t}`)) || ['P', 'Pole'];
                         const config = (competitionSettings.groups || []).find(g => `${Accounts.groupKeyOf(g)} / ${title}` === groupKey);
@@ -6563,11 +6559,9 @@ document.body.addEventListener('click', async (e) => {
                     }
                     if (competitionSettings.runComp2 && athletesInGroup.length) {
                         const sampleAthlete = athletesInGroup[0];
-                        const allowsBestChamp = !sampleAthlete.hasOwnProperty('best-championship') || (sampleAthlete['best-championship'] && sampleAthlete['best-championship'].toLowerCase() === 'yes');
-
-                        if (allowsBestChamp) {
+                        {
                             const app = sampleAthlete.apparatus ? sampleAthlete.apparatus.charAt(0).toUpperCase() : 'P';
-                            const count = competitionSettings.bestPlayerCount || 1; const qualifiers = getQualifiers(athletesInGroup, a => a.scores.comp1[app]?.averageScore || 0, a => eventTieBreakerFn(a, app), count);
+                            const count = competitionSettings.bestPlayerCount || 1; const qualifiers = getQualifiers(athletesInGroup, a => a.scores?.comp1?.[app]?.averageScore || 0, a => eventTieBreakerFn(a, app), count);
 
                             const bpKey = `Best Player - ${sampleAthlete.gender}`;
 
@@ -6578,15 +6572,20 @@ document.body.addEventListener('click', async (e) => {
                                 };
                             }
 
-                            if (competitionState[bpKey]) {
+                            // Locked again after a correction: this category's earlier finalists make way for the new ones.
+                            // A child who comes first on two apparatus has two entries but one place in the final.
+                            const best = competitionState[bpKey], here = new Set(athletesInGroup.map(a => a.id));
+                            const person = (id) => { const a = allAthletes.find(x => x.id === id); return a && [a.name, a.team, a.agegroup].join('|').toLowerCase(); };
+                            if (!best.comp2_locked) {
+                                const list = (best.qualifiers?.comp2_all_round || []).filter(id => !here.has(id));
                                 qualifiers.forEach(id => {
-                                    if (!competitionState[bpKey].qualifiers.comp2_all_round.includes(id)) {
-                                        competitionState[bpKey].qualifiers.comp2_all_round.push(id);
-                                    }
+                                    if (list.some(x => person(x) === person(id))) return;
+                                    list.push(id);
                                     const ath = allAthletes.find(a => a.id === id);
                                     if (ath && !ath.scores.comp2) ath.scores.comp2 = {};
                                 });
-                            }
+                                best.qualifiers = { ...best.qualifiers, comp2_all_round: list };
+                            } else window.omToast?.('The Best Player final is already locked, so its finalists did not change.', 'error');
                         }
                     }
                 } else {
@@ -6614,14 +6613,17 @@ document.body.addEventListener('click', async (e) => {
                         }
                     }
 
+                    // A final that is already locked keeps its finalists, whatever is corrected in Comp 1.
+                    const was = { ...state.qualifiers }, done = (n) => competitionState[`${groupKey} (Comp ${n})`]?.[`comp${n}_locked`];
                     state.qualifiers.comp2_all_round = getQualifiers(athletesInGroup, a => a.comp1_totalScore, tieBreakerFn, comp2Limit);
                     state.qualifiers.comp3_pole = getQualifiers(athletesInGroup.filter(a => a.scores?.comp1?.P), a => a.scores.comp1.P.averageScore, a => eventTieBreakerFn(a, 'P'), comp3Limit);
                     state.qualifiers.comp3_rope = getQualifiers(athletesInGroup.filter(a => a.scores?.comp1?.R), a => a.scores.comp1.R.averageScore, a => eventTieBreakerFn(a, 'R'), comp3Limit);
                     state.qualifiers.comp3_hanging = getQualifiers(athletesInGroup.filter(a => a.scores?.comp1?.H && isHangingEligible(a)), a => a.scores.comp1.H.averageScore, a => eventTieBreakerFn(a, 'H'), comp3Limit);
+                    Object.keys(was).filter(q => done(q.charAt(4))).forEach(q => { state.qualifiers[q] = was[q]; });
                 }
 
-                if (competitionSettings.runComp2) autoCreateComp2(groupKey);
-                if (competitionSettings.runComp3) autoCreateComp3(groupKey);
+                if (competitionSettings.runComp2 && !competitionState[`${groupKey} (Comp 2)`]?.comp2_locked) autoCreateComp2(groupKey);
+                if (competitionSettings.runComp3 && !competitionState[`${groupKey} (Comp 3)`]?.comp3_locked) autoCreateComp3(groupKey);
 
                 saveStateToFirestore({ competitionState, allAthletes }).then(ok => ok &&
                     logChange('SCORES_LOCKED', { category: `${groupKey} · Comp 1`, oldValue: 'open', newValue: 'locked' }));
@@ -6863,21 +6865,23 @@ document.getElementById('add-athlete-roster-select').addEventListener('change', 
     }
 });
 
+/** A team's athletes already in the category of an open "add" window. An invitational category is one apparatus. */
+const alreadyIn = (team, { age, gender, app }) => allAthletes.filter(a => a.team === team && a.agegroup === age && a.gender === gender
+    && (competitionSettings.type !== 'invitational' || !app || (a.apparatus || '').toLowerCase() === app.toLowerCase()));
+
 addTeamSelect.addEventListener('change', () => {
     if (addTeamSelect.value === '__new__') {
         addTeamCustom.classList.remove('hidden'); addTeamCustom.focus();
     } else { addTeamCustom.classList.add('hidden'); }
 
     const modalEl = document.getElementById('add-team-modal');
-    const age = modalEl.dataset.age;
-    const gender = modalEl.dataset.gender;
     const limit = competitionSettings.teamSize || 6;
 
     let currentTeam = addTeamSelect.value;
     if (currentTeam === '__new__') currentTeam = clubCaps(addTeamCustom.value);
 
     // Calculate dynamically based on selected team
-    const currentCount = allAthletes.filter(a => a.team === currentTeam && a.agegroup === age && a.gender === gender).length;
+    const currentCount = alreadyIn(currentTeam, modalEl.dataset).length;
     const allowedToAdd = Math.max(0, limit - currentCount);
 
     // Rerender rows to potentially update dropdowns and slot counts
@@ -6976,7 +6980,8 @@ document.getElementById('edit-athlete-save-btn').addEventListener('click', () =>
     if (athlete) {
         const fname = personName(editAthleteFnameInput.value);
         const lname = personName(editAthleteLnameInput.value);
-        athlete.name = fname || lname ? `${fname} ${lname}`.trim() : '';
+        if (!fname && !lname) { window.omToast?.('Enter the name of the athlete.', 'error'); return; }
+        athlete.name = `${fname} ${lname}`.trim();
 
         let newTeam = editAthleteTeamSelect.value;
         if (newTeam === '__new__') newTeam = clubCaps(editAthleteTeamCustom.value);
@@ -7017,6 +7022,13 @@ document.getElementById('edit-athlete-cancel-btn').addEventListener('click', () 
     editingAthleteId = null;
 });
 
+/** Runs a save with its button off, so a second press can't add everyone twice. */
+async function savingWith(btnId, save) {
+    const btn = document.getElementById(btnId);
+    btn.disabled = true;
+    try { return await save(); } finally { btn.disabled = false; }
+}
+
 // Add Bulk Team Save Logic
 document.getElementById('add-team-save-btn').addEventListener('click', async () => {
     let team = addTeamSelect.value;
@@ -7046,7 +7058,7 @@ document.getElementById('add-team-save-btn').addEventListener('click', async () 
     const gender = modalEl.dataset.gender;
     const app = modalEl.dataset.app;
 
-    const athletesInTeam = allAthletes.filter(a => a.team === team && a.agegroup === age && a.gender === gender);
+    const athletesInTeam = alreadyIn(team, modalEl.dataset);
     const limit = competitionSettings.teamSize || 6;
 
     if (athletesInTeam.length + athletesToAdd.length > limit) {
@@ -7070,6 +7082,9 @@ document.getElementById('add-team-save-btn').addEventListener('click', async () 
         }
         allAthletes.push(newAthlete);
     });
+    // The competition first: the window stays open with the names in it if they were not saved.
+    if (!await savingWith('add-team-save-btn', () => saveStateToFirestore({ allAthletes }))) return;
+    addTeamModal.classList.remove('active');
 
     // --- Sync newly typed players back to existing roster dynamically ---
     await syncPlayersToTeamRoster(team, athletesToAdd);
@@ -7093,10 +7108,6 @@ document.getElementById('add-team-save-btn').addEventListener('click', async () 
             window.omToast?.(`The club email ${teamEmail} was not saved. The athletes were still added.`, 'error');
         });
     }
-    // ----------------------------------------------------
-
-    saveStateToFirestore({ allAthletes });
-    addTeamModal.classList.remove('active');
 });
 
 document.getElementById('add-team-cancel-btn').addEventListener('click', () => addTeamModal.classList.remove('active'));
@@ -7120,7 +7131,7 @@ document.getElementById('add-athlete-save-btn').addEventListener('click', async 
     const gender = modalEl.dataset.gender;
     const app = modalEl.dataset.app;
 
-    const athletesInTeam = allAthletes.filter(a => a.team === team && a.agegroup === age && a.gender === gender);
+    const athletesInTeam = alreadyIn(team, modalEl.dataset);
     const limit = competitionSettings.teamSize || 6;
     if (athletesInTeam.length >= limit) {
         addAthleteError.textContent = `Team ${team} is full (Max ${limit}).`;
@@ -7144,13 +7155,18 @@ document.getElementById('add-athlete-save-btn').addEventListener('click', async 
         }
     }
 
+    const isAdmin = currentUser?.email === ADMIN_EMAIL, omId = PlayerIds.newOmId();
+    if (isAdmin) newAthlete.omId = omId;
+    allAthletes.push(newAthlete);
+    if (!await savingWith('add-athlete-save-btn', () => saveStateToFirestore({ allAthletes }))) return; // not saved: the window stays open
+    addAthleteModal.classList.remove('active');
+
     // --- Sync newly typed players back to existing roster dynamically ---
     await syncPlayersToTeamRoster(team, [{ name: name }]);
 
     // --- Placeholder profile (admin only: nobody else may create another person's profile).
     // Others' athletes are claimed later by the player ("Is this you?") or linked by the club roster.
-    if (currentUser?.email === ADMIN_EMAIL) {
-        const omId = `OM-XX-XXX-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+    if (isAdmin) {
         try {
             await addDoc(collection(db, `/artifacts/${__app_id}/public/data/users`), {
                 isPlaceholder: true,
@@ -7160,16 +7176,11 @@ document.getElementById('add-athlete-save-btn').addEventListener('click', async 
                 omId: omId,
                 createdAt: serverTimestamp()
             });
-            newAthlete.omId = omId;
         } catch (e) {
             console.error("Error creating placeholder", e);
             window.omToast?.(`No placeholder profile was made for ${name}. The athlete is still added.`, 'error');
         }
     }
-
-    allAthletes.push(newAthlete);
-    saveStateToFirestore({ allAthletes });
-    addAthleteModal.classList.remove('active');
 });
 
 document.getElementById('add-athlete-cancel-btn').addEventListener('click', () => addAthleteModal.classList.remove('active'));
@@ -7539,6 +7550,7 @@ function initHubContext() {
         getUser: () => currentUser,
         getProfile: () => userProfile,
         getClub: () => Clubs.current(),
+        isHead: Clubs.isHead,
         isAdmin: () => !!currentUser && currentUser.email === ADMIN_EMAIL,
         switchPage: (id) => switchPage(id),
         openComp: (id) => document.dispatchEvent(new CustomEvent('comp-card-click', { detail: id })),
@@ -7596,6 +7608,7 @@ if (registerCompId) {
     switchPage('registration');
 
     onAuthStateChanged(auth, async user => {
+        if (currentUser && currentUser.uid !== user?.uid) clearAccountScreens();
         currentUser = user;
         if (user) {
             const userDoc = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid));
@@ -7649,7 +7662,7 @@ const loadAdminRoles = async () => {
             return;
         }
         snap.forEach(docSnap => {
-            const data = docSnap.data();
+            const data = cleanDeep(docSnap.data());
             const tr = document.createElement('tr');
             tr.innerHTML = `
                 <td class="p-3 border-b border-slate-100 dark:border-slate-800 font-medium">${data.email}</td>
@@ -7665,7 +7678,7 @@ const loadAdminRoles = async () => {
         document.querySelectorAll('.delete-role-btn').forEach(btn => {
             btn.addEventListener('click', async (e) => {
                 if (confirm('Revoke this role?')) {
-                    await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/admin_roles`, e.target.dataset.id));
+                    await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/admin_roles`, e.target.dataset.id)).catch(saveFailed);
                     loadAdminRoles();
                 }
             });
@@ -7741,11 +7754,8 @@ const loadAuditLogs = async () => {
     listEl.innerHTML = '<tr><td colspan="7" class="p-4 text-center">Loading audit logs...</td></tr>';
     
     try {
-        // We fetch the most recent 100 audit logs
         const auditRef = collection(db, `/artifacts/${__app_id}/public/data/audit_logs`);
-        // We don't have composite indexes guaranteed for orderBy timestamp yet, so we just get docs 
-        // In a real prod environment we'd orderBy('timestamp', 'desc')
-        const snap = await getDocs(auditRef);
+        const snap = await getDocs(query(auditRef, orderBy('timestamp', 'desc'), limit(500)));
         
         if (snap.empty) {
             listEl.innerHTML = '<tr><td colspan="7" class="p-4 text-center text-slate-500">No audit logs found.</td></tr>';
@@ -7808,10 +7818,8 @@ async function loadAdminDirectory() {
         adminDirectoryData = { states: {} };
 
         snap.docs.forEach(doc => {
-            const data = doc.data();
-            if (data.mergedInto) return; // merged placeholders live on only as OM-ID aliases
-            const uid = doc.id;
-            const item = tidyUser({ uid, ...data });
+            const item = userFrom(doc);
+            if (item.mergedInto) return; // merged placeholders live on only as OM-ID aliases
             allSystemUsers.push(item);
             
             const state = item.state || 'Unassigned';
@@ -7849,7 +7857,7 @@ function renderDirectoryHierarchy() {
     Object.keys(adminDirectoryData.states).sort().forEach(state => {
         html += `
             <li>
-                <div class="flex items-center justify-between p-2 hover:bg-slate-200 dark:hover:bg-slate-700 rounded cursor-pointer transition font-semibold text-slate-700 dark:text-slate-200" onclick="selectDirectoryTerritory('${state}', null)">
+                <div class="flex items-center justify-between p-2 hover:bg-slate-200 dark:hover:bg-slate-700 rounded cursor-pointer transition font-semibold text-slate-700 dark:text-slate-200" onclick="selectDirectoryTerritory(${js(state, null)})">
                     <span>${state}</span>
                     <span class="text-xs bg-slate-300 dark:bg-slate-600 px-1.5 rounded">${adminDirectoryData.states[state].items.length}</span>
                 </div>
@@ -7858,7 +7866,7 @@ function renderDirectoryHierarchy() {
         
         Object.keys(adminDirectoryData.states[state].districts).sort().forEach(district => {
             html += `
-                <li class="flex items-center justify-between p-1.5 hover:bg-slate-200 dark:hover:bg-slate-700 rounded cursor-pointer transition text-slate-600 dark:text-slate-300" onclick="selectDirectoryTerritory('${state}', '${district}')">
+                <li class="flex items-center justify-between p-1.5 hover:bg-slate-200 dark:hover:bg-slate-700 rounded cursor-pointer transition text-slate-600 dark:text-slate-300" onclick="selectDirectoryTerritory(${js(state, district)})">
                     <span class="text-xs">${district}</span>
                     <span class="text-[10px] bg-slate-200 dark:bg-slate-700 px-1.5 rounded">${adminDirectoryData.states[state].districts[district].items.length}</span>
                 </li>
@@ -7909,7 +7917,7 @@ function renderDirectoryMainList(items) {
         const isPlaceholder = item.isPlaceholder ? '<span class="ml-2 text-red-500 text-[10px] font-bold">(Placeholder)</span>' : '';
         
         html += `
-            <tr class="hover:bg-slate-50 dark:hover:bg-slate-800 border-b border-slate-100 dark:border-slate-800 cursor-pointer transition" onclick="selectDirectoryItem('${item.uid}')">
+            <tr class="hover:bg-slate-50 dark:hover:bg-slate-800 border-b border-slate-100 dark:border-slate-800 cursor-pointer transition" onclick="selectDirectoryItem(${js(item.uid)})">
                 <td class="p-3 font-semibold flex items-center">${item.name || item.email || 'Unknown'} ${isPlaceholder}</td>
                 <td class="p-3">${typeBadge}</td>
                 <td class="p-3 text-xs text-slate-500">${item.email || 'N/A'}</td>
@@ -7952,7 +7960,7 @@ window.selectDirectoryItem = function(uid) {
                 </h5>
                 <p class="text-xs text-slate-600 dark:text-slate-400 mb-3">Merge this placeholder into a real user's account. This transfers all points and rosters, then deletes this placeholder.</p>
                 <input type="email" id="merge-target-email" placeholder="Target Account Email" class="w-full text-sm p-2 border border-slate-300 dark:border-slate-600 rounded bg-slate-50 dark:bg-slate-800 mb-3 outline-none focus:ring-2 focus:ring-blue-500">
-                <button onclick="executeMerge('${uid}')" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 rounded text-sm transition">Execute Merge</button>
+                <button onclick="executeMerge(${js(uid)})" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 rounded text-sm transition">Execute Merge</button>
                 <div id="merge-status" class="mt-2 text-xs font-bold hidden"></div>
             </div>
         `;
@@ -7974,8 +7982,6 @@ window.executeMerge = async function(placeholderUid) {
         return;
     }
     
-    if(!confirm("Are you sure you want to permanently merge this placeholder? This cannot be undone.")) return;
-    
     statusEl.textContent = "Processing...";
     statusEl.classList.remove('text-red-500');
     statusEl.classList.add('text-blue-500');
@@ -7986,13 +7992,14 @@ window.executeMerge = async function(placeholderUid) {
         const q = query(usersRef, where("email", "==", targetEmail));
         const snap = await getDocs(q);
         
-        if (snap.empty) {
-            statusEl.textContent = "No account found with this email.";
+        const people = snap.docs.map(d => userFrom(d)).filter(u => !u.isPlaceholder && !u.mergedInto);
+        if (people.length !== 1) {
+            statusEl.textContent = people.length ? 'More than one account has this email. Remove the wrong one first.' : 'No account found with this email.';
             statusEl.classList.add('text-red-500');
             return;
         }
-        
-        const targetUid = snap.docs[0].id;
+        const targetUid = people[0].uid, from = allSystemUsers.find(u => u.uid === placeholderUid);
+        if (!confirm(`Move everything from "${from?.name || 'this placeholder'}"${from?.team ? ` (${from.team})` : ''} to ${people[0].name || 'the account'} (${targetEmail}, ${people[0].team || 'no club'})? This cannot be undone.`)) { statusEl.classList.add('hidden'); return; }
         const moved = await Accounts.mergePlaceholder(placeholderUid, targetUid);
         statusEl.textContent = `Merge successful — ${moved} competition result(s) moved.`;
 

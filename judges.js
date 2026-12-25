@@ -526,7 +526,7 @@ function panelView(comp, s, mine) {
  */
 async function publish(c, id, { newChange = null, decide = null, other = null, reason = null, confirm = false } = {}) {
     const known = (live[`changes:${c}/${id}`] || []).map(x => x.id);
-    const out = await timed(runTransaction(ctx.db, async tx => {
+    const out = await timed(J.retrying(() => runTransaction(ctx.db, async tx => {
         const s = (await tx.get(scoreRef(c, id))).data(), changes = [];
         for (const k of known) changes.push({ ...(await tx.get(scoreRef(c, id, 'changes', k))).data(), id: k });
         const writeScore = confirm || (s.status === 'confirmed' && (newChange || decide?.status === 'approved'));
@@ -554,7 +554,7 @@ async function publish(c, id, { newChange = null, decide = null, other = null, r
         if (decide) tx.update(scoreRef(c, id, 'changes', decide.id), { status: decide.status, decidedBy: uid(), decidedAt: serverTimestamp() });
         if (newChange) { const { ...ch } = newChange; tx.set(doc(collection(ctx.db, base(), 'competitions', c, 'judging', id, 'changes')), ch); }
         return result;
-    }), 25000);
+    })), 25000);
     if (out) Accounts.audit(out.old ? 'SCORE_MODIFIED' : 'SCORE_SAVED', `${confirm ? 'Confirmed by the Superior Judge' : 'Recalculated after a mark change'}: ${out.score.jScores.join(' / ')}`, {
         competitionId: c, competitionName: out.name || '', category: `${out.s.category} · ${STAGE[out.s.stage]} · ${APP[out.s.apparatus]}`, athleteId: out.s.athleteId, athleteName: out.s.athleteName,
         oldValue: out.old ? String(out.old.averageScore) : '', newValue: String(out.score.averageScore)

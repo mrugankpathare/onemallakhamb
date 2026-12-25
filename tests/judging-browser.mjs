@@ -474,7 +474,7 @@ if (PART === 5 || !PART) {
     await at('competitions/next5').update({ allAthletes: [], startDate: `${new Date().getFullYear() + 1}-01-20`, endDate: `${new Date().getFullYear() + 1}-01-21` });
     const ids = async () => (await db.collection(`${BASE}/player_ids`).get()).docs.map(d => ({ omId: d.id, ...d.data() }));
     // The club as its coaches see it: the public list with the private part added.
-    const clubDoc = async () => { const at = `users/${uids.club5}`, c = await get(at), priv = (await get(`${at}/private/roster`))?.people || {}, asks = (await db.collection(`${BASE}/${at}/requests`).get()).docs.map(d => d.data()); return { ...c, roster: (c.athletes || c.roster || []).map(a => ({ ...a, ...(priv[a.k] || {}) })), pendingRequests: [...asks, ...(c.pendingRequests || [])] }; };
+    const clubDoc = async () => { const at = `users/${uids.club5}`, c = await get(at), priv = (await get(`${at}/private/roster`))?.people || {}, asks = (await db.collection(`${BASE}/${at}/requests`).get()).docs.map(d => d.data()); const coaches = (await db.collection(`${BASE}/${at}/coach_requests`).get()).docs.map(d => d.data()); return { ...c, roster: (c.athletes || c.roster || []).map(a => ({ ...a, ...(priv[a.k] || {}) })), pendingRequests: [...asks, ...(c.pendingRequests || [])], coachRequests: [...coaches, ...(c.coachRequests || [])] }; };
     const record = (p) => p.evaluate(() => document.getElementById('profile-btn').click());
     const fits = async (p, what) => { await audit(p, what); await p.setViewportSize({ width: 375, height: 740 }); };
     let rohan;
@@ -601,7 +601,7 @@ if (PART === 5 || !PART) {
         if (!await sel.count()) await p.evaluate(() => [...document.querySelectorAll('#reg-groups-wrapper button')][0]?.click());
         await sel.selectOption('Rohan Patil|2013-05-04'); await p.check('#reg-consent-ok'); await p.click('#reg-submit-btn'); await p.locator('#reg-form-success').waitFor();
         const c = P.coach5; await c.goto(`${SITE}&register=next5`); await c.locator('#reg-club-pick').waitFor(); await c.selectOption('#reg-club-pick', uids.club5); await until('the other coach sees the entry', () => c.evaluate(() => [...document.querySelectorAll('.reg-ath-select')].some(x => x.value === 'Rohan Patil|2013-05-04'))); await fits(c, 'entry by another coach');
-        const o = await user('owner'); await o.goto(`${SITE}&c=next5`); await o.locator('#import-entries-btn').waitFor({ state: 'attached' }); await until('import offered', () => o.evaluate(() => !document.getElementById('import-entries-btn').classList.contains('hidden'))); await o.evaluate(() => document.getElementById('import-entries-btn').click());
+        const o = await user('owner'); await o.goto(`${SITE}&c=next5`); await o.locator('#import-entries-btn').waitFor({ state: 'attached' }); await until('import offered', () => o.evaluate(() => !document.getElementById('import-entries-btn').classList.contains('hidden'))); await o.evaluate(() => document.getElementById('import-entries-btn').click()); await o.locator('#import-dialog').waitFor(); await fits(o, 'import list'); await o.locator('#import-dialog [data-import="yes"]').click();
         await until('imported', async () => (await get('competitions/next5')).allAthletes.length === 1); const [a] = (await get('competitions/next5')).allAthletes;
         assert.equal(a.pid, rohan.pid); assert.equal(/OM-|2013-05/.test(JSON.stringify(a)), false);
     }, 5);
