@@ -1,5 +1,9 @@
 # Changelog
 
+## Sign-up on a slow connection (version `20261231a`)
+- A late "no profile yet" answer no longer wipes a profile that was just saved, which showed "Your profile was not saved" by mistake.
+- A new player's ID is made once and offered to the club they chose, also when answers arrive late or out of order.
+
 ## A better voice for the timer (version `20261230a`)
 - The timer picks the best English voice on the scorer's phone, not the first one. The scorer can listen and choose another; the phone remembers it.
 - If a voice that needs the internet fails, the phone's own voice makes the call.

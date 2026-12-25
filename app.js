@@ -367,6 +367,7 @@ async function updateUserByEmail(email, data) {
     return true;
 }
 let lastProfileSaveAt = 0;
+let savedProfileOf = null; // the account whose profile was saved on this page
 
 // --- Auto-Sync Player Globals ---
 window.autoSyncPlayerGlobals = async (email, name, teamName) => {
@@ -2281,6 +2282,7 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
             await setDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, currentUser.uid), { aadhar: deleteField() }, { merge: true });
             delete userProfile.aadhar;
         }
+        savedProfileOf = currentUser.uid;
         userProfile = userProfile ? { ...userProfile, ...profileData } : profileData;
 
         // The ID is checked against the profile just saved.
@@ -5009,8 +5011,10 @@ async function initializeAppWithAuth() {
                 loadingOverlay.style.display = 'none';
             }
 
+            let hadProfile = false;
             unsubscribeUser = onSnapshot(doc(db, `/artifacts/${__app_id}/public/data/users`, user.uid), async (userDocSnap) => {
                 if (userDocSnap.exists()) {
+                    if (!userDocSnap.metadata.hasPendingWrites && !userDocSnap.metadata.fromCache) hadProfile = true; // confirmed by the server
                     userProfile = tidyUser(userDocSnap.data());
                     await applyOfficialRole(user);
 
@@ -5039,6 +5043,7 @@ async function initializeAppWithAuth() {
                         loadingOverlay.style.display = 'none';
                     }
                 } else {
+                    if (!hadProfile && savedProfileOf === user.uid) return; // an answer from before the profile was saved
                     userProfile = null;
                     if (user.email === ADMIN_EMAIL) {
                         updateAuthUI(user);
@@ -7589,6 +7594,8 @@ if (registerCompId) {
                 userProfile = tidyUser(userDoc.data());
                 await applyOfficialRole(user);
                 checkRegistrationAccess(registerCompId);
+            } else if (savedProfileOf === user.uid) {
+                return; // an answer from before the profile was saved
             } else if (user.email === ADMIN_EMAIL) {
                 // The admin account has no profile of its own and must not be sent off to make one.
                 userProfile = { role: 'admin', name: '' };

@@ -521,13 +521,25 @@ if (PART === 5 || !PART) {
         const u = await get(`users/${uids.rohan5}`); assert.equal(u.teamStatus, 'approved');
         if (SHOTS) for (const dark of [false, true]) { await p.emulateMedia({ colorScheme: dark ? 'dark' : 'light' }); await p.evaluate(d => document.documentElement.classList.toggle('dark', d), dark); await p.setViewportSize({ width: 1100, height: 900 }); await p.waitForTimeout(300); await p.addStyleTag({ content: '#main-header, .om-toasts, #om-toasts { display: none !important }' }); await s.screenshot({ path: path.join(SHOTS, `p-stats-${dark ? 'dark' : 'light'}.png`) }); await p.setViewportSize({ width: 390, height: 800 }); await p.waitForTimeout(200); await s.screenshot({ path: path.join(SHOTS, `p-stats-m-${dark ? 'dark' : 'light'}.png`) }); }
     }, 5);
-    const signUp = async (n, v, club) => {
-        E[n] = `${n}@example.com`; await account(n, E[n]); const p = await user(n); await p.locator('#profile-page.active').waitFor(); await p.selectOption('#profile-role', 'player');
+    const signUp = async (n, v, club) => { E[n] = `${n}@example.com`; await account(n, E[n]); return signUpHere(await user(n), v, club); };
+    const signUpHere = async (p, v, club, timeout = 12000) => {
+        await p.locator('#profile-page.active').waitFor({ timeout }); await p.locator('#prof-team-select option').nth(1).waitFor({ state: 'attached', timeout }); await p.selectOption('#profile-role', 'player');
         for (const [k, x] of Object.entries(v)) await p.fill(`#prof-${k}`, x); await p.selectOption('#prof-gender', 'Boys');
         await p.selectOption('#prof-country', 'India'); await p.selectOption('#prof-state', 'Maharashtra'); await p.selectOption('#prof-district', 'Pune'); await p.selectOption('#prof-team-select', club);
         for (const b of await p.locator('#prof-consent input').all()) if (await b.isVisible()) { if (await b.getAttribute('type') === 'checkbox') await b.check(); else await b.fill((await b.getAttribute('type')) === 'email' ? 'parent@example.com' : (await b.getAttribute('type')) === 'tel' ? '9876543210' : 'Anil Test'); }
-        await p.click('#save-profile-btn'); await p.locator('#lobby-page.active').waitFor(); return p;
+        await p.click('#save-profile-btn'); await p.locator('#lobby-page.active').waitFor({ timeout }); return p;
     };
+    await check('sign-up on a slow, uneven connection: the profile is kept, and each player gets one ID their club can look up', async () => {
+        for (const [i, first] of ['Isha', 'Kiran', 'Tejas', 'Neel'].entries()) {
+            const n = `slow${i}`; E[n] = `${n}@example.com`; await account(n, E[n]); const p = await user(n); await p.locator('#profile-page.active').waitFor();
+            // Every answer from the database comes late, each by a different amount.
+            let k = i; await p.route(/google\.firestore/, async r => { await new Promise(t => setTimeout(t, [40, 700, 150, 1100, 300][k++ % 5])); await r.continue().catch(() => { }); });
+            await p.reload(); await signUpHere(p, { fname: first, fathername: 'Anil', lname: 'Mane', dob: `2012-05-0${i + 1}` }, CLUB, 40000);
+            await until('one ID, open to the club', async () => { const own = (await ids()).filter(d => d.claimedBy === uids[n]); return own.length === 1 && own[0].askedClub === uids.club5 && (await get(`users/${uids[n]}`)).omId; });
+            await p.waitForTimeout(1500); const own = (await ids()).filter(d => d.claimedBy === uids[n]); assert.equal(own.length, 1); await p.unrouteAll({ behavior: 'ignoreErrors' });
+            await at(`users/${uids.club5}/requests/${uids[n]}`).delete(); await p.context().close(); // the next checks count requests
+        }
+    }, 5);
     const openClub = async (p) => { await p.goto(SITE); await p.locator('#lobby-page.active').waitFor(); await record(p); await p.locator('#club-coaches').waitFor(); if (await p.locator('#club-switch').count()) await p.selectOption('#club-switch', uids.club5); await p.locator('.club-head h4', { hasText: CLUB }).waitFor(); };
     await check('a player who signs up first gets their own ID; the coach types it and the account is linked', async () => {
         const p = await signUp('aarav5', { fname: 'Aarav', fathername: 'Anil', lname: 'Lele', dob: '2012-03-04' }, 'Other');

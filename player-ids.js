@@ -160,7 +160,13 @@ export async function joinClubId(roster, d, clubUid) {
 /** The ID shown to the player as theirs. */
 const mainId = (profile) => claimedIds().find(d => d.omId === profile.omId) || claimedIds()[0] || null;
 /** Gives a signed-up player their own ID if they have none, and keeps it in step with the profile. Returns it. */
-export async function ensureOwnId(profile) {
+export function ensureOwnId(profile) {
+    const next = lastTurn.catch(() => { }).then(() => makeOwnId(profile)); // one at a time, or a player could end up with two
+    lastTurn = next;
+    return next;
+}
+let lastTurn = Promise.resolve();
+async function makeOwnId(profile) {
     const user = ctx.getUser(), first = words(profile?.fname)[0], last = words(profile?.lname).pop();
     if (!user || profile?.role !== 'player' || !first || !last || !/^\d{4}-\d\d-\d\d$/.test(profile.dob || '')) return null;
     await loadMine(true);
@@ -192,14 +198,16 @@ export async function askClub(profile, clubUid) {
     await updateDoc(doc(col('player_ids'), d.omId), { askedClub: clubUid, updatedAt: serverTimestamp() });
     d.askedClub = clubUid;
 }
-let mine = { uid: null, list: [] };
+let mine = { uid: null, list: [] }, asked = 0, answered = 0;
 export const claimedIds = () => (mine.uid && mine.uid === ctx?.getUser()?.uid ? mine.list : []);
 /** Loads the IDs this account has claimed. */
 export async function loadMine(force = false) {
     const uid = ctx.getUser()?.uid;
     if (!uid) { mine = { uid: null, list: [] }; return []; }
     if (!force && mine.uid === uid) return mine.list;
-    const snap = await getDocs(query(col('player_ids'), where('claimedBy', '==', uid)));
+    const turn = ++asked, snap = await getDocs(query(col('player_ids'), where('claimedBy', '==', uid)));
+    if (turn < answered && mine.uid === uid) return mine.list; // a slower, older answer: keep the newer one
+    answered = turn;
     mine = { uid, list: snap.docs.map(d => ({ omId: d.id, ...d.data() })) };
     return mine.list;
 }
