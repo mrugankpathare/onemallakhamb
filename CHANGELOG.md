@@ -1,5 +1,11 @@
 # Changelog
 
+## Results as a PDF (version `20270101a`)
+- **Results PDF** replaces the two CSV downloads. The organiser takes one category, or all of them in one file, each on its own page. It has places, scores, team championships and finals, marked "Final result" or "Provisional". Marathi and Hindi names print correctly.
+- The judges' marks are added only if the organiser ticks the box; that copy says so on every page. Dates of birth, emails, the tolerance check and the Base Score are never in it.
+- The PDF is made on the organiser's device with jsPDF and its AutoTable add-on (MIT licence, in `vendor/`), loaded only when needed.
+- Competition titles no longer lose the bottoms of letters like g and y.
+
 ## Sign-up on a slow connection (version `20261231a`)
 - A late "no profile yet" answer no longer wipes a profile that was just saved, which showed "Your profile was not saved" by mistake.
 - A new player's ID is made once and offered to the club they chose, also when answers arrive late or out of order.

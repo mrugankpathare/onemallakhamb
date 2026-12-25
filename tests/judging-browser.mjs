@@ -6,6 +6,8 @@
 import { createRequire } from 'node:module';
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
+import zlib from 'node:zlib';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { initializeApp } from 'firebase-admin/app';
@@ -33,7 +35,7 @@ const SITE = `http://localhost:${server.address().port}/index.html?emulator=1`;
 const lib = Object.fromEntries(['app', 'auth', 'firestore'].map(n => [n, fs.readFileSync(path.join(import.meta.dirname, `node_modules/firebase/firebase-${n}.js`), 'utf8').replace(/firebasejs\/[\d.]+\//g, 'firebasejs/10.12.2/')]));
 const css = process.env.OM_TAILWIND_CSS && fs.readFileSync(process.env.OM_TAILWIND_CSS, 'utf8');
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ env: { ...process.env, LC_ALL: 'C.UTF-8' } }); // so downloads keep Marathi file names
 const problems = [];
 async function open(name, { width = 375, height = 667, hash = '', dark = false } = {}) {
     const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: width < 500, deviceScaleFactor: SHOTS ? 2 : 1, colorScheme: dark ? 'dark' : 'light' });
@@ -345,6 +347,39 @@ await check('judge, Superior, scorer and statistics screens at phone widths', as
     ]);
     phonesOk();
 });
+// ---------- Results PDF, header and titles ----------
+await check('results PDF: one category or all, marks only when ticked; header and titles fit on phones', async () => {
+    const r = (n) => ({ averageScore: n, tieBreakerScore: n, panelSize: 5 }), P1 = 'U-14 / Boys';
+    await comp('pdf', 'Young gymnasts: गिरगाव Trophy', { runComp2: false, runComp3: false }, { [P1]: st({ phase: 'finals_scoring' }), [G2]: st() });
+    await at('competitions/pdf').update({ allAthletes: kids().map((a, i) => ({ ...a, name: i === 1 ? 'मृगांक पठारे' : a.name, scores: { ...a.scores, comp1: { P: r(8 - i / 10) } }, comp1_totalScore: 8 - i / 10 })) });
+    await at('competitions/pdf/private/scores').set({ marks: { '101|comp1|P': { jScores: [8, 8, 8, 8, 7.77], superior: 7.77, final: 8, ts: null } } });
+    const p = P.admin || await user('admin', { width: 1100, height: 800 }); await p.goto('about:blank'); await p.goto(`${SITE}&c=pdf`); await p.locator('#dashboard-page.active').waitFor();
+    const save = async (b) => { const [d] = await Promise.all([p.waitForEvent('download'), b.click()]), f = path.join(SHOTS || os.tmpdir(), d.suggestedFilename()); await d.saveAs(f); return [d.suggestedFilename(), fs.readFileSync(f)]; }, box = p.locator('#results-pdf'), pages = (b) => (b.toString('latin1').match(/\/Type \/Page\b(?!s)/g) || []).length;
+    await p.locator('#results-pdf-btn').click(); await box.getByText('Or download one category').waitFor();
+    const [n1, one] = await save(box.getByRole('button', { name: 'Download U-14 / Boys' })), [n2, all] = await save(box.getByRole('button', { name: 'All categories in one PDF' }));
+    assert.equal(n1, 'Young gymnasts गिरगाव Trophy - U-14 Boys.pdf'); assert.equal(n2, 'Young gymnasts गिरगाव Trophy - All results.pdf'); assert.equal(one.subarray(0, 5).toString(), '%PDF-'); assert.deepEqual([pages(one), pages(all)], [1, 2]);
+    const text = (b) => { let out = ''; for (let i = b.indexOf('stream\n'); i >= 0; i = b.indexOf('stream\n', i + 7)) { try { out += zlib.inflateSync(b.subarray(i + 7)).toString('latin1'); } catch { /* not text */ } } return out; };
+    for (const f of [one, all]) { assert.match(text(f), /Arjun Patil/); assert.doesNotMatch(text(f), /7\.77|marks|Do not share/); }
+    await p.locator('#results-pdf-marks').check(); const [n3, full] = await save(box.getByRole('button', { name: 'Download U-14 / Boys' })); assert.match(n3, /judges' marks\.pdf$/); assert.match(text(full), /7\.77/); assert.match(text(full), /Do not share/);
+    await audit(p, 'results pdf', '#results-pdf'); await p.setViewportSize({ width: 1100, height: 800 }); await box.getByRole('button', { name: 'Close' }).click();
+    // The header with a wide font, signed out and signed in, and the titles on the cards.
+    for (const x of [p, P.guest || await user('guest')]) {
+        await x.goto('about:blank'); await x.goto(SITE); await x.locator('.om-comp__title:visible').first().waitFor();
+        for (const wideFont of [false, true]) {
+            if (wideFont) await x.addStyleTag({ content: '.om-header * { font-family: Verdana, "DejaVu Sans", sans-serif !important; }' });
+            for (let w = 320; w <= 480; w += 6) {
+                await x.setViewportSize({ width: w, height: 740 });
+                const bad = await x.evaluate(() => [...document.querySelectorAll('.om-header a, .om-header button')].filter(e => e.offsetWidth).flatMap(e => { const b = e.getBoundingClientRect(), g = document.createRange(); g.selectNodeContents(e); const tall = !e.querySelector('*') && new Set([...g.getClientRects()].map(q => Math.round(q.top))).size > 1; return tall || b.right > innerWidth + .5 || b.left < -.5 ? [`${e.id || e.textContent.trim()} ${tall ? 'wraps' : `ends at ${Math.round(b.right)}`}`] : []; }));
+                assert.deepEqual(bad, [], `${x.who} header at ${w}px${wideFont ? ', wide font' : ''}`);
+            }
+            if (SHOTS) { await x.setViewportSize({ width: 390, height: 740 }); await shot(x, `h-${x.who}-${wideFont ? 'wide' : 'own'}`); }
+        }
+        assert.equal(await x.evaluate(() => [...document.querySelectorAll('.om-comp__title')].filter(e => e.offsetWidth && e.scrollHeight > e.clientHeight && e.getClientRects().length && e.textContent.length < 40).length), 0, 'a title is cut off');
+    }
+    await p.setViewportSize({ width: 1100, height: 800 }); await p.goto('about:blank'); await p.goto(`${SITE}&c=pdf&display=panel`); await p.locator('#om-display.is-open .om-brand__word').waitFor();
+    for (const dark of [false, true]) { await p.evaluate(d => document.documentElement.classList.toggle('dark', d), dark); assert.equal(await p.locator('#om-display .om-brand__word').evaluate(e => getComputedStyle(e).color), 'rgb(245, 245, 247)'); }
+    await shot(p, '30-big-screen');
+}, 2);
 // ---------- Regular (invitational) competition ----------
 await check('regular competition: 4 judges on pole, 3 on Best Player; middle two and all three', async () => {
     const pole = 'U-14 / Boys / Pole', best = 'Best Player - Boys', a = { ...kid(301, 'Om Salvi', 'Shivaji Akhada', 'Boys'), apparatus: 'pole' }, D = () => get('competitions/reg');

@@ -37,6 +37,7 @@ import * as Judges from "./judges.js";
 import * as PlayerIds from "./player-ids.js";
 import * as Clubs from "./clubs.js";
 import * as Roster from "./club-roster.js";
+import { openResultsPdf } from "./results-pdf.js";
 import { timerSlot, paintTimer, stoppedTime, clearTimer } from "./set-timer.js";
 import * as Stats from "./player-stats-page.js";
 import { initCleanup, openCleanup } from "./cleanup.js";
@@ -220,56 +221,6 @@ const formatDate = (start, end) => {
     if (!end || start === end) return startStr;
     const endStr = end ? new Date(end).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
     return `${startStr} - ${endStr}`;
-};
-
-// --- Export CSV Logic ---
-window.handleExport = (isDetailed) => {
-    if (!allAthletes || allAthletes.length === 0) {
-        alert("No athletes available to export.");
-        return;
-    }
-    if (isDetailed && !marksLoaded()) return;
-
-    const isInv = competitionSettings.type === 'invitational';
-    const keyOf = (a) => `${a.agegroup} / ${a.gender}` + (isInv ? ` / ${a.apparatus ? a.apparatus.charAt(0).toUpperCase() + a.apparatus.slice(1).toLowerCase() : 'Unknown'}` : '');
-    const groups = {};
-    allAthletes.forEach(a => (groups[keyOf(a)] ||= []).push(a));
-
-    // Comp 1 places, worked out the same way as the results page. Listed category by category, best first.
-    const rows = Object.keys(groups).sort().flatMap(key => {
-        const st = competitionState[key] || {};
-        // Once Comp 2 is declared, the admin's edited ranks belong to Comp 2, not to these scores.
-        const manual = !isInv && competitionSettings.runComp2 && st.comp2_declared ? null : st.manualRanks;
-        const ranked = Accounts.rankRows(groups[key], a => a.comp1_totalScore || 0, a => Accounts.phaseTieBreak(a, 'comp1', competitionSettings), manual);
-        const scored = new Set(ranked.map(r => r.a));
-        return [...ranked, ...groups[key].filter(a => !scored.has(a)).map(a => ({ a, rank: '' }))];
-    });
-
-    // Quotes are doubled, and text that a spreadsheet would run as a formula is kept as text.
-    const cell = (v) => { const s = String(v ?? ''); return `"${(typeof v === 'string' && /^[=+\-@]./.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; };
-    const APPS = [['P', 'Pole'], ['R', 'Rope'], ['H', 'Hanging']];
-    const routine = (a, code, long) => a.scores?.comp1?.[code] ?? a.scores?.comp1?.[long];
-    const appScore = (a, code, long) => { const s = routine(a, code, long); return (Number(s?.averageScore ?? s) || 0).toFixed(3); };
-    // J1 is always the Superior. With 3 or 4 judges the later columns stay empty.
-    const judgeCells = (a, code, long) => {
-        const s = routine(a, code, long);
-        const j = Judging.seatMarks(s);
-        if (!j) return Array(8).fill('');
-        return [...Array.from({ length: 5 }, (_, i) => i < j.length ? j[i] / 100 : ''), s.time || '', s.timeDeduction || 0, s.deductions || 0];
-    };
-
-    const head = ['Rank', 'Name', 'Team', 'Age Group', 'Gender', 'Apparatus'];
-    if (isDetailed) APPS.forEach(([, long]) => head.push(...['J1_Superior', 'J2', 'J3', 'J4', 'J5', 'Time', 'Time_Penalty', 'Penalty'].map(c => `${long}_${c}`), `Comp1_${long}`));
-    head.push('Comp1_Total');
-    const lines = rows.map(({ a, rank }) => [
-        rank, a.name, a.team, Accounts.groupTitle(a.agegroup), a.gender, a.apparatus || '-',
-        ...(isDetailed ? APPS.flatMap(([code, long]) => [...judgeCells(a, code, long), appScore(a, code, long)]) : []),
-        (a.comp1_totalScore || 0).toFixed(3)
-    ].map(cell).join(','));
-
-    const compName = document.getElementById('dashboard-title').textContent.replace(/\s+/g, '_');
-    const filename = `${compName}_${isDetailed ? 'Detailed' : 'Summary'}.csv`;
-    downloadCSV('\ufeff' + [head.join(','), ...lines].join('\n') + '\n', filename); // the first mark makes Excel read Marathi names correctly
 };
 
 const groupTitle = Accounts.groupTitle; // for text on screen only; data-* attributes keep the full key
@@ -1174,18 +1125,6 @@ const autoCreateComp3 = (groupKey) => {
     });
     // state.comp3_declared = true;
     saveStateToFirestore({ allAthletes, competitionState });
-};
-
-const downloadCSV = (csvContent, filename) => {
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement("a");
-    const url = URL.createObjectURL(blob);
-    link.setAttribute("href", url);
-    link.setAttribute("download", filename);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
 };
 
 // New athletes get a random unique id (no clashes when two people add at once). Existing
@@ -6776,8 +6715,7 @@ document.body.addEventListener('click', async (e) => {
     if (target.closest('#judges-btn')) Judges.go(`assign/${currentCompetitionId}`);
     if (target.closest('#score-check-btn')) Judges.go(`check/${currentCompetitionId}`);
 
-    if (target.closest('#export-summary-btn')) promptSecurityCode(() => handleExport(false));
-    if (target.closest('#export-detailed-btn')) promptSecurityCode(() => handleExport(true));
+    if (target.closest('#results-pdf-btn')) promptSecurityCode(() => openResultsPdf(() => ({ ...currentCompetitionData, allAthletes, competitionSettings, competitionState }), marksLoaded));
 
     if (target.closest('#delete-comp-btn')) {
         promptSecurityCode(() => {
