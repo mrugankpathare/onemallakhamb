@@ -8,7 +8,7 @@ const RULES = fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'u
 const ADMIN = RULES.match(/request\.auth\.token\.email == '([^']+)'/)[1];
 const BASE = 'artifacts/mallakkhamb/public/data', ID = 'OM-MA-PUN-ABC234', P = `${BASE}/player_ids`;
 let env;
-const as = (who) => (who === 'guest' ? env.unauthenticatedContext() : env.authenticatedContext(who, { email: who === 'admin' ? ADMIN : `${who}@example.com` })).firestore();
+const as = (who) => (who === 'guest' ? env.unauthenticatedContext() : env.authenticatedContext(who, { email: who === 'admin' ? ADMIN : `${who}@example.com`, email_verified: true })).firestore();
 const idDoc = (o = {}) => ({ pid: 'p_ABCDEFGHJKLMNP', name: 'Rohan Patil', first: 'rohan', last: 'patil', dob: '2013-05-04', gender: 'Boys', team: 'SAMARTH', clubUid: 'club', sharedName: false, claimedBy: null, claimedAt: null, createdBy: 'club', createdAt: serverTimestamp(), ...o });
 const player = (o = {}) => ({ role: 'player', fname: 'Rohan', fathername: 'Suresh', lname: 'Patil', name: 'Rohan Suresh Patil', dob: '2013-05-04', ...o });
 const claim = (who, id = ID, o = {}) => updateDoc(doc(as(who), P, id), { claimedBy: who, claimedAt: serverTimestamp(), ...o });
@@ -24,7 +24,7 @@ beforeEach(async () => {
         await u('coach', { role: 'coach', name: 'C' }); await u('nosy', { role: 'coach', name: 'N' });
         await u('rohan', player()); await u('twin', player()); await u('wrongdob', player({ dob: '2013-05-05' })); await u('wrongname', player({ fname: 'Rahul' }));
         await setDoc(doc(db, P, ID), idDoc());
-        await setDoc(doc(db, `${BASE}/competitions/c1`), { name: 'Cup', ownerId: 'owner', allAthletes: [] });
+        await setDoc(doc(db, `${BASE}/competitions/c1`), { name: 'Cup', ownerId: 'owner', allAthletes: [], competitionSettings: { registrationConfig: { enabled: true } } });
     });
 });
 
@@ -96,8 +96,11 @@ test('a coach creates a club once, only as its own head coach', async () => {
     await assertSucceeds(setDoc(doc(as('nosy'), P, 'OM-MA-PUN-NEW229'), idDoc({ createdBy: 'nosy', clubUid: 'club_NEW CLUB' }))); await assertFails(setDoc(doc(as('coach'), P, 'OM-MA-PUN-NEW228'), idDoc({ createdBy: 'coach', clubUid: 'club_NEW CLUB' })));
 });
 test('a coach asks to join in their own name; only the head coach lets them in', async () => {
-    await assertFails(updateDoc(club('nosy'), { coachRequests: [ask('rival')] })); await assertFails(updateDoc(club('nosy'), { coachRequests: [ask('nosy'), ask('nosy')] })); await assertFails(updateDoc(club('nosy'), { coachRequests: [ask('nosy', { role: 'x' })] }));
-    await assertSucceeds(updateDoc(club('nosy'), { coachRequests: [ask('nosy')] })); await assertFails(updateDoc(club('rival'), { coachRequests: [ask('rival')] })); await assertSucceeds(updateDoc(club('rival'), { coachRequests: [ask('nosy'), ask('rival')] }));
+    const at = (w, id = w) => doc(as(w), `${BASE}/users/club/coach_requests/${id}`);
+    await assertFails(setDoc(at('nosy'), ask('rival'))); await assertFails(setDoc(at('nosy', 'rival'), ask('nosy'))); await assertFails(setDoc(at('nosy'), ask('nosy', { role: 'x' }))); await assertFails(updateDoc(club('nosy'), { coachRequests: [ask('nosy')] }));
+    await assertSucceeds(setDoc(at('nosy'), ask('nosy'))); await assertSucceeds(setDoc(at('rival'), ask('rival'))); await assertSucceeds(getDoc(at('nosy')));
+    for (const w of ['coach', 'rival', 'rohan', 'guest']) { await assertFails(getDoc(at(w, 'nosy'))); await assertFails(getDocs(collection(as(w), `${BASE}/users/club/coach_requests`))); } // only the head coach
+    await assertSucceeds(getDocs(collection(as('club'), `${BASE}/users/club/coach_requests`))); await assertFails(deleteDoc(at('coach', 'nosy'))); await assertSucceeds(deleteDoc(at('club', 'nosy')));
     await assertFails(updateDoc(club('coach'), { coachRequests: [], coachEmails: ['coach@example.com', 'nosy@example.com'] }));
     await assertSucceeds(updateDoc(club('club'), { coachRequests: [], coachEmails: ['coach@example.com', 'nosy@example.com'] })); await assertSucceeds(updateDoc(club('nosy'), { athletes: [] }));
 });
@@ -109,14 +112,14 @@ test('the club lists its coaches find it by', async () => {
     await assertSucceeds(getDocs(query(U('coach'), team, where('coachEmails', 'array-contains', 'coach@example.com')))); for (const f of ['headEmail', 'email']) await assertSucceeds(getDocs(query(U('coach'), team, where(f, '==', 'coach@example.com'))));
 });
 test("the club's coaches see each other's entries, and nobody enters for a club they don't run", async () => {
-    const reg = (w, o = {}) => setDoc(doc(as(w), REG, `r-${w}`), { competitionId: 'c1', clubName: 'SAMARTH', athletes: [], submittedBy: w, clubUid: 'club', ...o });
-    await assertSucceeds(reg('coach')); await assertFails(reg('nosy')); const list = (w) => getDocs(query(collection(as(w), REG), where('competitionId', '==', 'c1'), where('clubUid', '==', 'club')));
+    const reg = (w, o = {}) => setDoc(doc(as(w), REG, `r-${w}`), { competitionId: 'c1', clubName: 'SAMARTH', athletes: [{ name: 'A B' }], submittedBy: w, submittedAt: serverTimestamp(), clubUid: 'club', ...o });
+    await assertSucceeds(reg('coach')); await assertFails(reg('coach', { clubName: 'SHIVAJI' })); await assertFails(reg('nosy')); const list = (w) => getDocs(query(collection(as(w), REG), where('competitionId', '==', 'c1'), where('clubUid', '==', 'club')));
     for (const w of ['club', 'coach']) await assertSucceeds(list(w)); for (const w of ['nosy', 'rival']) await assertFails(list(w)); await assertSucceeds(getDocs(query(collection(as('owner'), REG), where('competitionId', '==', 'c1'))));
 });
 test('a coach decides a result request for their own club only', async () => {
     await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), `${BASE}/link_requests/q`), { requesterUid: 'rohan', teamKey: 'samarth b', status: 'pending' }));
     const say = (w, clubUid) => updateDoc(doc(as(w), `${BASE}/link_requests/q`), { status: 'approved', decidedBy: w, ...(clubUid && { clubUid }) });
-    await assertFails(say('nosy', 'club')); await assertFails(say('rival', 'rival')); await assertFails(say('coach')); await assertSucceeds(say('coach', 'club')); await assertSucceeds(say('club'));
+    await assertFails(say('nosy', 'club')); await assertFails(say('rival', 'rival')); await assertFails(say('coach')); await assertSucceeds(say('coach', 'club')); await assertFails(say('club')); // decided once
 });
 test('moved dates of birth are for the organiser and the admin only', async () => {
     const d = (w) => doc(as(w), `${BASE}/competitions/c1/private/dobs`);
@@ -125,10 +128,10 @@ test('moved dates of birth are for the organiser and the admin only', async () =
 });
 
 // ---------- A player's own ID, made at sign-up ----------
-const OWN = 'OM-MA-PUN-OWN234';
+const OWN = 'OM-MA-PUN-OWN2345678', SHORT = 'OM-MA-PUN-OWN234';
 const own = (o = {}) => idDoc({ pid: 'p_OWNOWNOWNOWNO', name: 'Rohan Suresh Patil', team: '', clubUid: '', askedClub: '', claimedBy: 'rohan', claimedAt: serverTimestamp(), createdBy: 'rohan', ...o });
 const makeOwn = async (o) => { await updateDoc(doc(as('rohan'), `${BASE}/users/rohan`), { omId: OWN }); return setDoc(doc(as('rohan'), P, OWN), own(o)); };
-const link = (w, clubUid, o = {}) => updateDoc(doc(as(w), P, OWN), { clubUid, team: 'T', askedClub: '', ...o });
+const link = (w, clubUid, o = {}) => updateDoc(doc(as(w), P, OWN), { clubUid, team: clubUid === 'rival' ? 'SHIVAJI' : 'SAMARTH', askedClub: '', ...o });
 test('a player gets one ID of their own, which says only what their profile says', async () => {
     await assertFails(setDoc(doc(as('rohan'), P, OWN), own())); // not the ID on their profile
     for (const o of [{ dob: '2010-01-01' }, { last: 'rao' }, { clubUid: 'club' }, { team: 'SAMARTH' }, { claimedBy: 'twin' }, { pastTeams: ['SAMARTH'] }]) await assertFails(makeOwn(o));
@@ -136,9 +139,13 @@ test('a player gets one ID of their own, which says only what their profile says
     for (const w of ['club', 'nosy', 'twin', 'guest']) await assertFails(getDoc(doc(as(w), P, OWN)));
 });
 test('a coach links a player by typing the ID, only to a club they run', async () => {
-    await makeOwn(); await assertFails(link('nosy', 'club')); await assertFails(link('twin', 'club')); await assertFails(link('coach', 'club', { name: 'X Y' })); await assertFails(link('coach', 'club', { claimedBy: 'twin' })); await assertFails(link('coach', 'club', { pastTeams: ['X'] }));
+    await makeOwn(); await assertFails(link('nosy', 'club')); await assertFails(link('twin', 'club')); await assertFails(link('coach', 'club', { name: 'X Y' })); await assertFails(link('coach', 'club', { claimedBy: 'twin' })); await assertFails(link('coach', 'club', { pastTeams: ['X'] })); await assertFails(link('coach', 'club', { team: 'SHIVAJI' }));
     await assertSucceeds(link('coach', 'club')); await assertSucceeds(getDoc(doc(as('coach'), P, OWN))); await assertFails(link('rival', 'rival'));
-    await assertFails(updateDoc(doc(as('coach'), P, ID), { clubUid: 'rival' })); await assertFails(updateDoc(doc(as('rival'), P, ID), { clubUid: 'rival', team: 'T', askedClub: '' }));
+    await assertFails(updateDoc(doc(as('coach'), P, ID), { clubUid: 'rival' })); await assertFails(updateDoc(doc(as('rival'), P, ID), { clubUid: 'rival', team: 'SHIVAJI', askedClub: '' }));
+});
+test('a short ID can be guessed, so typing it links nobody who has not asked for the club', async () => {
+    await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), P, SHORT), own())); const to = () => updateDoc(doc(as('coach'), P, SHORT), { clubUid: 'club', team: 'SAMARTH', askedClub: '' });
+    await assertFails(to()); await assertSucceeds(updateDoc(doc(as('rohan'), P, SHORT), { askedClub: 'club' })); await assertSucceeds(to());
 });
 test('the club a player asks for may see the ID, and a player who asks can change clubs', async () => {
     const ask = (w, c) => updateDoc(doc(as(w), P, OWN), { askedClub: c }), list = (w, c) => getDocs(query(collection(as(w), P), where('askedClub', '==', c)));
@@ -183,6 +190,6 @@ test('a request to join is seen by that player, the coaches and the admin', asyn
     await assertSucceeds(deleteDoc(sub('rohan', 'requests/rohan'))); await assertSucceeds(setDoc(sub('coach', 'requests/old_1'), ask)); await assertFails(setDoc(sub('coach', 'requests/made-up'), ask)); await assertSucceeds(deleteDoc(sub('coach', 'requests/old_1')));
 });
 test('a request to link a result carries no date of birth', async () => {
-    const put = (id, o) => setDoc(doc(as('rohan'), `${BASE}/link_requests`, id), { requesterUid: 'rohan', status: 'pending', ...o });
-    await assertFails(put('a', { requesterDob: '2013-05-04' })); await assertSucceeds(put('b', {}));
+    const put = (id, o) => setDoc(doc(as('rohan'), `${BASE}/link_requests`, id), { compId: 'c1', compName: 'Cup', athleteId: 1, athleteName: 'Rohan', team: 'T', teamKey: 't', agegroup: 'U-14', requesterUid: 'rohan', requesterName: 'R', requesterTeam: 'T', status: 'pending', createdAt: serverTimestamp(), ...o });
+    await assertFails(put('a', { requesterDob: '2013-05-04' })); await assertFails(put('c', { requesterEmail: 'x' })); await assertFails(put('d', { status: 'approved' })); await assertSucceeds(put('b', {}));
 });

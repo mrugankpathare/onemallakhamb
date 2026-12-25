@@ -3,7 +3,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import fs from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { deleteField, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where } from 'firebase/firestore';
+import { deleteField, serverTimestamp, writeBatch, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where } from 'firebase/firestore';
 
 const RULES = fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
 const ADMIN = RULES.match(/request\.auth\.token\.email == '([^']+)'/)[1]; // single source: the rules file
@@ -25,7 +25,7 @@ const as = (who) => {
         player: ['playerUid', 'player@example.com'],
     };
     const [uid, email] = users[who];
-    return env.authenticatedContext(uid, { email }).firestore();
+    return env.authenticatedContext(uid, { email, email_verified: true }).firestore();
 };
 
 before(async () => {
@@ -52,6 +52,11 @@ beforeEach(async () => {
     });
 });
 
+// What the site writes beside one score, so the rules can check that nothing else changed.
+const edit = (uid, more = {}) => ({ by: uid, at: serverTimestamp(), i: 0, key: '0|comp1|P', group: 'U-14 / Boys', stage: 'comp1', app: 'P', ...more });
+const newComp = (more = {}) => ({ name: 'Mine', organizerName: 'Club', startDate: '2026-01-01', endDate: '2026-01-02', ownerId: 'randomUid', allAthletes: [], competitionState: {}, competitionSettings: { type: 'invitational', groups: [] },
+    published: true, isArchived: false, isFeatured: false, official: false, organizerRole: 'coach', level: 'District', state: 'Maharashtra', district: 'Pune', imageUrl: null, ...more });
+const removeComp = (db, id, uid) => { const b = writeBatch(db); b.set(doc(db, `${BASE}/deleted_competitions/${id}`), { by: uid, at: serverTimestamp() }); b.delete(doc(db, `${BASE}/competitions/${id}`)); return b.commit(); };
 const athletesUpdate = { allAthletes: [{ id: 0, name: 'A', team: 'CLUB', agegroup: 'U-14', gender: 'Boys', scores: { comp1: { P: { averageScore: 8 } } } }] };
 
 // ---------- Guest ----------
@@ -68,20 +73,55 @@ test('random user cannot add themselves as scorer', () =>
     assertFails(setDoc(doc(as('random'), CONFIG), { passcode: '1', scorers: {}, scorerEmails: ['random@example.com'] })));
 test('random user cannot delete a competition', () => assertFails(deleteDoc(doc(as('random'), COMP))));
 test('random user can create their own competition', () =>
-    assertSucceeds(setDoc(doc(as('random'), `${BASE}/competitions/mine`), { name: 'Mine', ownerId: 'randomUid' })));
+    assertSucceeds(setDoc(doc(as('random'), `${BASE}/competitions/mine`), newComp())));
 test('random user cannot create a competition owned by someone else', () =>
-    assertFails(setDoc(doc(as('random'), `${BASE}/competitions/fake`), { name: 'Fake', ownerId: 'ownerUid' })));
+    assertFails(setDoc(doc(as('random'), `${BASE}/competitions/fake`), newComp({ ownerId: 'ownerUid' }))));
 
 // ---------- Club ----------
-test('club can submit a registration', () =>
-    assertSucceeds(addDoc(collection(as('club'), `${BASE}/registrations`), { competitionId: 'comp1', clubName: 'CLUB', athletes: [], submittedBy: 'clubUid' })));
+test('club can submit a registration', async () => {
+    const reg = (more) => ({ competitionId: 'comp1', clubName: 'CLUB', athletes: [{ name: 'A' }], submittedBy: 'clubUid', submittedAt: serverTimestamp(), ...more });
+    await assertFails(addDoc(collection(as('club'), `${BASE}/registrations`), reg())); // entries are not open yet
+    await seed(db => setDoc(doc(db, COMP), { competitionSettings: { registrationConfig: { enabled: true } } }, { merge: true }));
+    await assertSucceeds(addDoc(collection(as('club'), `${BASE}/registrations`), reg()));
+    await assertFails(addDoc(collection(as('club'), `${BASE}/registrations`), reg({ athletes: [] })));
+    await assertFails(addDoc(collection(as('club'), `${BASE}/registrations`), reg({ clubUid: 'someoneElse' })));
+    await assertFails(addDoc(collection(as('club'), `${BASE}/registrations`), reg({ competitionId: 'nowhere' })));
+});
 test('club cannot write athletes into the competition doc', () => assertFails(updateDoc(doc(as('club'), COMP), athletesUpdate)));
 
 // ---------- Scorer ----------
 test('scorer can read the private config (email case ignored)', () => assertSucceeds(getDoc(doc(as('scorer'), CONFIG))));
-test('scorer can save scores', () => assertSucceeds(updateDoc(doc(as('scorer'), COMP), athletesUpdate)));
-test('scorer can update live / scoring state', () =>
-    assertSucceeds(setDoc(doc(as('scorer'), COMP), { competitionState: { 'U-14 / Boys': { live: 0 } } }, { merge: true })));
+test('scorer saves one score of their own category, and nothing beside it', async () => {
+    const a = (o = {}) => ({ ...athletesUpdate.allAthletes[0], ...o }), put = (list, e = {}, who = 'scorer') => updateDoc(doc(as(who), COMP), { allAthletes: list, lastEdit: edit('scorerUid', e) });
+    await assertFails(updateDoc(doc(as('scorer'), COMP), athletesUpdate)); // without saying which score it is
+    for (const o of [{ name: 'X' }, { uid: 'scorerUid' }, { comp1_totalScore: 99 }, { scores: { comp1: { P: { averageScore: 11 } } } }, { scores: { comp1: { P: { averageScore: 8 }, R: { averageScore: 8 } } } }, { scores: { comp1: { P: { averageScore: 8, jScores: [8] } } } }, { scores: { comp1: {}, comp2: { P: { averageScore: 8 } } } }]) await assertFails(put([a(o)]));
+    await assertFails(put([])); await assertFails(put([a(), a({ id: 1 })])); await assertFails(put([a()], { i: 1 })); await assertFails(put([a()], { key: '5|comp1|P' })); await assertFails(put([a()], { by: 'ownerUid' })); await assertFails(put([a()], { group: 'U-18 / Boys' }));
+    await assertFails(put([a()], {}, 'random'));
+    await assertSucceeds(put([a({ comp1_totalScore: 8, comp2_totalScore: 0 })]));
+    // the last athlete of many, and one in the middle
+    const many = Array.from({ length: 300 }, (_, i) => a({ id: i, name: `A${i}`, scores: { comp1: { P: { averageScore: 5 }, R: { averageScore: 5 } }, comp2: {}, comp3: {} } })); await seed(db => updateDoc(doc(db, COMP), { allAthletes: many }));
+    for (const i of [0, 150, 299]) { const l = structuredClone(many); l[i].scores.comp1.P = { averageScore: 7 }; await assertSucceeds(put(l, { i, key: `${i}|comp1|P` })); many[i] = l[i]; }
+    const two = structuredClone(many); two[3].scores.comp1.P = { averageScore: 9 }; two[4].scores.comp1.P = { averageScore: 9 }; await assertFails(put(two, { i: 3, key: '3|comp1|P' })); await assertFails(put(two, { i: 4, key: '4|comp1|P' }));
+});
+test('scorer of one apparatus, or of a locked category, is held to it', async () => {
+    const one = { ...athletesUpdate.allAthletes[0] }, put = (app, stage = 'comp1') => updateDoc(doc(as('scorer'), COMP), { allAthletes: [{ ...one, scores: { comp1: {}, [stage]: { [app]: { averageScore: 8 } } } }], lastEdit: edit('scorerUid', { app, stage, key: `0|${stage}|${app}` }) });
+    await seed(db => setDoc(doc(db, CONFIG), { passcode: '', scorers: { 'scorer@example.com': ['U-14 / Boys - Rope'] }, scorerEmails: ['scorer@example.com'] }));
+    await assertFails(put('P')); await assertSucceeds(put('R'));
+    await seed(db => updateDoc(doc(db, COMP), { allAthletes: [{ ...one, scores: { comp1: {} } }], competitionState: { 'U-14 / Boys': { phase: 'finals_scoring' }, 'U-14 / Boys (Comp 2)': { comp2_locked: false } } }));
+    await assertFails(put('R')); await assertSucceeds(put('R', 'comp2'));
+    await seed(db => updateDoc(doc(db, COMP), { allAthletes: [{ ...one, scores: { comp1: {} } }], competitionState: { 'U-14 / Boys': { phase: 'finals_scoring' }, 'U-14 / Boys (Comp 2)': { comp2_locked: true } } })); await assertFails(put('R', 'comp2'));
+    await seed(db => updateDoc(doc(db, COMP), { competitionSettings: { type: 'invitational' } })); await assertFails(put('R', 'comp3'));
+});
+test("a scorer's private marks belong to the score saved in the same step", async () => {
+    const both = (key) => { const db = as('scorer'), b = writeBatch(db); b.update(doc(db, COMP), { ...athletesUpdate, lastEdit: edit('scorerUid') }); b.set(doc(db, `${COMP}/private/scores`), { marks: { [key]: { jScores: [8] } } }, { merge: true }); return b.commit(); };
+    await assertFails(both('9|comp1|P')); await assertSucceeds(both('0|comp1|P')); await assertFails(setDoc(doc(as('scorer'), `${COMP}/private/scores`), { marks: { '0|comp1|P': { jScores: [9] } } }, { merge: true }));
+});
+test('scorer runs the order and the screen of their category only', async () => {
+    const st = (key, v, e = {}) => updateDoc(doc(as('scorer'), COMP), { competitionState: { 'U-14 / Boys': { phase: 'comp1_scoring' }, 'U-18 / Boys': { phase: 'comp1_scoring' }, 'U-14 / Boys (Comp 2)': {}, [key]: v }, lastEdit: { by: 'scorerUid', at: serverTimestamp(), group: key, ...e } });
+    await seed(db => updateDoc(doc(db, COMP), { competitionState: { 'U-14 / Boys': { phase: 'comp1_scoring' }, 'U-18 / Boys': { phase: 'comp1_scoring' }, 'U-14 / Boys (Comp 2)': {} } }));
+    await assertFails(st('U-14 / Boys', { phase: 'finals_scoring' })); await assertFails(st('U-18 / Boys', { phase: 'comp1_scoring', live: { team: 'T' } })); await assertFails(st('NEW', { live: null })); await assertFails(st('U-14 / Boys', { phase: 'comp1_scoring', live: 'x' }));
+    await assertSucceeds(st('U-14 / Boys', { phase: 'comp1_scoring', live: { team: 'T', code: 'P' }, teamOrder: ['T'] })); await assertSucceeds(updateDoc(doc(as('scorer'), COMP), { 'competitionState': { 'U-14 / Boys': { phase: 'comp1_scoring', live: { team: 'T', code: 'P' }, teamOrder: ['T'] }, 'U-18 / Boys': { phase: 'comp1_scoring' }, 'U-14 / Boys (Comp 2)': { live: { team: 'Z' } } }, lastEdit: { by: 'scorerUid', at: serverTimestamp(), group: 'U-14 / Boys (Comp 2)' } }));
+});
 test('scorer cannot change settings', () => assertFails(updateDoc(doc(as('scorer'), COMP), { competitionSettings: { type: 'invitational' } })));
 test('scorer cannot publish', () => assertFails(updateDoc(doc(as('scorer'), COMP), { published: false })));
 test('scorer cannot take ownerId', () => assertFails(updateDoc(doc(as('scorer'), COMP), { ownerId: 'scorerUid' })));
@@ -104,12 +144,13 @@ test('owner cannot put other fields in the private config', () =>
     assertFails(setDoc(doc(as('owner'), CONFIG), { passcode: '1', scorers: {}, scorerEmails: [], ownerId: 'x' })));
 test('owner can create the private config right after creating a competition', async () => {
     const db = as('owner');
-    await assertSucceeds(setDoc(doc(db, `${BASE}/competitions/new1`), { name: 'New', ownerId: 'ownerUid' }));
+    await assertSucceeds(setDoc(doc(db, `${BASE}/competitions/new1`), newComp({ ownerId: 'ownerUid' })));
     await assertSucceeds(setDoc(doc(db, `${BASE}/competitions/new1/private/config`), { passcode: '111111', scorers: {}, scorerEmails: [] }));
 });
 test('owner can delete their competition and its private config', async () => {
     await assertSucceeds(deleteDoc(doc(as('owner'), CONFIG)));
-    await assertSucceeds(deleteDoc(doc(as('owner'), COMP)));
+    await assertFails(deleteDoc(doc(as('owner'), COMP))); // the id has to go on the list of used ids
+    await assertSucceeds(removeComp(as('owner'), 'comp1', 'ownerUid'));
 });
 
 // ---------- Admin ----------
@@ -210,7 +251,7 @@ test('2.2 requester cannot rewrite the claimed athlete', async () => { await see
 test('2.2 admin can update any request', async () => { await seedPhase2(); await assertSucceeds(updateDoc(doc(as('admin'), `${BASE}/link_requests/req2`), { status: 'approved' })); });
 
 // 2.2 / 2.3 audit_logs
-const entry = (uid) => ({ action: 'SCORE_SAVED', timestamp: Date.now(), userId: uid, details: '', competitionId: 'comp1' });
+const entry = (uid) => ({ action: 'SCORE_SAVED', timestamp: Date.now(), userId: uid, performedBy: uid === 'scorerUid' ? 'Scorer@Example.com' : 'owner@example.com', details: '', competitionId: 'comp1' });
 test('2.3 audit entry must carry your own uid', async () => {
     await assertSucceeds(addDoc(collection(as('scorer'), `${BASE}/audit_logs`), entry('scorerUid')));
     await assertFails(addDoc(collection(as('scorer'), `${BASE}/audit_logs`), entry('ownerUid')));
@@ -259,4 +300,45 @@ test('2.6 join-request allowance does not apply to player profiles', async () =>
 test('2.6 club manages its own athletes', async () => {
     await seedPhase2();
     await assertSucceeds(setDoc(doc(as('club'), `${USERS}/clubUid`), { athletes: [{ k: 'a', name: 'Asha Patil' }], roster: deleteField(), pendingRequests: deleteField() }, { merge: true }));
+});
+
+// ---------- After the security audit ----------
+test('an email counts only when the provider has checked it', async () => {
+    const un = (uid, email) => env.authenticatedContext(uid, { email, email_verified: false }).firestore();
+    await seedPhase2();
+    await assertFails(updateDoc(doc(un('x', ADMIN), COMP), { name: 'Hacked' })); await assertFails(getDoc(doc(un('x', 'scorer@example.com'), CONFIG)));
+    await assertFails(getDoc(doc(un('x', 'player@example.com'), `${USERS}/playerUid`))); await assertFails(getDoc(doc(un('x', 'club@example.com'), `${BASE}/pre_registered_teams/club@example.com`)));
+});
+test('who may create what: clubs invitationals, associations official events in their own place', async () => {
+    await seedPhase2(); let n = 0; const make = (who, uid, more) => setDoc(doc(as(who), `${BASE}/competitions/made${n++}`), newComp({ ownerId: uid, ...more }));
+    for (const o of [{ official: true }, { isFeatured: true }, { competitionSettings: { type: 'federation' } }, { competitionSettings: { type: 'invitational', mode: 'scorebook' } }, { organizerRole: 'admin' }, { name: 'x'.repeat(201) }, { name: 5 }, { allAthletes: {} }, { published: 'yes' }]) await assertFails(make('random', 'randomUid', o));
+    await assertSucceeds(make('random', 'randomUid', {})); await assertSucceeds(make('official', 'officialUid', { official: true, organizerRole: 'national_admin', competitionSettings: { type: 'federation' } }));
+    await seed(db => setDoc(doc(db, `${BASE}/admin_roles/official@example.com`), { email: 'official@example.com', role: 'district_admin', state: 'Maharashtra', district: 'Pune' }));
+    const dist = { official: true, organizerRole: 'district_admin', competitionSettings: { type: 'federation' } };
+    await assertSucceeds(make('official', 'officialUid', dist)); for (const o of [{ district: 'Nashik' }, { level: 'National' }, { organizerRole: 'national_admin' }]) await assertFails(make('official', 'officialUid', { ...dist, ...o }));
+});
+test('an owner cannot make their event official, featured or of another kind', async () => {
+    for (const o of [{ official: true }, { isFeatured: true }, { organizerRole: 'admin' }, { competitionSettings: { type: 'scorebook' } }, { competitionSettings: { type: 'federation', mode: 'scorebook' } }, { allAthletes: 'x' }, { name: 7 }]) await assertFails(updateDoc(doc(as('owner'), COMP), o));
+    await assertSucceeds(updateDoc(doc(as('owner'), COMP), { name: 'New name', level: 'State' }));
+});
+test("a deleted competition's id cannot be used again", async () => {
+    await seed(db => setDoc(doc(db, `${COMP}/private/dobs`), { dobs: { 0: '2014-01-01' } }));
+    await assertFails(setDoc(doc(as('random'), `${BASE}/deleted_competitions/comp1`), { by: 'randomUid', at: serverTimestamp() })); await assertFails(setDoc(doc(as('owner'), `${BASE}/deleted_competitions/comp1`), { by: 'ownerUid', at: serverTimestamp() }));
+    await assertSucceeds(removeComp(as('owner'), 'comp1', 'ownerUid')); await assertFails(setDoc(doc(as('random'), COMP), newComp()));
+    await seed(async db => { await deleteDoc(doc(db, OTHER)); await setDoc(doc(db, `${OTHER}/private/scores`), { marks: {} }); }); await assertFails(setDoc(doc(as('random'), OTHER), newComp())); // deleted before the list existed
+});
+test("nobody writes another person's email, or the admin's marks, on their own profile", async () => {
+    const mine = (o) => setDoc(doc(as('random'), `${USERS}/randomUid`), { role: 'player', name: 'R', ...o });
+    for (const o of [{ email: 'player@example.com' }, { isPlaceholder: true }, { mergedInto: 'playerUid' }, { name: 'x'.repeat(400) }]) await assertFails(mine(o));
+    await assertSucceeds(mine({ email: 'random@example.com', isPlaceholder: false })); await assertFails(updateDoc(doc(as('random'), `${USERS}/randomUid`), { email: 'player@example.com' })); await assertFails(updateDoc(doc(as('random'), `${USERS}/randomUid`), { mergedInto: 'x' }));
+});
+test('inbox, audit log and link requests take only their own fields, under your own name', async () => {
+    const inbox = (o) => addDoc(collection(as('random'), `${BASE}/admin_inbox`), { userId: 'randomUid', userName: 'R', userEmail: 'random@example.com', message: 'Hi', createdAt: serverTimestamp(), ...o });
+    await assertSucceeds(inbox()); for (const o of [{ userEmail: 'player@example.com' }, { userId: 'x' }, { message: 'x'.repeat(2001) }, { html: 'x' }]) await assertFails(inbox(o)); await assertFails(addDoc(collection(as('guest'), `${BASE}/admin_inbox`), { message: 'x' }));
+    const log = (o) => addDoc(collection(as('scorer'), `${BASE}/audit_logs`), { ...entry('scorerUid'), ...o });
+    for (const o of [{ performedBy: 'owner@example.com' }, { details: 'x'.repeat(4001) }, { more: 1 }, { timestamp: Date.now() + 1e10 }, { timestamp: 1 }]) await assertFails(log(o));
+    await seedPhase2(); await assertFails(updateDoc(doc(as('player'), `${BASE}/link_requests/req1`), { status: 'approved' }));
+});
+test('an older club cannot be deleted by its login once somebody else is head coach', async () => {
+    await seedPhase2(); await seed(db => updateDoc(doc(db, `${USERS}/clubUid`), { headEmail: 'owner@example.com' })); await assertFails(deleteDoc(doc(as('club'), `${USERS}/clubUid`))); await assertSucceeds(deleteDoc(doc(as('player'), `${USERS}/playerUid`)));
 });

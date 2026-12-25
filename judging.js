@@ -348,7 +348,7 @@ export function splitMarks(athletes) {
 /** One new score on an athlete, with the rest of the entry as it is stored. Returns the entry to publish and the private half. */
 export function withScore(athlete, stage, code, score) {
     const { athletes: [half], marks } = splitMarks([{ id: athlete.id, scores: { [stage]: { [code]: score } } }]);
-    const next = JSON.parse(JSON.stringify(athlete));
+    const next = { ...athlete };
     next.scores = { ...(next.scores || {}), [stage]: { ...(next.scores?.[stage] || {}) } };
     if (score === null) delete next.scores[stage][code]; else next.scores[stage][code] = half.scores[stage][code];
     return { athlete: next, marks };

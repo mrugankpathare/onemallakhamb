@@ -9,7 +9,7 @@ import path from 'node:path';
 let src = fs.readFileSync(new URL('../accounts.js', import.meta.url), 'utf8');
 src = src.replace(/import \{[^}]*\} from "https:\/\/[^"]+";/s,
     'const doc=0,getDoc=0,setDoc=0,addDoc=0,collection=0,query=0,where=0,getDocs=0,serverTimestamp=0,runTransaction=0,arrayUnion=0;');
-src = src.replace('import { clubCaps, personName, tidyUser } from "./names.js";', 'const clubCaps=x=>x,personName=x=>x,tidyUser=x=>x;');
+src = src.replace('"./names.js"', JSON.stringify(new URL('../names.js', import.meta.url).href));
 src = src.replace('import { change, whole, openRoster } from "./club-roster.js";', '');
 src = 'globalThis.window = globalThis.window || {};\n' + src;
 const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'om-')), 'accounts.mjs');

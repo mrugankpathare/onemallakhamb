@@ -4,7 +4,6 @@
   "type": "module",
   "scripts": {
     "test:rules": "firebase emulators:exec --only firestore --project demo-mallakkhamb --config ../firebase.json \"node --test --test-concurrency=1 rules.test.mjs judging-rules.test.mjs player-rules.test.mjs\"",
-    "test:stage1": "firebase emulators:exec --only firestore --project demo-s1 --config ../firebase.stage1.json \"node --test stage1.test.mjs\"",
     "test:browser": "firebase emulators:exec --only firestore,auth --project demo-mallakkhamb --config ../firebase.json \"node judging-browser.mjs\"",
     "test:unit": "node --test ranking.test.mjs judging.test.mjs judge-stats.test.mjs player-tools.test.mjs"
   },

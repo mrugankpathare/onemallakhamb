@@ -11,7 +11,7 @@ const BASE = 'artifacts/mallakkhamb/public/data', C = `${BASE}/competitions/c1`,
 const cat = 'U-14 / Boys', all = J.COMBINATION.P.map(i => i.id), now = serverTimestamp;
 let env;
 const EMAIL = { admin: ADMIN, owner: 'owner@example.com', scorer: 'scorer@example.com', sup: 'Super@Example.com' };
-const as = (u) => u === 'guest' ? env.unauthenticatedContext().firestore() : env.authenticatedContext(u, { email: EMAIL[u] || `${u}@example.com` }).firestore();
+const as = (u) => u === 'guest' ? env.unauthenticatedContext().firestore() : env.authenticatedContext(u, { email: EMAIL[u] || `${u}@example.com`, email_verified: true }).firestore();
 const D = (u, p) => doc(as(u), p);
 
 const seats = { J1: 'j1', J2: 'j2', J3: 'j3', J4: 'j4', J5: 'j5' };
@@ -24,15 +24,15 @@ const submit = (uid, over = {}) => { const db = as(uid), b = writeBatch(db); b.u
 const change = (uid, over = {}) => ({ judgeUid: uid, superiorUid: 'j1', kind: uid === 'j1' ? 'superior' : 'request', status: uid === 'j1' ? 'approved' : 'pending', old: part(), mark: part({ execution: 310 }), reason: 'Missed one', afterSeen: false, at: now(), competitionId: 'c1', scoreId: SID, ...over });
 const root = (fn) => env.withSecurityRulesDisabled(c => fn(c.firestore()));
 const allMarks = (list = Object.values(seats)) => root(async db => { for (const u of list) await setDoc(doc(db, `${S}/marks/${u}`), mark(u)); await updateDoc(doc(db, P), { marked: true }); });
-const athletes = [{ id: 7, name: 'A' }, { id: 8, name: 'B' }];
+const athletes = [7, 8].map((id, i) => ({ id, name: 'AB'[i], agegroup: 'U-14', gender: 'Boys' }));
 
 before(async () => { env = await initializeTestEnvironment({ projectId: 'demo-judging', firestore: { rules: RULES, host: '127.0.0.1', port: 8080 } }); });
 after(() => env?.cleanup());
 beforeEach(async () => {
     await env.clearFirestore();
     await root(async db => {
-        await setDoc(doc(db, C), { name: 'Cup', ownerId: 'owner', published: true, allAthletes: athletes, competitionState: {}, competitionSettings: { judgingMode: 'judges' } });
-        await setDoc(doc(db, `${C}/private/config`), { passcode: '1', scorers: {}, scorerEmails: ['scorer@example.com'] });
+        await setDoc(doc(db, C), { name: 'Cup', ownerId: 'owner', published: true, allAthletes: athletes, competitionState: { [cat]: { phase: 'comp1_scoring' } }, competitionSettings: { judgingMode: 'judges' } });
+        await setDoc(doc(db, `${C}/private/config`), { passcode: '1', scorers: { 'scorer@example.com': [cat] }, scorerEmails: ['scorer@example.com'] });
         await setDoc(doc(db, `${C}/private/judging`), { superiorUids: ['j1'] });
         await setDoc(doc(db, `${BASE}/judge_supervisors/super@example.com`), { email: 'super@example.com' });
         for (const u of ['j1', 'j2', 'j3', 'j4', 'j5', 'j6']) {
@@ -180,19 +180,33 @@ test('only the Superior (or admin) confirms, and only with every mark and the ti
 test('no mark is added to a confirmed score', async () => {
     await root(db => updateDoc(doc(db, S), { status: 'confirmed' })); await no(submit('j2'));
 });
-test('the Superior writes only the athlete list, with nobody added or removed', async () => {
-    await ok(updateDoc(D('j1', C), { allAthletes: [{ id: 7, name: 'A', scores: {} }, athletes[1]] }));
-    await no(updateDoc(D('j1', C), { allAthletes: [athletes[0]] })); await no(updateDoc(D('j1', C), { published: false })); await no(updateDoc(D('j1', C), { competitionSettings: {} }));
-    for (const u of ['j2', 'sup', 'j6']) await no(updateDoc(D(u, C), { allAthletes: athletes.map(a => ({ ...a, x: 1 })) }));
+const EDIT = (over = {}) => ({ by: 'j1', at: now(), i: 0, key: '7|comp1|P', group: cat, stage: 'comp1', app: 'P', scoreId: SID, ...over });
+const scored = (o = {}) => [{ ...athletes[0], scores: { comp1: { P: { averageScore: 8, baseScore: 8.1, tieBreakerScore: 8, panelSize: 5, time: 80, timeDeduction: 0, deductions: 0, timestamp: 1, digital: true } } }, comp1_totalScore: 8, comp2_totalScore: 0, ...o }, athletes[1]];
+/** Confirm: the judging record, the public score and the private marks in one step, as judges.js does. */
+const confirmAll = (u, { list = scored(), e = {}, key = '7|comp1|P', judging = true } = {}) => {
+    const db = as(u), b = writeBatch(db);
+    if (judging) b.update(doc(db, S), { status: 'confirmed', confirmedAt: now(), confirmedBy: u, otherDeduction: 0, deductionReason: '' });
+    b.update(doc(db, C), { allAthletes: list, lastEdit: EDIT({ by: u, ...e }) });
+    b.set(doc(db, `${C}/private/scores`), { marks: { [key]: { jScores: [8] } } }, { merge: true });
+    return b.commit();
+};
+test('the Superior publishes only the score they confirm in the same step', async () => {
+    await allMarks(); await root(db => updateDoc(doc(db, S), { time: 80, timeAt: 1, panelSeenAt: 1 }));
+    await no(updateDoc(D('j1', C), { allAthletes: scored() })); await no(confirmAll('j1', { judging: false })); await no(confirmAll('j2')); await no(confirmAll('j1', { list: scored({ name: 'X' }) })); await no(confirmAll('j1', { list: [scored()[0]] }));
+    await no(confirmAll('j1', { list: [athletes[0], { ...athletes[1], scores: { comp1: { P: { averageScore: 9 } } } }], e: { i: 1, key: '8|comp1|P' }, key: '8|comp1|P' })); await no(confirmAll('j1', { key: '8|comp1|P' }));
+    await no(updateDoc(D('j1', C), { published: false })); await no(updateDoc(D('j1', C), { competitionSettings: {} }));
+    await ok(confirmAll('j1')); await no(updateDoc(D('j1', C), { allAthletes: scored({ comp1_totalScore: 10 }), lastEdit: EDIT() }));
     await no(setDoc(D('j2', `${C}/private/judging`), { superiorUids: ['j2'] })); await ok(setDoc(D('owner', `${C}/private/judging`), { superiorUids: ['j1', 'j2'] }));
+});
+test('a locked category takes no confirmed score', async () => {
+    await allMarks(); await root(async db => { await updateDoc(doc(db, S), { time: 80, timeAt: 1, panelSeenAt: 1 }); await updateDoc(doc(db, C), { competitionState: { [cat]: { phase: 'finals_scoring' } } }); }); await no(confirmAll('j1'));
 });
 test("the judges' marks behind a public score: never public, written by whoever may write the score", async () => {
     const p = `${C}/private/scores`, m = { marks: { '7|comp1|P': { jScores: [8] } } };
-    for (const u of ['guest', 'j2', 'scorer', 'sup', 'new']) await no(setDoc(D(u, p), m));
-    await ok(setDoc(D('j1', p), m, { merge: true })); await ok(setDoc(D('owner', p), m, { merge: true })); await no(setDoc(D('owner', p), { ...m, x: 1 }));
+    for (const u of ['guest', 'j1', 'j2', 'scorer', 'sup', 'new']) await no(setDoc(D(u, p), m));
+    await ok(setDoc(D('owner', p), m, { merge: true })); await no(setDoc(D('owner', p), { ...m, x: 1 }));
     for (const u of ['owner', 'admin', 'scorer', 'sup']) await ok(getDoc(D(u, p)));
     for (const u of ['guest', 'j2', 'new']) await no(getDoc(D(u, p)));
-    await root(db => updateDoc(doc(db, C), { competitionSettings: {} })); await ok(setDoc(D('scorer', p), m, { merge: true }));
 });
 test('replacing a judge: only seats without a mark, only unconfirmed scores, organiser or admin', async () => {
     await allMarks(['j2']);
@@ -255,8 +269,8 @@ test('a supervisor changes nothing else', async () => {
     await no(updateDoc(D('sup', C), { published: false })); await no(updateDoc(D('sup', S), { time: 1 })); await no(updateDoc(D('sup', P), { size: 3 })); await no(updateDoc(D('sup', `${BASE}/judges/j1`), { verified: true }));
 });
 test('scorers: no score writes in a digital competition, as before in a manual one', async () => {
-    const w = () => updateDoc(D('scorer', C), { allAthletes: athletes.map(a => ({ ...a, x: 1 })) });
-    await no(w()); await ok(updateDoc(D('scorer', C), { competitionState: { x: { live: null } } }));
+    const w = () => updateDoc(D('scorer', C), { allAthletes: scored(), lastEdit: EDIT({ by: 'scorer' }) });
+    await no(w()); await ok(updateDoc(D('scorer', C), { competitionState: { [cat]: { phase: 'comp1_scoring', live: null } }, lastEdit: { by: 'scorer', at: now(), group: cat } }));
     await root(db => updateDoc(doc(db, C), { competitionSettings: {} })); await ok(w());
 });
 test('a panel nobody has marked with can be removed; a used one stays', async () => {
