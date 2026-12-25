@@ -17,8 +17,8 @@ export const MAX = { difficulty: 380, combination: 160, execution: 440, original
 export const MAX_COUNT = 60; // far above any real routine; stops a stuck finger
 export const REQUIRED = { comp1: { a: 4, b: 6, c: 1 }, comp2: { a: 1, b: 6, c: 2 }, comp3: { a: 1, b: 6, c: 2 } };
 /** Best Player finals of a regular competition are stage comp2, so they use the Comp 2 set. */
-export const requiredFor = (stage) => ({ ...(REQUIRED[stage] || REQUIRED.comp1) });
-export const requiredIsFull = (r) => CLASSES.every(k => Number.isInteger(r?.[k]) && r[k] >= 0) && CLASSES.reduce((s, k) => s + r[k] * VALUE[k], 0) === MAX.difficulty;
+export const requiredFor = (stage, code) => { const r = rulesOf(code).REQUIRED; return { ...(r[stage] || r.comp1) }; };
+export const requiredIsFull = (r, code) => CLASSES.every(k => Number.isInteger(r?.[k]) && r[k] >= 0) && CLASSES.reduce((s, k) => s + r[k] * VALUE[k], 0) === rulesOf(code).MAX.difficulty;
 
 const item = (id, label, no, points, rule) => ({ id, label, no, points, rule });
 /** Order and labels as the judges see them. The ids are saved with each mark: never change or reuse one. */
@@ -57,7 +57,44 @@ export const COMBINATION = {
         item('r_elements', '18+ elements', 7, 20, 'Minimum 18 elements in one Set.')
     ]
 };
-const ITEM = Object.fromEntries(Object.values(COMBINATION).flat().map(i => [i.id, i]));
+
+/**
+ * The Old Code of Points (School Games): difficulty 3.40, combination 1.60, execution 5.00, no originality.
+ * It has no combination list for Hanging Mallakhamb. The element counts add up to 3.40 and the organiser can change them.
+ */
+const OLD_CODE = {
+    MAX: { difficulty: 340, combination: 160, execution: 500, originality: 0, total: 1000 },
+    REQUIRED: { comp1: { a: 4, b: 5, c: 1 }, comp2: { a: 1, b: 5, c: 2 }, comp3: { a: 1, b: 5, c: 2 } },
+    COMBINATION: {
+        P: [
+            item('op_full', 'Full pole used', 1, 10, 'All parts of the Pole should be properly utilized.'),
+            item('op_both_sides', 'Both Side Bs', 2, 20, "One Acrobatic element of 'B' part should be executed from both sides."),
+            item('op_combo_aab', 'Combination A-A-B', 3, 20, "Continuous 3 Acrobatic elements of which at least 1 should be 'B' part."),
+            item('op_vertical', 'Vertical hold', 4, 20, 'At least one Vertical Hold part.'),
+            item('op_horizontal', 'Horizontal hold', 5, 20, 'At least one Horizontal Hold part.'),
+            item('op_backbend', 'Back-bend hold', 6, 20, 'One Hold position demonstrating flexibility of back bone.'),
+            item('op_press', 'Press element', 7, 20, 'At least one Press Element.'),
+            item('op_transitions', '2 hold-to-hold transitions', 8, 20, 'At least two transitions from one hold position to another Hold position.'),
+            item('op_elements', '16+ elements', 9, 10, 'Minimum 16 elements in one Set.')
+        ],
+        R: [
+            item('or_foot_4m', '4 meters Foot', 1, 20, 'At least once the Rope should be held in legs at 4 Meters height.'),
+            item('or_flexibility', 'Forward + backward flexibility', 2, 20, 'At least 2 hold parts showing Forward and Backward flexibility.'),
+            item('or_holds', 'Vertical + horizontal hold', 3, 20, 'One Vertical and one Horizontal Hold part.'),
+            item('or_mount_b', 'Mount B', 4, 20, "At least 'B' part Mount."),
+            item('or_dismount_c', 'Dismount C', 5, 20, "'C' part Dismount."),
+            item('or_strength', 'Strength element', 6, 20, 'At least one Strength part.'),
+            item('or_elements', '18+ elements', 7, 20, 'Minimum 18 elements in one Set.'),
+            item('or_smooth', 'Smooth combination', 8, 20, 'Smooth and Homogeneous Combination.')
+        ]
+    }
+};
+/** The rules of one Code of Points. Anything but 'old' is the new one, so older panels and marks need no change. */
+export const rulesOf = (code) => code === 'old' ? OLD_CODE : { MAX, REQUIRED, COMBINATION };
+
+const ITEM = Object.fromEntries([COMBINATION, OLD_CODE.COMBINATION].flatMap(c => Object.values(c).flat()).map(i => [i.id, i]));
+/** One combination requirement by its id. */
+export const itemOf = (id) => ITEM[id];
 export const itemLabel = (id) => ITEM[id]?.label || id;
 
 export const toCents = (x) => Math.round(Number(x) * 100);
@@ -69,7 +106,7 @@ const round3 = (x) => Math.round((Number(x) || 0) * 1000) / 1000;
 // ---------------------------------------------------------------------
 /**
  * Difficulty. A higher element may fill a missing lower place (C→B, then B→A, then C→A) and
- * earns that place's value, so the part never passes 3.80.
+ * earns that place's value, so the part never passes its maximum (3.80, or 3.40 in the Old Code).
  * @returns {{points, need, spare, from}} from.b.c = how many Cs were used as a B.
  */
 export function difficulty(counts, required) {
@@ -82,17 +119,18 @@ export function difficulty(counts, required) {
     return { points: CLASSES.reduce((s, k) => s + (required[k] - need[k]) * VALUE[k], 0), need, spare, from };
 }
 
-export const combination = (code, ticks) => (COMBINATION[code] || []).reduce((s, i) => s + (ticks.includes(i.id) ? i.points : 0), 0);
+export const combination = (app, ticks, code) => (rulesOf(code).COMBINATION[app] || []).reduce((s, i) => s + (ticks.includes(i.id) ? i.points : 0), 0);
 
 /** A typed or dragged execution value, in range and on the nearest 0.05. */
-export const snapExecution = (cents) => Math.min(MAX.execution, Math.max(0, Math.round((Number(cents) || 0) / 5) * 5));
+export const snapExecution = (cents, code) => Math.min(rulesOf(code).MAX.execution, Math.max(0, Math.round((Number(cents) || 0) / 5) * 5));
 
 /** The full mark saved for one judge. Raw counts are kept, never the filled-in ones. */
-export function buildMark({ counts, ticks, execution, originality }, required, code) {
-    const kept = COMBINATION[code].map(i => i.id).filter(id => ticks.includes(id));
-    const d = difficulty(counts, required).points, c = combination(code, kept), o = originality ? MAX.originality : 0;
+export function buildMark({ counts, ticks, execution, originality }, required, app, code) {
+    const R = rulesOf(code), given = !!originality && R.MAX.originality > 0;
+    const kept = R.COMBINATION[app].map(i => i.id).filter(id => ticks.includes(id));
+    const d = difficulty(counts, required).points, c = combination(app, kept, code), o = given ? R.MAX.originality : 0;
     return {
-        counts: { a: counts.a, b: counts.b, c: counts.c }, ticks: kept, execution, originality: !!originality,
+        counts: { a: counts.a, b: counts.b, c: counts.c }, ticks: kept, execution, originality: given,
         difficulty: d, combination: c, total: d + c + execution + o
     };
 }

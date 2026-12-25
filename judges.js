@@ -199,12 +199,15 @@ async function saveRegistration(form) {
 // ---------------------------------------------------------------------
 const cap = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : 'Unknown';
 const isInv = (comp) => comp.competitionSettings?.type === 'invitational';
+/** Which Code of Points a competition is judged by. A missing value is the new one. */
+const codeOf = (comp) => comp.competitionSettings?.code === 'old' ? 'old' : 'new';
 export function categoryOf(comp, a, stage) {
     if (!isInv(comp)) return `${a.agegroup} / ${a.gender}`;
     return stage === 'comp2' ? `Best Player - ${a.gender}` : `${a.agegroup} / ${a.gender} / ${cap(a.apparatus)}`;
 }
 /** competitionState entry that holds this stage's lock and "now performing". */
-const stateKey = (comp, category, stage) => isInv(comp) || stage === 'comp1' ? category : `${category} (${STAGE[stage]})`;
+// Best Player finals keep their own category; every Comp 3, invitational ones too, has a " (Comp 3)" entry.
+const stateKey = (comp, category, stage) => stage === 'comp1' || (isInv(comp) && stage === 'comp2') ? category : `${category} (${STAGE[stage]})`;
 export function isStageLocked(comp, category, stage) {
     const st = comp.competitionState?.[stateKey(comp, category, stage)];
     if (!st) return false;
@@ -213,14 +216,14 @@ export function isStageLocked(comp, category, stage) {
 function stagesOf(comp, category) {
     if (category.startsWith('Best Player')) return ['comp2'];
     const s = comp.competitionSettings || {};
-    return isInv(comp) ? ['comp1'] : ['comp1', s.runComp2 && 'comp2', s.runComp3 && 'comp3'].filter(Boolean);
+    return isInv(comp) ? ['comp1', s.runComp3 && 'comp3'].filter(Boolean) : ['comp1', s.runComp2 && 'comp2', s.runComp3 && 'comp3'].filter(Boolean);
 }
 function appsOf(comp, category) {
     if (category.startsWith('Best Player')) return ['P', 'R', 'H'];
     if (isInv(comp)) return [Object.keys(APP).find(k => category.endsWith(` / ${APP[k]}`))].filter(Boolean);
     const s = comp.competitionSettings || {}, g = (s.groups || s.registrationConfig?.groups || []).find(x => Accounts.groupKeyOf(x) === category);
-    if (g) return ['P', 'R', 'H'].filter(k => g[k.toLowerCase()]);
-    return ['P', 'R', ...((comp.allAthletes || []).some(a => categoryOf(comp, a, 'comp1') === category && ctx.hanging(a, s)) ? ['H'] : [])];
+    if (g) return ['P', 'R', 'H'].filter(k => g[k.toLowerCase()] && J.rulesOf(codeOf(comp)).COMBINATION[k]);
+    return ['P', 'R', ...((comp.allAthletes || []).some(a => categoryOf(comp, a, 'comp1') === category && ctx.hanging(a, s)) && codeOf(comp) === 'new' ? ['H'] : [])];
 }
 function athletesOf(comp, category, stage, app) {
     const all = comp.allAthletes || [], q = comp.competitionState?.[stateKey(comp, category, stage)]?.qualifiers || {};
@@ -256,7 +259,7 @@ async function sendMark(x) {
         const j = (await tx.get(scoreRef(x.c, x.s))).data();
         const pRef = ref('competitions', x.c, 'panels', j.panelId), p = (await tx.get(pRef)).data();
         if (!p?.marked) tx.update(pRef, { marked: true });
-        tx.set(mine, { ...J.buildMark(x, j.required, j.apparatus), judgeUid: uid(), competitionId: x.c, scoreId: x.s, at: serverTimestamp() });
+        tx.set(mine, { ...J.buildMark(x, j.required, j.apparatus, j.code), judgeUid: uid(), competitionId: x.c, scoreId: x.s, at: serverTimestamp() });
     });
 }
 async function sendChange(x) {
@@ -265,7 +268,7 @@ async function sendChange(x) {
         const j = (await tx.get(scoreRef(x.c, x.s))).data();
         if (!j.panelSeenAt) throw { code: 'not-yet' };
         if ((await tx.get(cRef).catch(() => null))?.exists()) return;
-        tx.set(cRef, { judgeUid: uid(), superiorUid: j.superiorUid, kind: 'request', status: 'pending', old: x.old, mark: J.buildMark(x, j.required, j.apparatus), reason: x.reason, afterSeen: false, at: serverTimestamp(), competitionId: x.c, scoreId: x.s });
+        tx.set(cRef, { judgeUid: uid(), superiorUid: j.superiorUid, kind: 'request', status: 'pending', old: x.old, mark: J.buildMark(x, j.required, j.apparatus, j.code), reason: x.reason, afterSeen: false, at: serverTimestamp(), competitionId: x.c, scoreId: x.s });
     });
 }
 export async function flush() {
@@ -350,7 +353,9 @@ const comps1 = (comp) => `<p class="jd-comp">${esc(comp.name)}</p>`;
 const EMPTY = () => ({ counts: { a: 0, b: 0, c: 0 }, ticks: [], execution: 0, originality: false });
 const pick = (m) => ({ counts: { ...m.counts }, ticks: [...m.ticks], execution: m.execution, originality: m.originality });
 const scoreSub = (s) => `${catTitle(s.category)} · ${APP[s.apparatus]} · ${STAGE[s.stage]}`;
-const breakdown = (m) => `D ${pts(m.difficulty)} · C ${pts(m.combination)} · E ${pts(m.execution)} · O ${pts(m.originality ? 20 : 0)}`;
+const breakdown = (m, s) => `D ${pts(m.difficulty)} · C ${pts(m.combination)} · E ${pts(m.execution)}${hasOrig(s) ? ` · O ${pts(m.originality ? 20 : 0)}` : ''}`;
+/** The Old Code of Points has no originality. */
+const hasOrig = (s) => J.rulesOf(s?.code).MAX.originality > 0;
 
 function slip(c, id) {
     const comp = watchComp(c), s = watchScore(c, id);
@@ -377,40 +382,40 @@ function slip(c, id) {
     keep(`${head(s.athleteName, scoreSub(s), `You: ${seat}`, '')}${msg ? `<p class="jd-msg ${mine && !pending && !view.editing && !wants?.send ? 'jd-msg--ok' : ''}" role="status">${msg}</p>` : ''}${slipHtml(s, view.d, locked)}`,
         `<div class="jd-tot" id="jd-tot">${totHtml(s, view.d)}</div>${view.editing ? '<button class="om-btn om-btn--ghost" data-act="cancel-edit">Cancel</button>' : ''}<button class="om-btn om-btn--primary jd-go" data-act="${bar[1]}" ${bar[2]}>${bar[0]}</button>`);
 }
-const totHtml = (s, d) => { const m = J.buildMark(d, s.required, s.apparatus); return `<div>${pts(m.total)}</div><small>${breakdown(m)}</small>`; };
+const totHtml = (s, d) => { const m = J.buildMark(d, s.required, s.apparatus, s.code); return `<div>${pts(m.total)}</div><small>${breakdown(m, s)}</small>`; };
 function slipHtml(s, d, locked) {
-    const r = s.required, F = J.difficulty(d.counts, r), dis = locked ? 'disabled' : '', L = (k) => k.toUpperCase();
+    const r = s.required, R = J.rulesOf(s.code), max = R.MAX, F = J.difficulty(d.counts, r), dis = locked ? 'disabled' : '', L = (k) => k.toUpperCase();
     const fillMsg = (k) => {
         const used = ['a', 'b'].filter(t => F.from[t][k]).map(t => `${F.from[t][k]} used as ${L(t)}`), got = F.from[k] ? ['b', 'c'].filter(f => F.from[k][f]).map(f => `${F.from[k][f]} from ${L(f)}`) : [];
         return [...used, ...got].join(', ') || (F.spare[k] ? `+${F.spare[k]} not scored` : '');
     };
     const tick = (on, id, label, v, big) => `<button class="jd-tick ${big ? 'jd-tick--big' : ''}" ${big ? 'data-act="orig"' : `data-tick="${id}"`} data-f="t-${id}" aria-pressed="${on}" ${dis}><i>${on ? '✓' : ''}</i><span>${esc(label)}</span><small>${pts(v)}</small></button>`;
     return `${card(`<div class="jd-cnt">${J.CLASSES.map(k => `<div class="jd-c ${F.need[k] ? '' : 'is-full'}"><div class="jd-c__l"><b>${L(k)}</b> · ${pts(J.VALUE[k])}</div><div class="jd-c__n" aria-live="polite">${d.counts[k]}<i> / ${r[k]}</i></div><div class="jd-c__m">${fillMsg(k)}</div>
-            <div class="jd-c__b"><button data-count="${k}" data-by="-1" data-f="${k}-" aria-label="Remove one ${L(k)}" ${dis}>−</button><button data-count="${k}" data-by="1" data-f="${k}+" aria-label="Add one ${L(k)}" ${dis}>+</button></div></div>`).join('')}</div>`, 'Difficulty', `${pts(F.points)} <i>/ 3.80</i>`)}
-        ${card(`<div class="jd-ticks">${J.COMBINATION[s.apparatus].map(i => tick(d.ticks.includes(i.id), i.id, i.label, i.points)).join('')}</div>`, 'Combination <button class="jd-info" data-act="rules" aria-label="Show the combination rules">Rules</button>', `${pts(J.combination(s.apparatus, d.ticks))} <i>/ 1.60</i>`)}
-        ${card(`<div class="jd-exe"><label for="jd-ei">Execution</label><span><input id="jd-ei" data-f="ei" inputmode="decimal" autocomplete="off" value="${pts(d.execution)}" ${dis}> <i>/ 4.40</i></span></div><input id="jd-er" data-f="er" type="range" min="0" max="440" step="5" value="${d.execution}" aria-label="Execution slider" ${dis}>`)}
-        ${tick(d.originality, 'orig', 'Originality', J.MAX.originality, true)}`;
+            <div class="jd-c__b"><button data-count="${k}" data-by="-1" data-f="${k}-" aria-label="Remove one ${L(k)}" ${dis}>−</button><button data-count="${k}" data-by="1" data-f="${k}+" aria-label="Add one ${L(k)}" ${dis}>+</button></div></div>`).join('')}</div>`, 'Difficulty', `${pts(F.points)} <i>/ ${pts(max.difficulty)}</i>`)}
+        ${card(`<div class="jd-ticks">${R.COMBINATION[s.apparatus].map(i => tick(d.ticks.includes(i.id), i.id, i.label, i.points)).join('')}</div>`, 'Combination <button class="jd-info" data-act="rules" aria-label="Show the combination rules">Rules</button>', `${pts(J.combination(s.apparatus, d.ticks, s.code))} <i>/ ${pts(max.combination)}</i>`)}
+        ${card(`<div class="jd-exe"><label for="jd-ei">Execution</label><span><input id="jd-ei" data-f="ei" inputmode="decimal" autocomplete="off" value="${pts(d.execution)}" ${dis}> <i>/ ${pts(max.execution)}</i></span></div><input id="jd-er" data-f="er" type="range" min="0" max="${max.execution}" step="5" value="${d.execution}" aria-label="Execution slider" ${dis}>`)}
+        ${hasOrig(s) ? tick(d.originality, 'orig', 'Originality', max.originality, true) : ''}`;
 }
 function saveDraft() {
     const [, c, id] = route, s = live[`score:${c}/${id}`];
     if (!view.editing) box.set('mark', c, id, { ...view.d, name: s.athleteName });
 }
 const curScore = () => live[`score:${route[1]}/${route[2]}`];
-const fourParts = (m) => `<div class="jd-parts">${line('Difficulty', pts(m.difficulty))}${line('Combination', pts(m.combination))}${line('Execution', pts(m.execution))}${line('Originality', pts(m.originality ? 20 : 0))}${line('Total', pts(m.total), 'jd-line--big')}</div>`;
+const fourParts = (m, s) => `<div class="jd-parts">${line('Difficulty', pts(m.difficulty))}${line('Combination', pts(m.combination))}${line('Execution', pts(m.execution))}${hasOrig(s) ? line('Originality', pts(m.originality ? 20 : 0)) : ''}${line('Total', pts(m.total), 'jd-line--big')}</div>`;
 
 async function submitMark() {
-    const [, c, id] = route, s = curScore(), m = J.buildMark(view.d, s.required, s.apparatus);
-    const ok = await sheet(`Submit marks for ${s.athleteName}?`, fourParts(m) + note('You cannot edit it afterwards. You can ask for a change.'), [['cancel', 'Go back'], ['ok', 'Submit', 'primary']]);
+    const [, c, id] = route, s = curScore(), m = J.buildMark(view.d, s.required, s.apparatus, s.code);
+    const ok = await sheet(`Submit marks for ${s.athleteName}?`, fourParts(m, s) + note('You cannot edit it afterwards. You can ask for a change.'), [['cancel', 'Go back'], ['ok', 'Submit', 'primary']]);
     if (!ok) return;
     box.set('mark', c, id, { ...view.d, name: s.athleteName, send: true });
     render(); flush();
 }
 async function sendEdit() {
     const [, c, id] = route, s = curScore(), own = s.superiorUid === uid(), mine = live[`mark:${c}/${id}`];
-    const changes = live[`changes:${c}/${id}`] || live[`myasks:${c}/${id}`] || [], old = J.effectiveMark(mine, changes), m = J.buildMark(view.d, s.required, s.apparatus);
+    const changes = live[`changes:${c}/${id}`] || live[`myasks:${c}/${id}`] || [], old = J.effectiveMark(mine, changes), m = J.buildMark(view.d, s.required, s.apparatus, s.code);
     if (JSON.stringify(pick(old)) === JSON.stringify(pick(m))) return say('Nothing is different from your current mark.', 'error');
     if (own && s.status === 'confirmed' && isStageLocked(live[`comp:${c}`], s.category, s.stage)) return say('This category is locked. The admin has to unlock it first.', 'error');
-    const res = await sheet(own ? 'Change your marks?' : 'Ask for a change?', `${beforeAfter(old, m)}<label class="jd-field">Reason${own ? ' (optional)' : ''}<textarea class="om-input" name="reason" maxlength="500" rows="2"></textarea></label>${note(own ? 'This applies at once and is recorded with your first mark.' : 'The Superior Judge approves or rejects it. Your first mark stays on record.')}`, [['cancel', 'Go back'], ['ok', own ? 'Change my marks' : 'Send request', 'primary']]);
+    const res = await sheet(own ? 'Change your marks?' : 'Ask for a change?', `${beforeAfter(old, m, s)}<label class="jd-field">Reason${own ? ' (optional)' : ''}<textarea class="om-input" name="reason" maxlength="500" rows="2"></textarea></label>${note(own ? 'This applies at once and is recorded with your first mark.' : 'The Superior Judge approves or rejects it. Your first mark stays on record.')}`, [['cancel', 'Go back'], ['ok', own ? 'Change my marks' : 'Send request', 'primary']]);
     if (!res) return;
     if (!own && res.values.reason.length < 3) return say('Write a short reason.', 'error');
     if (own) {
@@ -423,8 +428,8 @@ async function sendEdit() {
     render();
 }
 const bare = ({ counts, ticks, execution, originality, difficulty, combination, total }) => ({ counts, ticks, execution, originality, difficulty, combination, total });
-function beforeAfter(a, b) {
-    const abc = (m) => J.CLASSES.map(k => m.counts[k]).join('/'), rows = [['A/B/C', abc(a), abc(b)], ['Difficulty', pts(a.difficulty), pts(b.difficulty)], ['Combination', pts(a.combination), pts(b.combination)], ['Execution', pts(a.execution), pts(b.execution)], ['Originality', pts(a.originality ? 20 : 0), pts(b.originality ? 20 : 0)], ['Total', pts(a.total), pts(b.total)]];
+function beforeAfter(a, b, s) {
+    const abc = (m) => J.CLASSES.map(k => m.counts[k]).join('/'), rows = [['A/B/C', abc(a), abc(b)], ['Difficulty', pts(a.difficulty), pts(b.difficulty)], ['Combination', pts(a.combination), pts(b.combination)], ['Execution', pts(a.execution), pts(b.execution)], ...(hasOrig(s) ? [['Originality', pts(a.originality ? 20 : 0), pts(b.originality ? 20 : 0)]] : []), ['Total', pts(a.total), pts(b.total)]];
     const items = [...b.ticks.filter(t => !a.ticks.includes(t)).map(t => `+ ${J.itemLabel(t)}`), ...a.ticks.filter(t => !b.ticks.includes(t)).map(t => `− ${J.itemLabel(t)}`)];
     return `<table class="jd-table"><thead><tr><th></th><th>Before</th><th>After</th></tr></thead><tbody>${rows.map(([t, x, y]) => `<tr><td>${t}</td><td>${x}</td><td>${x === y ? y : `<b>${y}</b>`}</td></tr>`).join('')}</tbody></table>${items.length ? note(esc(items.join(', '))) : ''}`;
 }
@@ -450,10 +455,10 @@ function marksTable(s, marks, changes, withFlags) {
     const now = effective(s, marks, changes), all = now.every(Boolean), far = withFlags && all ? J.computeFlags(s.seats, marks, changes).filter(f => f.type === 'far').map(f => f.judgeUid) : [];
     const most = (list) => { const n = {}; list.forEach(x => { n[x] = (n[x] || 0) + 1; }); return Object.keys(n).sort((x, y) => n[y] - n[x])[0]; };
     const abc = now.map(m => m && J.CLASSES.map(k => m.counts[k]).join('/')), usual = most(abc.filter(Boolean)), box10 = most(now.filter(Boolean).map(m => [...m.ticks].sort().join()));
-    return `<div class="jd-scroll"><table class="jd-table jd-marks"><thead><tr><th>Judge</th><th>A/B/C</th><th>Diff.</th><th>Comb.</th><th>Exec.</th><th>Orig.</th><th>Total</th></tr></thead><tbody>${J.SEATS(s.size).map((seat, i) => {
+    return `<div class="jd-scroll"><table class="jd-table jd-marks"><thead><tr><th>Judge</th><th>A/B/C</th><th>Diff.</th><th>Comb.</th><th>Exec.</th>${hasOrig(s) ? '<th>Orig.</th>' : ''}<th>Total</th></tr></thead><tbody>${J.SEATS(s.size).map((seat, i) => {
         const m = now[i], id = s.seats[seat], mark = (v, on, cls = '') => withFlags && on ? `<span class="jd-mk ${cls}">${v}</span>` : v;
         const name = `${seat}${id === uid() ? ' (you)' : seat === 'J1' ? ' Sup.' : ''}<small>${esc(s.names?.[seat] || '')}</small>`;
-        return m ? `<tr><td>${name}</td><td>${mark(abc[i], abc[i] !== usual)}</td><td>${pts(m.difficulty)}</td><td>${mark(pts(m.combination), [...m.ticks].sort().join() !== box10)}</td><td>${pts(m.execution)}</td><td>${m.originality ? '0.20' : '–'}</td><td><b>${mark(pts(m.total), far.includes(id), 'jd-mk--far')}</b></td></tr>` : `<tr><td>${name}</td><td colspan="6" class="jd-wait">Waiting</td></tr>`;
+        return m ? `<tr><td>${name}</td><td>${mark(abc[i], abc[i] !== usual)}</td><td>${pts(m.difficulty)}</td><td>${mark(pts(m.combination), [...m.ticks].sort().join() !== box10)}</td><td>${pts(m.execution)}</td>${hasOrig(s) ? `<td>${m.originality ? '0.20' : '–'}</td>` : ''}<td><b>${mark(pts(m.total), far.includes(id), 'jd-mk--far')}</b></td></tr>` : `<tr><td>${name}</td><td colspan="${hasOrig(s) ? 6 : 5}" class="jd-wait">Waiting</td></tr>`;
     }).join('')}</tbody></table></div>`;
 }
 function calcCards(s, marks, changes, { base: showBase = false, other = 0 } = {}) {
@@ -568,11 +573,11 @@ export async function openScore(comp, athlete, stage, app, quiet = false) {
         if (s.exists()) return id;
         const panel = panelFor(docs(await getDocs(col('competitions', c, 'panels'))), category, stage, app);
         if (!panel) { say(`No judges assigned to ${Accounts.groupTitle(category)}, ${STAGE[stage]} yet. The organiser does that under "Judges".`, 'error'); return null; }
-        const { seats, names, clubs, judgeUids, superiorUid, size, required } = panel;
+        const { seats, names, clubs, judgeUids, superiorUid, size, required, code } = panel;
         await setDoc(scoreRef(c, id), {
             competitionId: c, competitionName: comp.name || '', competitionDate: startOf(comp), panelId: panel.id, athleteId: String(athlete.id), athleteName: athlete.name || '', team: athlete.team || '',
             district: athlete.district || '', state: athlete.state || '', gender: athlete.gender || '', agegroup: athlete.agegroup || '', category, stage, apparatus: app,
-            seats, names, clubs, judgeUids, superiorUid, size, required, time: null, timeAt: null, status: 'open', openedAt: serverTimestamp(), openedBy: uid()
+            seats, names, clubs, judgeUids, superiorUid, size, required, ...(code ? { code } : {}), time: null, timeAt: null, status: 'open', openedAt: serverTimestamp(), openedBy: uid()
         });
         return id;
     } catch (e) { if (!quiet || e.code !== 'permission-denied') failed(e, 'This athlete was not opened for the judges.'); return null; }
@@ -644,11 +649,11 @@ function assign(c) {
             return `<button class="jd-row" data-cat="${esc(k)}"><span><strong>${catTitle(k)}</strong><small>${label}</small></span><span class="jd-chip jd-chip--${st.every(x => mine.some(p => p.stage === x)) ? 'ok' : 'todo'}">${st.every(x => mine.some(p => p.stage === x)) ? 'Set' : 'To do'}</span></button>`;
         }).join('') || note('Add athletes or categories first.'))}${note(`${judges.length} registered judge${judges.length === 1 ? '' : 's'}. A judge registers from the home page with "Register as a judge".`)}`);
     }
-    const stages = stagesOf(comp, cat), stage = stages.includes(view.stage) ? view.stage : stages[0], apps = appsOf(comp, cat), perApp = view.perApp ?? panels.some(p => p.category === cat && p.stage === stage && p.apparatus !== 'ALL');
+    const code = codeOf(comp), most = pts(J.rulesOf(code).MAX.difficulty), stages = stagesOf(comp, cat), stage = stages.includes(view.stage) ? view.stage : stages[0], apps = appsOf(comp, cat), perApp = view.perApp ?? panels.some(p => p.category === cat && p.stage === stage && p.apparatus !== 'ALL');
     const app = perApp && apps.length > 1 ? (apps.includes(view.app) ? view.app : apps[0]) : 'ALL', key = [cat, stage, app].join('|');
     const have = panels.find(p => p.id === panelIdOf(stage, app, cat)), all = panels.find(p => p.id === panelIdOf(stage, 'ALL', cat)), first = panelFor(panels, cat, 'comp1', app === 'ALL' ? apps[0] : app), from = have || all || (stage !== 'comp1' && first);
-    if (view.key !== key) { view.key = key; view.p = { size: from?.size || 5, seats: { ...(from?.seats || {}) }, required: { ...(have?.required || (all && all.stage === stage ? all.required : J.requiredFor(stage))) } }; view.find = {}; }
-    const P = view.p, by = Object.fromEntries(judges.map(j => [j.uid, j])), full = J.requiredIsFull(P.required);
+    if (view.key !== key) { view.key = key; view.p = { size: from?.size || 5, seats: { ...(from?.seats || {}) }, required: { ...(have?.required || (all && all.stage === stage ? all.required : J.requiredFor(stage, code))) } }; view.find = {}; }
+    const P = view.p, by = Object.fromEntries(judges.map(j => [j.uid, j])), full = J.requiredIsFull(P.required, code);
     const seg = (items, cur, attr) => `<div class="jd-seg">${items.map(([v, t]) => `<button ${attr}="${v}" aria-pressed="${String(v) === String(cur)}">${t}</button>`).join('')}</div>`;
     const person = (j) => `<strong>${esc(j.name)}</strong>${j.verified ? ' <span class="jd-ok">Verified</span>' : ''}<small>${esc([j.club, j.district, j.state].filter(Boolean).join(' · '))}</small>`;
     keep(`<button class="jd-back" data-cat="">← All categories</button>${head(Accounts.groupTitle(cat), 'J1 is always the Superior Judge.', '', null)}
@@ -661,19 +666,19 @@ function assign(c) {
             const hits = q.length < 2 ? [] : judges.filter(x => !taken.includes(x.uid) && [x.name, x.club, x.district, x.state].some(v => String(v || '').toLowerCase().includes(q))).slice(0, 6);
             return `<div class="jd-place"><b>${seat}${seat === 'J1' ? '<small>Superior</small>' : ''}</b>${j ? `<div>${person(j)}</div><button class="om-btn om-btn--ghost om-btn--sm" data-clear="${seat}" aria-label="Remove ${esc(j.name)} from ${seat}">Change</button>` : `<div class="jd-find"><input class="om-input" data-f="find-${seat}" data-find="${seat}" placeholder="Search name, club or district" aria-label="Search a judge for ${seat}" autocomplete="off" value="${esc(view.find[seat] || '')}">${hits.map(x => `<button class="jd-hit" data-seat="${seat}" data-uid="${x.uid}">${person(x)}</button>`).join('')}${q.length >= 2 && !hits.length ? note('Nobody found.') : ''}</div>`}</div>`;
         }).join(''))}
-        ${card(`<div class="jd-req">${J.CLASSES.map(k => `<label class="jd-field">${k.toUpperCase()} (${pts(J.VALUE[k])})<input class="om-input" type="number" min="0" max="19" data-f="r-${k}" data-req="${k}" value="${P.required[k]}" ${have?.marked ? 'disabled' : ''}></label>`).join('')}</div>${note(have?.marked ? 'Fixed, because a judge has already submitted a mark.' : full ? 'These add up to 3.80. Fixed after the first mark.' : '<span class="jd-bad">These must add up to 3.80.</span>')}`, 'Required elements')}`,
+        ${card(`<div class="jd-req">${J.CLASSES.map(k => `<label class="jd-field">${k.toUpperCase()} (${pts(J.VALUE[k])})<input class="om-input" type="number" min="0" max="19" data-f="r-${k}" data-req="${k}" value="${P.required[k]}" ${have?.marked ? 'disabled' : ''}></label>`).join('')}</div>${note(have?.marked ? 'Fixed, because a judge has already submitted a mark.' : full ? `These add up to ${most}. Fixed after the first mark.` : `<span class="jd-bad">These must add up to ${most}.</span>`)}`, 'Required elements')}`,
         `<div class="jd-tot"><small>${have ? 'A replacement counts only for athletes that judge has not marked yet.' : 'Not saved yet'}</small></div><button class="om-btn om-btn--primary jd-go" data-act="save-panel" ${J.SEATS(P.size).every(x => by[P.seats[x]]) && full && !view.busy ? '' : 'disabled'}>Save panel</button>`);
 }
 async function savePanel() {
     const [, c] = route, comp = live[`comp:${c}`], panels = live[`panelsOf:${c}`], by = Object.fromEntries(live.judges.map(j => [j.uid, j])), [category, stage, apparatus] = view.key.split('|'), P = view.p;
     const seats = Object.fromEntries(J.SEATS(P.size).map(s => [s, P.seats[s]])), of = (f) => Object.fromEntries(J.SEATS(P.size).map(s => [s, by[seats[s]][f] || '']));
-    const make = (st, required, marked) => ({ competitionId: c, category, stage: st, apparatus, seats, names: of('name'), clubs: of('club'), judgeUids: Object.values(seats), superiorUid: seats.J1, size: P.size, required: { a: +required.a, b: +required.b, c: +required.c }, marked, updatedAt: serverTimestamp(), updatedBy: uid() });
+    const make = (st, required, marked) => ({ competitionId: c, category, stage: st, apparatus, seats, names: of('name'), clubs: of('club'), judgeUids: Object.values(seats), superiorUid: seats.J1, size: P.size, required: { a: +required.a, b: +required.b, c: +required.c }, ...(codeOf(comp) === 'old' ? { code: 'old' } : {}), marked, updatedAt: serverTimestamp(), updatedBy: uid() });
     view.busy = true; render();
     try {
         const saved = [], put = async (st, required) => { const id = panelIdOf(st, apparatus, category), old = panels.find(p => p.id === id), p = make(st, old?.marked ? old.required : required, !!old?.marked); await setDoc(ref('competitions', c, 'panels', id), p); saved.push({ id, ...p }); };
         await put(stage, P.required);
         // Comp 2 and Comp 3 start with a copy of the Comp 1 panel.
-        if (stage === 'comp1') for (const st of stagesOf(comp, category).slice(1)) if (!panels.some(p => p.category === category && p.stage === st && (p.apparatus === apparatus || p.apparatus === 'ALL'))) await put(st, J.requiredFor(st));
+        if (stage === 'comp1') for (const st of stagesOf(comp, category).slice(1)) if (!panels.some(p => p.category === category && p.stage === st && (p.apparatus === apparatus || p.apparatus === 'ALL'))) await put(st, J.requiredFor(st, codeOf(comp)));
         const scores = docs(await getDocs(col('competitions', c, 'judging')));
         const superiors = new Set([...panels.filter(p => !saved.some(s => s.id === p.id)), ...saved, ...scores].map(x => x.superiorUid));
         let moved = 0, left = 0;
@@ -738,7 +743,7 @@ export function formCheck(marks, showBase) {
 let pressed = false;
 function bindLongPress(p) {
     let t;
-    const rule = (el) => { const i = Object.values(J.COMBINATION).flat().find(x => x.id === el.dataset.tick); if (i) sheet(i.label, note(`${esc(i.rule)} (No. ${i.no}, ${pts(i.points)})`)); };
+    const rule = (el) => { const i = J.itemOf(el.dataset.tick); if (i) sheet(i.label, note(`${esc(i.rule)} (No. ${i.no}, ${pts(i.points)})`)); };
     p.addEventListener('pointerdown', e => { const b = e.target.closest('[data-tick]'); pressed = false; clearTimeout(t); if (b) t = setTimeout(() => { pressed = true; rule(b); }, 550); });
     ['pointerup', 'pointercancel', 'pointerleave', 'pointermove'].forEach(n => p.addEventListener(n, e => { if (n !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 6) clearTimeout(t); }));
     p.addEventListener('contextmenu', e => { if (e.target.closest('[data-tick]')) e.preventDefault(); });
@@ -759,7 +764,7 @@ async function onClick(e) {
     if (d.seat) { view.p.seats[d.seat] = d.uid; view.find[d.seat] = ''; return render(); }
     if (d.decide) {
         const s = curScore(), x = (live[`changes:${c}/${id}`] || []).find(y => y.id === d.id);
-        const ok = await sheet(d.decide === 'approved' ? 'Approve this change?' : 'Reject this change?', beforeAfter(x.old, x.mark) + (d.decide === 'approved' && s.status === 'confirmed' ? note('The public score is worked out again at once.') : ''), [['cancel', 'Go back'], ['ok', d.decide === 'approved' ? 'Approve' : 'Reject', 'primary']]);
+        const ok = await sheet(d.decide === 'approved' ? 'Approve this change?' : 'Reject this change?', beforeAfter(x.old, x.mark, s) + (d.decide === 'approved' && s.status === 'confirmed' ? note('The public score is worked out again at once.') : ''), [['cancel', 'Go back'], ['ok', d.decide === 'approved' ? 'Approve' : 'Reject', 'primary']]);
         if (!ok) return;
         try { await publish(c, id, { decide: { id: d.id, status: d.decide } }); say(d.decide === 'approved' ? 'Approved.' : 'Rejected.'); } catch (err) { failed(err, 'Your decision was not saved.'); }
         return;
@@ -774,7 +779,7 @@ async function onClick(e) {
         case 'exit': return ctx.leave();
         case 'to-comp': return ctx.openComp(c);
         case 'orig': view.d.originality = !view.d.originality; return edited();
-        case 'rules': return void sheet('Combination rules', J.COMBINATION[curScore().apparatus].map(i => `<p><b>${esc(i.label)}</b> (${pts(i.points)})<br>${esc(i.rule)}</p>`).join(''));
+        case 'rules': return void sheet('Combination rules', J.rulesOf(curScore().code).COMBINATION[curScore().apparatus].map(i => `<p><b>${esc(i.label)}</b> (${pts(i.points)})<br>${esc(i.rule)}</p>`).join(''));
         case 'submit': return submitMark();
         case 'edit': { const ch = live[`changes:${c}/${id}`] || live[`myasks:${c}/${id}`] || []; view.d = pick(J.effectiveMark(live[`mark:${c}/${id}`], ch)); view.editing = true; window.scrollTo(0, 0); return render(); }
         case 'cancel-edit': view.editing = false; view.d = null; return render();
@@ -788,14 +793,14 @@ async function onClick(e) {
 }
 function onInput(e) {
     const t = e.target, d = t.dataset;
-    if (t.id === 'jd-er') { view.d.execution = J.snapExecution(t.value); $('#jd-ei').value = pts(view.d.execution); $('#jd-tot').innerHTML = totHtml(curScore(), view.d); saveDraft(); }
+    if (t.id === 'jd-er') { view.d.execution = J.snapExecution(t.value, curScore().code); $('#jd-ei').value = pts(view.d.execution); $('#jd-tot').innerHTML = totHtml(curScore(), view.d); saveDraft(); }
     else if (d.find) { view.find[d.find] = t.value; render(); }
     else if (d.oreason !== undefined) view.oreason = t.value;
     else Stats.input(t);
 }
 function onChange(e) {
     const t = e.target, d = t.dataset;
-    if (t.id === 'jd-ei') { view.d.execution = J.snapExecution(J.toCents(parseFloat(t.value.replace(',', '.')))); t.value = pts(view.d.execution); edited(); }
+    if (t.id === 'jd-ei') { view.d.execution = J.snapExecution(J.toCents(parseFloat(t.value.replace(',', '.'))), curScore().code); t.value = pts(view.d.execution); edited(); }
     else if (d.other !== undefined) { const v = J.toCents(parseFloat(t.value.replace(',', '.'))); view.other = Math.min(1000, Math.max(0, v || 0)); t.value = pts(view.other); render(); }
     else if (d.pick) { view[d.pick] = t.value; if (d.pick === 'comp') view.key = null; render(); }
     else if (d.req) { view.p.required[d.req] = Math.max(0, Math.round(Number(t.value) || 0)); render(); }

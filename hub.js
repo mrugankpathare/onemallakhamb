@@ -1,6 +1,6 @@
 // hub.js — the public "hub" layer of OneMallakhamb:
 //   • role desks on the home page (player, club, district/state/national body, admin)
-//   • latest podiums + season medal table built from live competition data
+//   • latest podiums built from live competition data
 //   • jurisdiction view for official bodies (players, clubs, competitions, entries)
 //   • big-screen live display for venues / projectors
 // All numbers come from Accounts.groupStandings(), the same ranking engine as the
@@ -83,7 +83,7 @@ export function inJurisdiction(comp, profile, r = profile?.role) {
 }
 
 const visibleComps = () => (ctx.getCompetitions() || []).filter(c => !c.isArchived && c.id !== 'global_settings');
-// Medals and podiums are public: they count the same published competitions for everyone, admin included.
+// Podiums are public: they show the same published competitions for everyone, admin included.
 const publicComps = () => visibleComps().filter(c => c.published);
 
 // Standings are recomputed only when a competition snapshot object changes.
@@ -104,7 +104,6 @@ export function renderHub() {
     if (!ctx) return;
     renderDesk();
     renderPodiums();
-    renderMedalTable();
     const how = document.getElementById('om-howto');
     if (how) how.classList.toggle('hidden', !!ctx.getUser());
 }
@@ -245,72 +244,6 @@ function renderPodiums() {
         ${st.length > 9 ? `<button class="om-link mt-3" ${openAttr(comp.id)}>+ ${st.length - 9} more categories →</button>` : ''}`;
 }
 
-// --- Season medal table --------------------------------------------------
-// A sports season runs September to August and is named like "2026-27".
-const SEASON_START_MONTH = 9;
-export function seasonOf(date) {
-    const m = /^(\d{4})-(\d{2})/.exec(String(date || ''));
-    if (!m) return '';
-    const y = Number(m[1]) - (Number(m[2]) < SEASON_START_MONTH ? 1 : 0);
-    return `${y}-${String((y + 1) % 100).padStart(2, '0')}`;
-}
-let medalYear = null;   // season label, or 'all'
-let medalOpen = null, medalAll = false; // club whose medals are listed; whether every club shows
-const MEDALS = ['gold', 'silver', 'bronze'];
-export function medalTable(season) {
-    const clubs = new Map();
-    publicComps().filter(c => !season || seasonOf(startOf(c)) === season).forEach(comp => {
-        standingsOf(comp).filter(b => b.final).forEach(b => b.rows.forEach(r => {
-            if (r.rank > 3) return;
-            const club = clubOf(r.a.team);
-            if (!club) return;
-            // Same club typed differently across events ("SAMTA KRIDA BHAVAN", "Samta Krida Bhavan,") counts once.
-            const key = club.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-            if (!clubs.has(key)) clubs.set(key, { key, club, gold: 0, silver: 0, bronze: 0, comps: new Set(), won: [] });
-            const row = clubs.get(key);
-            if (row.club === row.club.toUpperCase() && club !== club.toUpperCase()) row.club = club; // prefer normal casing
-            row[['gold', 'silver', 'bronze'][r.rank - 1]]++;
-            row.comps.add(comp.id);
-            row.won.push({ rank: r.rank, name: r.a.name, group: Accounts.groupTitle(b.group).replaceAll(' / ', ' '), event: eventLabel(b), comp: comp.name, start: startOf(comp) });
-        }));
-    });
-    return [...clubs.values()].sort((a, b) => b.gold - a.gold || b.silver - a.silver || b.bronze - a.bronze || a.club.localeCompare(b.club));
-}
-
-function renderMedalTable() {
-    const sec = document.getElementById('om-medals');
-    if (!sec) return;
-    const years = [...new Set(publicComps().map(c => seasonOf(startOf(c))).filter(Boolean))].sort().reverse();
-    if (!years.length) { sec.classList.add('hidden'); return; }
-    if (medalYear === null || (medalYear !== 'all' && !years.includes(medalYear))) medalYear = years[0];
-    const rows = medalTable(medalYear === 'all' ? null : medalYear);
-    if (!rows.length && medalYear !== 'all') { medalYear = 'all'; return renderMedalTable(); }
-    if (!rows.length) { sec.classList.add('hidden'); return; }
-    sec.classList.remove('hidden');
-    let shown = 0;
-    sec.innerHTML = `
-        <div class="om-hub-head">
-            <h2 class="om-section-title" style="margin:0">Club medal table</h2>
-            <select id="om-medal-year" class="om-select" aria-label="Season">
-                ${years.map(y => `<option value="${y}" ${y === medalYear ? 'selected' : ''}>Season ${y}</option>`).join('')}
-                <option value="all" ${medalYear === 'all' ? 'selected' : ''}>All time</option>
-            </select>
-        </div>
-        <p class="om-hub-sub">Medals won by each club's athletes. First, second and third place in a category earn gold, silver and bronze. Clubs are ranked by golds, then silvers, then bronzes. Only final results count, and a club's A and B teams count together. Tap a club to see who won.</p>
-        <div class="om-card"><table class="om-table om-medtable">
-            <thead><tr><th class="om-table__rank">Rank</th><th>Club</th>${MEDALS.map(m => `<th class="om-medtable__m"><span class="om-dot om-dot--${m}"></span><span class="om-medtable__w">${m[0].toUpperCase() + m.slice(1)}</span></th>`).join('')}<th class="om-medtable__m">Total</th></tr></thead>
-            <tbody>${rows.slice(0, medalAll ? undefined : 10).map((r, i) => {
-        const same = i > 0 && rows[i - 1].gold === r.gold && rows[i - 1].silver === r.silver && rows[i - 1].bronze === r.bronze;
-        if (!same) shown = i + 1;
-        const open = medalOpen === r.key;
-        const won = [...r.won].sort((a, b) => a.rank - b.rank || b.start.localeCompare(a.start) || a.name.localeCompare(b.name));
-        return `<tr class="${open ? 'is-open' : ''}"><td class="om-table__rank"><span class="om-rank">${shown}</span></td><td><button type="button" class="om-medtable__club" data-medal-club="${esc(r.key)}" aria-expanded="${open}"><strong>${esc(r.club)}</strong><span class="om-meta">${r.comps.size} competition${r.comps.size === 1 ? '' : 's'} · ${open ? 'Hide medals' : 'See medals'}</span></button></td>
-                ${MEDALS.map(m => `<td class="om-medtable__m ${r[m] ? '' : 'is-zero'}">${r[m]}</td>`).join('')}<td class="om-medtable__m"><strong>${r.gold + r.silver + r.bronze}</strong></td></tr>
-                ${open ? `<tr class="om-medtable__list"><td colspan="6"><ul>${won.map(w => `<li><span class="om-medal om-medal--${MEDALS[w.rank - 1]}">${w.rank}</span><span><strong>${esc(w.name)}</strong><span class="om-meta">${esc([w.group, w.event].filter(Boolean).join(' · '))}<br>${esc(w.comp)}</span></span></li>`).join('')}</ul></td></tr>` : ''}`;
-    }).join('')}</tbody></table></div>
-        ${rows.length > 10 ? `<button type="button" class="om-link mt-3" data-medal-all>${medalAll ? 'Show the top 10' : `Show all ${rows.length} clubs`}</button>` : ''}`;
-}
-
 // ---------------------------------------------------------------------
 // Jurisdiction page (district / state / national bodies, and admin)
 // ---------------------------------------------------------------------
@@ -447,9 +380,6 @@ export { openDisplay, closeDisplay, isDisplayOpen, updateDisplay } from "./displ
 export function bindHub() {
     bindDisplay();
     document.addEventListener('click', (e) => {
-        const mc = e.target.closest('[data-medal-club]');
-        if (mc) { const k = mc.dataset.medalClub; medalOpen = medalOpen === k ? null : k; renderMedalTable(); document.querySelector(`[data-medal-club="${CSS.escape(k)}"]`)?.focus({ preventScroll: true }); return; }
-        if (e.target.closest('[data-medal-all]')) { medalAll = !medalAll; renderMedalTable(); return; }
         const open = e.target.closest('[data-open-comp]');
         if (open && !e.target.closest('[data-hub-action]')) { ctx.openComp(open.dataset.openComp); return; }
         const t = e.target.closest('[data-jur-tab]');
@@ -470,7 +400,6 @@ export function bindHub() {
     });
     document.addEventListener('change', (e) => {
         if (e.target.id === 'om-podium-select') { podiumCompId = e.target.value; renderPodiums(); }
-        if (e.target.id === 'om-medal-year') { medalYear = e.target.value; renderMedalTable(); }
     });
     document.addEventListener('input', (e) => {
         if (e.target.id === 'jur-search') {

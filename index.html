@@ -62,28 +62,30 @@
     <!-- Bump ?v= here, on style.css and on the main script whenever any file changes, so nobody gets a stale mix. -->
     <script type="importmap">
         { "imports": {
-            "./locations.js": "./locations.js?v=20270101a",
-            "./names.js": "./names.js?v=20270101a",
-            "./accounts.js": "./accounts.js?v=20270101a",
-            "./hub.js": "./hub.js?v=20270101a",
-            "./display.js": "./display.js?v=20270101a",
-            "./scorebook.js": "./scorebook.js?v=20270101a",
-            "./judging.js": "./judging.js?v=20270101a",
-            "./judges.js": "./judges.js?v=20270101a",
-            "./results-pdf.js": "./results-pdf.js?v=20270101a",
-            "./set-timer.js": "./set-timer.js?v=20270101a",
-            "./judge-stats.js": "./judge-stats.js?v=20270101a",
-            "./judge-stats-page.js": "./judge-stats-page.js?v=20270101a",
-            "./player-ids.js": "./player-ids.js?v=20270101a",
-            "./player-stats.js": "./player-stats.js?v=20270101a",
-            "./player-stats-page.js": "./player-stats-page.js?v=20270101a",
-            "./club-roster.js": "./club-roster.js?v=20270101a",
-            "./clubs.js": "./clubs.js?v=20270101a",
-            "./cleanup.js": "./cleanup.js?v=20270101a"
+            "./locations.js": "./locations.js?v=20270102a",
+            "./names.js": "./names.js?v=20270102a",
+            "./accounts.js": "./accounts.js?v=20270102a",
+            "./hub.js": "./hub.js?v=20270102a",
+            "./display.js": "./display.js?v=20270102a",
+            "./scorebook.js": "./scorebook.js?v=20270102a",
+            "./judging.js": "./judging.js?v=20270102a",
+            "./judges.js": "./judges.js?v=20270102a",
+            "./results-pdf.js": "./results-pdf.js?v=20270102a",
+            "./set-timer.js": "./set-timer.js?v=20270102a",
+            "./judge-stats.js": "./judge-stats.js?v=20270102a",
+            "./judge-stats-page.js": "./judge-stats-page.js?v=20270102a",
+            "./player-ids.js": "./player-ids.js?v=20270102a",
+            "./player-stats.js": "./player-stats.js?v=20270102a",
+            "./player-stats-page.js": "./player-stats-page.js?v=20270102a",
+            "./team-stats.js": "./team-stats.js?v=20270102a",
+            "./team-stats-page.js": "./team-stats-page.js?v=20270102a",
+            "./club-roster.js": "./club-roster.js?v=20270102a",
+            "./clubs.js": "./clubs.js?v=20270102a",
+            "./cleanup.js": "./cleanup.js?v=20270102a"
         } }
     </script>
-    <link rel="stylesheet" href="style.css?v=20270101a">
-    <script src="site.js?v=20270101a" defer></script>
+    <link rel="stylesheet" href="style.css?v=20270102a">
+    <script src="site.js?v=20270102a" defer></script>
 </head>
 
 <body class="flex flex-col min-h-screen">
@@ -209,7 +211,7 @@
                 <div id="profile-admin-notice"
                     class="hidden bg-amber-50 border border-amber-200 text-amber-800 text-xs p-3 rounded-lg mb-6">
                     Your account type is fixed. To change it, write to
-                    <a href="mailto:mrugankpatharepersonal@gmail.com">mrugankpatharepersonal@gmail.com</a>.
+                    <a href="mailto:onemallakhamb@gmail.com">onemallakhamb@gmail.com</a>.
                 </div>
                 <div id="profile-error" role="alert"
                     class="text-red-500 text-center mb-4 text-xs font-medium bg-red-50 p-2 rounded hidden"></div>
@@ -475,9 +477,6 @@
             <!-- Results hub: podiums from the latest / live competition -->
             <section id="om-podiums" class="mb-12 hidden"></section>
 
-            <!-- Season medal table across all published competitions -->
-            <section id="om-medals" class="mb-12 hidden"></section>
-
             <!-- For first-time visitors -->
             <section id="om-howto" class="om-howto mb-6">
                 <div class="om-howto__item">
@@ -494,7 +493,7 @@
                 </div>
                 <div class="om-howto__cta">
                     <button class="om-btn om-btn--primary" onclick="document.getElementById('login-btn').click()">Sign in or create an account</button>
-                    <a class="om-link" href="mailto:mrugankpatharepersonal@gmail.com?subject=OneMallakhamb%20association%20access">Association? Ask for access by email</a>
+                    <a class="om-link" href="mailto:onemallakhamb@gmail.com?subject=OneMallakhamb%20association%20access">Association? Ask for access by email</a>
                 </div>
             </section>
         </div>
@@ -599,10 +598,9 @@
                                     <label for="competition-mode" class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">Competition Mode</label>
                                     <select id="competition-mode" class="w-full border border-slate-300 dark:border-slate-600 rounded p-2 text-sm outline-none focus:ring-2 focus:ring-blue-500 bg-white dark:bg-slate-900">
                                         <option value="" disabled selected>Select Mode...</option>
-                                        <option value="federation">Federation (State, National)</option>
-                                        <option value="school">School Games (District, State, National)</option>
-                                        <option value="university">University (Inter-Collegiate, Zonal, All India)</option>
-                                        <option value="regular">Regular (Invitational)</option>
+                                        <option value="federation">Federation (New Code of Points)</option>
+                                        <option value="invitational">Invitational</option>
+                                        <option value="federation-old">Federation (Old Code of Points, for School Games)</option>
                                     </select>
                                     
                                     <div id="federation-options" class="mt-3 space-y-1 hidden bg-slate-50 dark:bg-slate-800 p-2 rounded">
@@ -613,19 +611,26 @@
                                         <div class="flex items-center"><input id="comp2" type="checkbox"
                                                 class="rounded text-blue-600"><label for="comp2"
                                                 class="ml-2 text-xs text-slate-600 dark:text-slate-300">Competition 2 (All-Round
-                                                Championship)</label></div>
+                                                Championship), optional</label></div>
                                         <div class="flex items-center"><input id="comp3" type="checkbox"
                                                 class="rounded text-blue-600"><label for="comp3"
                                                 class="ml-2 text-xs text-slate-600 dark:text-slate-300">Competition 3 (Apparatus
-                                                Championship)</label></div>
+                                                Championship), optional</label></div>
+                                        <p id="old-code-note" class="om-fine mt-2 hidden">Difficulty 3.40, combination 1.60, execution 5.00. Pole and rope only: the Old Code list here has no combination rules for hanging.</p>
                                     </div>
                                     
                                     <div id="invitational-options" class="mt-3 hidden bg-slate-50 dark:bg-slate-800 p-2 rounded">
+                                        <div class="flex items-center mb-2"><input id="inv-comp1" type="checkbox"
+                                                class="rounded text-blue-600" checked disabled><label for="inv-comp1"
+                                                class="ml-2 text-xs text-slate-600 dark:text-slate-300">Competition 1</label></div>
+                                        <div class="flex items-center mb-2"><input id="inv-comp3" type="checkbox"
+                                                class="rounded text-blue-600"><label for="inv-comp3"
+                                                class="ml-2 text-xs text-slate-600 dark:text-slate-300">Competition 3 (final on each apparatus), optional</label></div>
                                         <div class="flex items-center mb-2">
                                             <input id="best-player-checkbox" type="checkbox"
                                                 class="rounded text-blue-600">
                                             <label for="best-player-checkbox" class="ml-2 text-xs text-slate-600 dark:text-slate-300">Best
-                                                Player Championship</label>
+                                                Player Championship, optional</label>
                                         </div>
                                         <div id="best-player-count-wrapper" class="hidden flex items-center gap-2">
                                             <label for="best-player-qualifiers" class="text-xs text-slate-600 dark:text-slate-300">Qualifiers:</label>
@@ -693,7 +698,7 @@
                                 <div class="col-span-3 text-center">Apparatus Allowed</div>
                                 <div class="col-span-2 text-center federation-only-col hidden leading-tight"
                                     title="Competition 2 Qualifiers">Competition 2 Qualifiers</div>
-                                <div class="col-span-2 text-center federation-only-col hidden leading-tight"
+                                <div class="col-span-2 text-center federation-only-col comp3-col hidden leading-tight"
                                     title="Competition 3 Qualifiers">Competition 3 Qualifiers</div>
                                 <div class="col-span-1"></div>
                             </div>
@@ -735,12 +740,10 @@
                         <div class="min-w-0 w-full">
                             <button id="back-to-lobby-btn-dash"
                                 class="text-xs font-bold text-slate-400 hover:text-slate-600 dark:text-slate-300 mb-1 uppercase tracking-wide">← All competitions</button>
-                            <div id="admin-organizer-info"
-                                class="text-xs text-rose-600 font-bold mb-1 hidden inline-block bg-rose-50 px-3 py-1 rounded-xl border border-rose-200 max-w-full break-words">
-                            </div>
                             <h1 id="dashboard-title"
                                 class="text-3xl md:text-4xl font-extrabold text-slate-900 dark:text-slate-50 tracking-tight"></h1>
                             <p id="competition-summary" class="text-sm font-medium text-blue-600 mt-1"></p>
+                            <dl id="admin-organizer-info" class="om-owner hidden"></dl>
                         </div>
                     </div>
 
@@ -1817,14 +1820,14 @@
             <nav aria-label="Site"><h2>Site</h2><ul><li><a href="./" aria-current="page">Competitions</a></li><li><a href="about.html">About</a></li><li><a href="med.html">MED</a></li><li><a href="creator.html">Creator</a></li></ul></nav>
             <nav aria-label="Policies"><h2>Policies</h2><ul><li><a href="privacy.html">Privacy policy</a></li><li><a href="terms.html">Terms</a></li><li><a href="cookies.html">Cookie policy</a></li><li><a href="refunds.html">Refund policy</a></li></ul></nav>
             <div><h2>Contact</h2><ul>
-                <li><a href="mailto:mrugankpatharepersonal@gmail.com">mrugankpatharepersonal@gmail.com</a></li>
+                <li><a href="mailto:onemallakhamb@gmail.com">onemallakhamb@gmail.com</a></li>
                 <li><a href="https://instagram.com/onemallakhamb" target="_blank" rel="noopener">Instagram @onemallakhamb</a></li>
                 <li><a href="contact.html">Contact and site details</a></li>
             </ul></div>
         </div>
     </footer>
 
-    <script type="module" src="app.js?v=20270101a"></script>
+    <script type="module" src="app.js?v=20270102a"></script>
 
     <datalist id="om-state-list"></datalist>
     <datalist id="om-district-list"></datalist>

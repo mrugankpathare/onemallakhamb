@@ -1,7 +1,9 @@
 // Browser rehearsal of digital judging with made-up people, on the local emulators only.
 // Run from tests/:  npm run test:browser      (needs Playwright; screenshots go to $OM_SHOTS if set)
 // The parts are independent: OM_PART=1 (federation, statistics), OM_PART=2 (regular, 3 and 4 judges) OM_PART=3 (manual, Admin Unlock)
-// OM_PART=4 (every screen at phone widths) or OM_PART=5 (player IDs, statistics, medal table, clean-up).
+// OM_PART=4 (every screen at phone widths), OM_PART=5 (player IDs, player and team statistics, clean-up)
+// or OM_PART=6 (competition modes, Old Code of Points, scorebook tools, home page order).
+// The parts can run side by side when each has its own emulators: point --config at a copy of firebase.json with other ports.
 // Offline: point OM_TAILWIND_CSS at a built stylesheet to stand in for cdn.tailwindcss.com.
 import { createRequire } from 'node:module';
 import http from 'node:http';
@@ -27,7 +29,7 @@ const server = http.createServer((req, res) => {
     const f = path.join(ROOT, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html'));
     if (!f.startsWith(ROOT) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
     let body = fs.readFileSync(f);
-    if (path.basename(f) === 'app.js') body = body.toString().replace(/projectId: "[^"]+"/, `projectId: "${PROJECT}"`);
+    if (path.basename(f) === 'app.js') body = body.toString().replace(/projectId: "[^"]+"/, `projectId: "${PROJECT}"`).replace("'127.0.0.1', 8080", `'127.0.0.1', ${process.env.FIRESTORE_EMULATOR_HOST.split(':').pop()}`).replace('127.0.0.1:9099', `127.0.0.1:${process.env.FIREBASE_AUTH_EMULATOR_HOST.split(':').pop()}`);
     res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store' }); res.end(body);
 }).listen(0);
 await new Promise(r => server.once('listening', r));
@@ -455,7 +457,7 @@ await check('phone widths: no sideways scrolling, nothing cut off, no two-line b
     await Promise.all(Object.entries(jobs).filter(([n]) => !process.env.OM_ONLY || process.env.OM_ONLY.split(',').includes(n)).map(([n, f]) => f().catch(e => found.set(`${n} stopped: ${e.message.split('\n')[0]}`, []))));
     phonesOk();
 }, 4);
-// ---------- Player IDs, statistics, medal table, clean-up ----------
+// ---------- Player IDs, statistics, clean-up ----------
 if (PART === 5 || !PART) {
     const CLUB = 'SAMARTH VYAYAM SHALA', who = (i) => ({ name: `${['Om', 'Dev', 'Yash', 'Neel', 'Arya'][i % 5]} ${['Rao', 'Joshi', 'Pawar', 'Shinde', 'Kale', 'More'][i % 6]}${i > 29 ? 'kar' : ''}`, dob: `2013-0${1 + i % 9}-1${i % 10}`, gender: 'Boys' });
     for (const n of ['club5', 'coach5', 'lead5', 'rohan5']) { E[n] = `${n}@example.com`; await account(n, E[n]); }
@@ -603,9 +605,13 @@ if (PART === 5 || !PART) {
         await until('imported', async () => (await get('competitions/next5')).allAthletes.length === 1); const [a] = (await get('competitions/next5')).allAthletes;
         assert.equal(a.pid, rohan.pid); assert.equal(/OM-|2013-05/.test(JSON.stringify(a)), false);
     }, 5);
-    await check('the medal table says what it counts and lists every medal', async () => {
-        const p = await user('guest5'); await p.goto(SITE); const b = p.locator('[data-medal-club]').first(); await b.waitFor(); await b.click(); await p.locator('.om-medtable__list li').first().waitFor();
-        await fits(p, 'medal table'); if (SHOTS) for (const w of [390, 1100]) { await p.setViewportSize({ width: w, height: 900 }); await p.waitForTimeout(200); await p.locator('#om-medals').screenshot({ path: path.join(SHOTS, `medals-${w}.png`) }); }
+    await check("a coach sees the team's statistics, picks an apparatus and opens one athlete", async () => {
+        const p = P.club5 || await user('club5'); await p.goto(SITE); await p.locator('#lobby-page.active').waitFor(); await record(p); const box = p.locator('#team-stats'); await box.getByText('Usual gap').first().waitFor();
+        const text = await box.innerText(); assert.match(text, /Ajinkyatara Chashak/); assert.match(text, /Rohan Patil/); assert.doesNotMatch(text, /difficulty|combination|execution|main points|base score|\bJ[1-5]\b/i);
+        await box.getByRole('button', { name: 'Rohan Patil' }).click(); await box.locator('#ts-one').getByText('Highest').first().waitFor(); await fits(p, 'team statistics');
+        if (SHOTS) for (const w of [390, 1100]) { await p.setViewportSize({ width: w, height: 900 }); await p.waitForTimeout(200); await box.screenshot({ path: path.join(SHOTS, `team-${w}.png`) }); }
+        if (SHOTS) { await p.evaluate(() => document.documentElement.classList.add('dark')); await box.screenshot({ path: path.join(SHOTS, 'team-dark.png') }); await p.evaluate(() => document.documentElement.classList.remove('dark')); }
+        await box.getByRole('button', { name: 'Rohan Patil' }).click(); await box.locator('#ts-one').waitFor({ state: 'detached' });
     }, 5);
     await check('the admin clean-up moves marks and dates out of public data and changes no score', async () => {
         await at('users/oldclub').set({ role: 'team', name: 'OLD CLUB', email: 'oldclub@example.com', roster: [{ name: 'Ojas Bhat', dob: '2012-12-12', gender: 'Boys', email: 'ojas@example.com', pid: 'p_ojas' }, { name: 'Ojas Bhat', dob: '2014-01-02', gender: 'Boys' }], pendingRequests: [{ name: 'Nia Shah', dob: '2013-03-03', gender: 'Girls', email: 'nia@example.com', requestedAt: 1 }] }); await at('link_requests/oldlink').set({ requesterUid: 'x', requesterDob: '2011-11-11', status: 'approved' });
@@ -630,6 +636,91 @@ if (PART === 5 || !PART) {
     }, 5);
     await check('no script errors on the new screens', async () => assert.deepEqual(problems, []), 5);
     await check('the new screens fit every phone width', async () => phonesOk(), 5);
+}
+// ---------- Competition modes, Old Code, scorebook tools, home page ----------
+if (PART === 6 || !PART) {
+    const load = async (p, q) => { await p.goto('about:blank'); await p.goto(SITE + q); await p.waitForFunction(() => window.__omTestSignIn && document.querySelector('.page.active')); await p.waitForTimeout(900); };
+    const found6 = async (name) => (await db.collection(`${BASE}/competitions`).where('name', '==', name).get()).docs[0], row = (p, i = 0) => p.locator('.setup-group-row').nth(i);
+    const setup = async (p, mode, name) => {
+        await load(p, ''); await p.locator('#create-comp-btn:visible').waitFor(); await p.evaluate(() => document.getElementById('create-comp-btn').click()); await p.locator('#setup-page.active').waitFor();
+        await p.fill('#competition-name', name); await p.fill('#organizer-name', 'Test Body'); await p.fill('#competition-start-date', day); await p.fill('#competition-end-date', day); await p.fill('#organizer-passcode', '123456'); await p.fill('#competition-territory-state', 'Maharashtra'); await p.selectOption('#competition-mode', mode);
+        if (!await p.locator('.setup-group-row').count()) await p.click('#add-setup-group-btn');
+    };
+    const create = async (p, name) => { await p.click('#start-comp-btn'); let d; await until(`created ${name}`, async () => d = await found6(name)); return d; };
+    let old;
+    await check('the form offers exactly three modes, and saves each one as chosen', async () => {
+        const p = await user('admin', { width: 1100, height: 900 }); await p.locator('#lobby-page.active').waitFor(); await setup(p, 'federation', 'New Code Cup');
+        assert.deepEqual((await p.locator('#competition-mode option').allInnerTexts()).filter(t => !/^(select|choose)/i.test(t.trim())).map(t => t.trim()), ['Federation (New Code of Points)', 'Invitational', 'Federation (Old Code of Points, for School Games)']);
+        let s = (await create(p, 'New Code Cup')).data().competitionSettings; assert.deepEqual([s.type, s.code], ['federation', undefined]);
+        await setup(p, 'invitational', 'Invitational Cup'); assert.equal(await row(p).locator('.setup-comp3-qual').isVisible(), false); await p.check('#inv-comp3'); assert.equal(await row(p).locator('.setup-comp3-qual').isEnabled(), true); assert.equal(await row(p).locator('.setup-comp2-qual').isVisible(), false);
+        await audit(p, 'setup invitational'); await p.setViewportSize({ width: 1100, height: 900 }); await shot(p, '60-setup-invitational');
+        s = (await create(p, 'Invitational Cup')).data().competitionSettings; assert.deepEqual([s.type, s.runComp2, s.runComp3, s.groups[0].comp3_qualifiers], ['invitational', false, true, 8]);
+        await setup(p, 'federation-old', 'School Cup'); assert.equal(await row(p).locator('.setup-h').isChecked(), false); await audit(p, 'setup old code'); await p.setViewportSize({ width: 1100, height: 900 }); await shot(p, '61-setup-old');
+        await p.check('#digital-judging-checkbox'); await row(p).locator('.setup-h').check(); await p.click('#start-comp-btn'); await p.locator('#setup-error').getByText('no combination rules for hanging').waitFor(); assert.equal(await found6('School Cup'), undefined);
+        await row(p).locator('.setup-h').uncheck(); old = await create(p, 'School Cup'); s = old.data().competitionSettings; assert.deepEqual([s.type, s.code, s.judgingMode], ['federation', 'old', 'judges']);
+    }, 6);
+    await check('Old Code: 3.40, 1.60 and 5.00, its own boxes, no originality, from the panel to the public score', async () => {
+        await comp('oldc', 'School Games Trial', { judgingMode: 'judges', code: 'old' }, { [G1]: st(), [G2]: st() }); const o = await user('owner'); await o.locator('.page.active').first().waitFor(); await o.waitForTimeout(800); await load(o, '&c=oldc#judge/assign/oldc');
+        await o.locator(`[data-cat="${G1}"]`).click(); await o.locator('[data-size="3"]').click(); await see(o, '3.40'); await audit(o, 'old code panel');
+        const js = []; for (const n of ['j6', 'j7', 'j8']) js.push(await user(n, { hash: '#judge' }));
+        for (let i = 0; i < 3; i++) { await o.locator(`[data-find="J${i + 1}"]`).fill(JUDGES[5 + i].split(' ')[0]); await o.locator('.jd-hit').first().click(); }
+        await btn(o, 'Save panel').click(); const panels = async () => (await db.collection(`${BASE}/competitions/oldc/panels`).get()).docs.map(d => d.data()); await until('three panels', async () => (await panels()).length === 3); await until('Superior listed', async () => (await get('competitions/oldc/private/judging'))?.superiorUids.includes(uids.j6));
+        for (const p of await panels()) assert.deepEqual([p.code, p.required], ['old', J.requiredFor(p.stage, 'old')]);
+        for (const app of ['P', 'R']) {
+            await load(o, '&c=oldc'); await o.locator(`.group-btn[data-group-key="${G1}"]`).first().click(); await o.locator(`.score-btn[data-id="101"][data-type="${app}"]:visible`).first().click(); await o.locator('#jd-time').waitFor(); await o.fill('#jd-time', '88'); await btn(o, 'Save time').click(); await see(o, 'No time deduction');
+            const id = `comp1_${app}_101`, list = J.rulesOf('old').COMBINATION[app], need = J.requiredFor('comp1', 'old');
+            await Promise.all(js.map(async (p, i) => {
+                await goto(p, `#judge/slip/oldc/${id}`); await until('its own boxes', async () => (await p.locator('[data-tick]').evaluateAll(l => l.map(x => x.dataset.tick))).join() === list.map(x => x.id).join());
+                assert.equal(await p.locator('[data-act="orig"]').count(), 0); if (!i) { await audit(p, `old slip ${app}`); await p.setViewportSize({ width: 390, height: 844 }); await shot(p, `62-old-slip-${app}`); }
+                for (const k of ['a', 'b', 'c']) for (let n = 0; n < need[k]; n++) await p.locator(`[data-count="${k}"][data-by="1"]`).click();
+                for (const x of list) await p.locator(`[data-tick="${x.id}"]`).click();
+                await p.fill('#jd-ei', ['5.00', '4.80', '4.90'][i]); await p.locator('#jd-ei').blur(); assert.match(await p.locator('#jd-tot > div').innerText(), [/10\.00/, /9\.80/, /9\.90/][i]); await submit(p);
+            }));
+            const s = js[0]; await btn(s, 'Open the panel').click(); await see(s, '3 of 3 marks in'); assert.equal(await s.locator('.jd-marks th', { hasText: 'Orig' }).count(), 0); await audit(s, `old panel ${app}`); await btn(s, 'Confirm score').click(); await inSheet(s, 'Confirm score').click(); await see(s, 'Confirmed and public');
+            assert.equal((await get('competitions/oldc')).allAthletes[0].scores.comp1[app].averageScore, 9.9);
+        }
+    }, 6);
+    await check('Invitational Comp 3: locking Comp 1 opens a final on that apparatus, and the final decides the medals', async () => {
+        const K = 'U-14 / Boys / Pole', F = `${K} (Comp 3)`, a = (id, name, s) => ({ ...kid(id, name, `Team ${name}`, 'Boys'), apparatus: 'Pole', scores: { comp1: { P: { averageScore: s, tieBreakerScore: s, time: 80, timeDeduction: 0, deductions: 0, timestamp: id } }, comp2: {}, comp3: {} } });
+        await comp('inv3', 'Shivneri Chashak', { type: 'invitational', runComp2: false, runComp3: true, groups: [{ ...group('Boys'), r: false, comp3_qualifiers: 2 }] }, { [K]: st({ formatSubmitted: true }) }); await at('competitions/inv3').update({ allAthletes: [a(1, 'Asim Rao', 9), a(2, 'Bala Rao', 8), a(3, 'Chetan Rao', 7)] });
+        const p = P.admin || await user('admin', { width: 1100, height: 900 }); await p.setViewportSize({ width: 1100, height: 900 }); await load(p, '&c=inv3'); await shot(p, '63-owner-bar'); assert.match(await p.locator('#admin-organizer-info').innerText(), /Organiser\s+Test\s+Owner account/); await audit(p, 'admin competition header'); await p.setViewportSize({ width: 1100, height: 900 });
+        await p.locator(`.lock-btn[data-group-key="${K}"]`).first().click(); await p.click('#confirm-modal-confirm-btn');
+        await until('final opened', async () => (await get('competitions/inv3')).competitionState[F]); assert.deepEqual((await get('competitions/inv3')).competitionState[K].qualifiers.comp3_pole, [1, 2]);
+        await load(p, '&c=inv3'); await p.locator(`.group-btn[data-group-key="${F}"]`).first().click(); await p.locator('.score-btn[data-id="1"]:visible').first().waitFor(); const t = await p.locator('.page.active').innerText(); assert.match(t, /Pole Finalists/i); assert.doesNotMatch(t, /Rope Finalists|Hanging Finalists/i); await audit(p, 'invitational final'); await p.setViewportSize({ width: 1100, height: 900 });
+        await at('competitions/inv3').update({ allAthletes: (await get('competitions/inv3')).allAthletes.map(x => x.id === 3 ? x : { ...x, scores: { ...x.scores, comp3: { P: { averageScore: x.id === 1 ? 7 : 8, tieBreakerScore: 8, time: 80, timestamp: 9 } } } }), competitionState: { ...(await get('competitions/inv3')).competitionState, [F]: { ...(await get('competitions/inv3')).competitionState[F], comp3_locked: true, comp3_declared: true } } });
+        const g = P.guest || await user('guest'); await load(g, '&c=inv3'); const seen = await g.locator('#dashboard-page').innerText(); assert.ok(seen.includes('Bala Rao'), 'the winner of the final is listed'); await shot(g, '64-inv3-public');
+    }, 6);
+    await check('scorebook: custom age groups, edit details, scorers, results PDF and archive', async () => {
+        const p = P.admin || await user('admin', { width: 1100, height: 900 }); await p.setViewportSize({ width: 1100, height: 900 }); await load(p, ''); await p.locator('#create-scorebook-btn:visible').waitFor(); await p.evaluate(() => document.getElementById('create-scorebook-btn').click()); const m = p.locator('#sb-create-modal');
+        for (const [k, v] of Object.entries({ name: 'Mini Book', startDate: day, endDate: day, state: 'Maharashtra', district: 'Pune' })) await m.locator(`[name=${k}]`).first().fill(v);
+        await m.locator('[name=boys]').uncheck(); await m.locator('[name=girls]').uncheck(); await m.getByRole('button', { name: 'Create & open' }).click(); await m.getByText('add an age group of your own').waitFor();
+        await m.getByRole('button', { name: 'Add your own age group' }).click(); const r = m.locator('.sb-row'); await r.locator('[name=limit]').fill('9'); await r.locator('[name=custom]').fill('Mini'); await r.locator('[name=app-P]').uncheck(); await r.locator('[name=app-R]').uncheck(); await m.getByRole('button', { name: 'Create & open' }).click(); await m.getByText('at least one apparatus').waitFor();
+        await r.locator('[name=app-P]').check(); await r.locator('[name=app-H]').check(); await audit(p, 'scorebook create', '#sb-create-modal'); await p.setViewportSize({ width: 1100, height: 900 }); await shot(p, '65-book-create'); await m.getByRole('button', { name: 'Create & open' }).click();
+        await p.locator('#scorebook-page.active').waitFor(); const id = (await found6('Mini Book')).id, D = () => get(`competitions/${id}`); let d = await D(); assert.deepEqual(d.competitionSettings.groups.map(g => [g.prefix, g.limit, g.custom, g.p, g.r, g.h]), [['U', 9, 'Mini', true, false, true]]);
+        await p.locator('[data-sb-tab=setup]').first().click(); const f = p.locator('form[data-sb-form=group]'); await f.locator('[name=prefix]').selectOption('OPEN'); await f.locator('[name=gender]').selectOption('Girls'); await f.locator('[name=app-R]').uncheck(); await f.getByRole('button', { name: 'Add group' }).click();
+        await until('group added', async () => (await D()).competitionSettings.groups.length === 2); d = await D(); assert.deepEqual([d.competitionSettings.groups[1].p, d.competitionSettings.groups[1].r], [true, false]); await audit(p, 'scorebook groups'); await p.setViewportSize({ width: 1100, height: 900 }); await shot(p, '66-book-groups');
+        const KEY = 'U-9 Mini / Boys'; assert.ok(d.competitionState[KEY], Object.keys(d.competitionState).join()); await at(`competitions/${id}`).update({ published: true, allAthletes: [['a1', 'Asim Rao'], ['a2', 'Bala Rao']].map(([i, name]) => ({ id: i, name, team: 'Shivneri', agegroup: 'U-9 Mini', gender: 'Boys', scores: {} })) });
+        await p.locator('[data-comp-act=edit]').click(); await p.locator('#edit-comp-modal.active').waitFor(); assert.equal(await p.locator('#edit-digital-judging').isVisible(), false); await p.fill('#edit-comp-name', 'Mini Book 2026'); await p.selectOption('#edit-comp-level', 'State'); await audit(p, 'scorebook edit', '#edit-comp-modal'); await p.setViewportSize({ width: 1100, height: 900 }); await p.click('#save-comp-edit-btn');
+        await until('details saved', async () => (await D()).name === 'Mini Book 2026'); d = await D(); assert.deepEqual([d.level, d.competitionSettings.mode, d.competitionSettings.groups.length], ['State', 'scorebook', 2]);
+        await p.locator('[data-comp-act=scorers]').click(); await p.fill('#new-scorer-email', E.scorer); assert.equal(await p.locator(`.scorer-group-cb[value="${KEY} - Rope"]`).count(), 0); await p.locator(`.scorer-group-cb[value="${KEY} - Pole"]`).check(); await p.click('#add-scorer-btn'); await until('scorer saved', async () => (await get(`competitions/${id}/private/config`)).scorerEmails.includes(E.scorer)); await audit(p, 'scorebook scorers', '#manage-scorers-modal'); await p.setViewportSize({ width: 1100, height: 900 }); await p.click('#close-scorers-btn');
+        assert.equal(/scorer@/.test(JSON.stringify(await D())), false, 'scorer emails stay private');
+        const s = await user('scorer'); await load(s, `&c=${id}`); await s.locator('input[data-ath="a1"][data-app="P"]').waitFor(); assert.deepEqual([await s.locator('input[data-ath="a1"][data-app="H"]').isDisabled(), await s.locator('[data-sb-lock], [data-comp-act], [data-sb-remove], [data-sb-tab=setup], #sb-add').count(), await s.locator('.om-sheet').count()], [true, 0, 1]);
+        for (const [i, v] of [['a1', '8.5'], ['a2', '9']]) { const x = s.locator(`input[data-ath="${i}"][data-app="P"]`); await x.fill(v); await x.press('Enter'); await until('scorer score', async () => (await D()).allAthletes.find(a => a.id === i).scores.comp1?.P?.averageScore === Number(v)); } await audit(s, 'scorebook scorer');
+        const g = P.guest || await user('guest'); await load(g, `&c=${id}`); await g.locator('#scorebook-page').getByText('Bala Rao').first().waitFor(); assert.equal(await g.locator('[data-comp-act], input[data-sb-score]').count(), 0);
+        await p.locator('[data-comp-act=pdf]').click(); const box = p.locator('#results-pdf'); await box.waitFor(); assert.equal(await box.locator('.rp-marks').isVisible(), false); const dl = p.waitForEvent('download'); await box.locator('[data-pdf=all]').click(); const file = await dl; assert.equal(file.suggestedFilename(), 'Mini Book 2026 - All results.pdf'); if (SHOTS) await file.saveAs(path.join(SHOTS, 'book.pdf')); await box.locator('[data-pdf=close]').click();
+        await audit(p, 'scorebook header'); await p.setViewportSize({ width: 1100, height: 900 }); await p.locator('[data-sb-tab=sheet]').first().click(); await shot(p, '67-book');
+        await p.locator('[data-comp-act=archive]').click(); await p.locator('#confirm-modal-text').getByText('delete it for good').waitFor(); await p.click('#confirm-modal-confirm-btn'); await until('archived', async () => (await D()).isArchived === true); await p.locator('#lobby-page.active').waitFor();
+    }, 6);
+    await check('home page: nationals first, then your state with your district ahead, then the rest', async () => {
+        const next = `${new Date().getFullYear() + 1}-02-01`, add = async (id, name, o) => { await comp(id, name, {}, { [G1]: st() }); await at(`competitions/${id}`).update({ startDate: next, endDate: next, date: next, ...o }); };
+        for (const d of (await db.collection(`${BASE}/competitions`).get()).docs) if (d.id !== 'global_settings') await d.ref.update({ published: false });
+        await add('h1', 'Kerala Open', { state: 'Kerala', district: 'Kollam', startDate: day, endDate: day }); await add('h2', 'Nashik Cup', { district: 'Nashik' }); await add('h3', 'Pune Cup', { district: 'Pune' }); await add('h4', 'National Championship', { level: 'National', state: 'Goa', district: 'North Goa' }); await add('h5', 'Old National', { level: 'National', state: 'Goa', startDate: '2020-01-01', endDate: '2020-01-02', date: '2020-01-01' });
+        const list = (p) => p.locator('#competition-list').evaluate(l => [...l.children].map(e => e.matches('.om-sec') ? `[${e.textContent}]` : e.querySelector('h2,h3,h4,.om-comp__name')?.textContent.trim()));
+        const c = await user('j9'); await at(`users/${uids.j9}`).set({ role: 'coach', name: 'Test Home', fname: 'Test', lname: 'Home', team: 'Test Club', email: E.j9, state: 'Maharashtra', district: 'Pune', dob: '1990-01-01', gender: 'Boys' }); await load(c, ''); await c.locator('.om-sec').first().waitFor();
+        assert.deepEqual(await list(c), ['[National and international]', 'National Championship', '[In Maharashtra]', 'Pune Cup', 'Nashik Cup', '[Rest of India]', 'Kerala Open', 'Old National']); await audit(c, 'home sections'); await c.setViewportSize({ width: 1100, height: 900 }); await c.locator('#competition-list').scrollIntoViewIfNeeded(); await shot(c, '68-home');
+        const g = P.guest || await user('guest'); await load(g, ''); await g.locator('.om-sec').first().waitFor(); assert.equal((await list(g))[1], 'National Championship'); await g.selectOption('#region-filter-select', 'Kerala'); assert.deepEqual(await list(g), ['[National and international]', 'National Championship', '[In Kerala]', 'Kerala Open']);
+    }, 6);
+    await check('the changed screens fit every phone width', async () => phonesOk(), 6);
 }
 await check('no script errors anywhere', async () => assert.deepEqual(problems, []), 0);
 console.log('# all passed'); await browser.close(); server.close(); process.exit(0);

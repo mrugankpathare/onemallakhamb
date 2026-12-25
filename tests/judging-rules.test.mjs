@@ -263,3 +263,29 @@ test('a panel nobody has marked with can be removed; a used one stays', async ()
     await no(deleteDoc(D('scorer', P))); await submit('j2'); await no(deleteDoc(D('owner', P))); await no(deleteDoc(D('admin', P)));
     await root(db => setDoc(doc(db, `${C}/panels/p5`), panel())); await ok(deleteDoc(D('owner', `${C}/panels/p5`)));
 });
+
+// ---------- Old Code of Points (School Games) ----------
+test('old code: panel, score and marks follow its own limits', async () => {
+    const need = J.requiredFor('comp1', 'old'), O = J.rulesOf('old');
+    await ok(setDoc(D('owner', `${C}/panels/old`), panel({ code: 'old', required: need })));
+    await no(setDoc(D('owner', `${C}/panels/bad`), panel({ code: 'old' })));                             // 3.80
+    await no(setDoc(D('owner', `${C}/panels/bad`), panel({ required: need })));                          // 3.40 without the code
+    await no(setDoc(D('owner', `${C}/panels/bad`), panel({ code: 'old', required: need, apparatus: 'H' })));
+    await no(setDoc(D('owner', `${C}/panels/bad`), panel({ code: 'x', required: need })));
+    for (const app of ['P', 'R']) {
+        const sid = `comp1_${app}_8`, open = score({ panelId: 'old', athleteId: '8', apparatus: app, required: need, openedBy: 'scorer', openedAt: now() });
+        await no(setDoc(D('scorer', `${C}/judging/${sid}`), open));                                      // the code must be copied too
+        await ok(setDoc(D('scorer', `${C}/judging/${sid}`), { ...open, code: 'old' }));
+        await root(db => updateDoc(doc(db, `${C}/panels/old`), { marked: true }));
+        const ticks = O.COMBINATION[app].map(i => i.id), full = J.buildMark({ counts: need, ticks, execution: 500 }, need, app, 'old');
+        const put = (u, m) => setDoc(D(u, `${C}/judging/${sid}/marks/${u}`), { ...m, judgeUid: u, competitionId: 'c1', scoreId: sid, at: now() });
+        await no(put('j2', { ...full, originality: true, total: full.total + 20 }));
+        await no(put('j2', { ...full, execution: 505, total: full.total + 5 }));
+        await no(put('j2', { ...full, combination: 150, total: full.total - 10 }));
+        await no(put('j2', { ...full, ticks: [J.COMBINATION[app][0].id], combination: J.COMBINATION[app][0].points, total: 340 + 500 + J.COMBINATION[app][0].points }));
+        await ok(put('j2', full));
+        for (const id of ticks) { const m = J.buildMark({ counts: { a: 2, b: 3, c: 4 }, ticks: [id], execution: 305 }, need, app, 'old'); await root(db => deleteDoc(doc(db, `${C}/judging/${sid}/marks/j3`))); await ok(put('j3', m)); }
+    }
+    await no(setDoc(D('scorer', `${C}/judging/comp1_H_8`), score({ panelId: 'old', athleteId: '8', apparatus: 'H', required: need, code: 'old', openedBy: 'scorer', openedAt: now() })));
+    await no(setDoc(D('scorer', `${C}/judging/comp1_P_9`), score({ athleteId: '9', code: 'old', openedBy: 'scorer', openedAt: now() }))); // new-code panel
+});

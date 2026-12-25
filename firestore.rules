@@ -538,6 +538,9 @@ service cloud.firestore {
           && d.judgeUids.toSet().size() == d.size && d.seats.values().toSet() == d.judgeUids.toSet()
           && d.superiorUid == d.seats.J1;
     }
+    // The Old Code of Points (School Games): difficulty 3.40, execution 5.00, no originality, no hanging.
+    // A panel or score without a code is judged by the new one.
+    function oldCode(d) { return d.get('code', '') == 'old'; }
     function count(n) { return n is int && n >= 0 && n <= 60; }
     function validPanel(d, compId) {
       return d.competitionId == compId && validSeats(d)
@@ -545,17 +548,19 @@ service cloud.firestore {
           && exists(judgePath(d.seats.J1)) && exists(judgePath(d.seats.J2)) && exists(judgePath(d.seats.J3))
           && (d.size < 4 || exists(judgePath(d.seats.J4))) && (d.size < 5 || exists(judgePath(d.seats.J5)))
           && d.required.keys().hasOnly(['a', 'b', 'c']) && count(d.required.a) && count(d.required.b) && count(d.required.c)
-          && d.required.a * 20 + d.required.b * 40 + d.required.c * 60 == 380;
+          && d.get('code', 'old') == 'old' && (!oldCode(d) || d.apparatus != 'H')
+          && d.required.a * 20 + d.required.b * 40 + d.required.c * 60 == (oldCode(d) ? 340 : 380);
     }
 
     // A scorer opens an athlete's score: the panel is copied exactly as assigned.
     function opensScore(d, compId, scoreId) {
       let p = get(panelPath(compId, d.panelId)).data;
       return d.keys().hasOnly(['competitionId', 'competitionName', 'competitionDate', 'panelId', 'athleteId', 'athleteName', 'team', 'district', 'state',
-              'gender', 'agegroup', 'category', 'stage', 'apparatus', 'seats', 'names', 'clubs', 'judgeUids', 'superiorUid', 'size', 'required',
+              'gender', 'agegroup', 'category', 'stage', 'apparatus', 'seats', 'names', 'clubs', 'judgeUids', 'superiorUid', 'size', 'required', 'code',
               'time', 'timeAt', 'status', 'openedAt', 'openedBy'])
           && d.competitionId == compId && scoreId == d.stage + '_' + d.apparatus + '_' + d.athleteId
           && d.seats == p.seats && d.judgeUids == p.judgeUids && d.superiorUid == p.superiorUid && d.size == p.size && d.required == p.required
+          && d.get('code', '') == p.get('code', '') && (!oldCode(d) || d.apparatus != 'H')
           && d.names == p.names && d.clubs == p.clubs
           && d.category == p.category && d.stage == p.stage && d.apparatus in ['P', 'R', 'H'] && p.apparatus in ['ALL', d.apparatus]
           && d.time == null && d.timeAt == null && d.status == 'open' && d.openedBy == request.auth.uid;
@@ -621,15 +626,24 @@ service cloud.firestore {
            : app == 'H' ? ['h_mount_b', 'h_full', 'h_both_sides', 'h_combo_aab', 'h_vertical', 'h_horizontal', 'h_backbend', 'h_transitions', 'h_dismount_c', 'h_elements']
            : ['r_mount_b', 'r_foot_4m', 'r_flexibility', 'r_holds', 'r_strength', 'r_dismount_c', 'r_elements'];
     }
+    function oldCombinationOf(t, app) {
+      return app == 'P' ? pts(t, 'op_full', 10) + pts(t, 'op_both_sides', 20) + pts(t, 'op_combo_aab', 20) + pts(t, 'op_vertical', 20) + pts(t, 'op_horizontal', 20)
+                        + pts(t, 'op_backbend', 20) + pts(t, 'op_press', 20) + pts(t, 'op_transitions', 20) + pts(t, 'op_elements', 10)
+           : 20 * t.size();
+    }
+    function oldTicksFor(app) {
+      return app == 'P' ? ['op_full', 'op_both_sides', 'op_combo_aab', 'op_vertical', 'op_horizontal', 'op_backbend', 'op_press', 'op_transitions', 'op_elements']
+           : app == 'R' ? ['or_foot_4m', 'or_flexibility', 'or_holds', 'or_mount_b', 'or_dismount_c', 'or_strength', 'or_elements', 'or_smooth'] : [];
+    }
     // Every part in range, the points match the counts and ticks, and the total matches its parts.
     function validMark(m, j) {
       return m.keys().hasAll(markKeys())
           && m.counts.keys().hasOnly(['a', 'b', 'c']) && count(m.counts.a) && count(m.counts.b) && count(m.counts.c)
-          && m.ticks is list && m.ticks.hasOnly(ticksFor(j.apparatus)) && m.ticks.toSet().size() == m.ticks.size()
-          && m.execution is int && m.execution >= 0 && m.execution <= 440 && m.execution % 5 == 0
-          && m.originality is bool
+          && m.ticks is list && m.ticks.hasOnly(oldCode(j) ? oldTicksFor(j.apparatus) : ticksFor(j.apparatus)) && m.ticks.toSet().size() == m.ticks.size()
+          && m.execution is int && m.execution >= 0 && m.execution <= (oldCode(j) ? 500 : 440) && m.execution % 5 == 0
+          && m.originality is bool && !(oldCode(j) && m.originality)
           && m.difficulty == difficultyOf(m.counts, j.required)
-          && m.combination == combinationOf(m.ticks, j.apparatus)
+          && m.combination == (oldCode(j) ? oldCombinationOf(m.ticks, j.apparatus) : combinationOf(m.ticks, j.apparatus))
           && m.total == m.difficulty + m.combination + m.execution + (m.originality ? 20 : 0);
     }
     function validChange(c, j, compId, scoreId) {

@@ -135,14 +135,14 @@
         });
         // Ranked tables (results, standings): on phones each row stacks instead of scrolling sideways
         // (CSS in style.css, .om-stack). Middle cells get their column name as a label.
-        d.querySelectorAll('table:not(.om-stack):not(.om-medtable)').forEach(t => {
+        d.querySelectorAll('table:not(.om-stack)').forEach(t => {
             const heads = [...(t.tHead?.rows[0]?.cells || [])].map(c => c.textContent.trim());
             if (heads.length < 3 || !/^(rank|#|pos|place)/i.test(heads[0]) || heads.slice(1, -1).some(h => !h)
                 || t.querySelector('input, select, textarea')) return;
             t.classList.add('om-stack');
         });
         // Other wide tables (scoring, admin lists): each row becomes a card with labelled cells (.om-cards).
-        d.querySelectorAll('table:not(.om-stack):not(.om-cards):not(.jd-marks):not(.om-medtable):not(.om-pairs)').forEach(t => {
+        d.querySelectorAll('table:not(.om-stack):not(.om-cards):not(.jd-marks):not(.om-pairs)').forEach(t => {
             if ((t.tHead?.rows[0]?.cells.length || 0) >= (t.matches('.om-table') ? 5 : 3)) t.classList.add('om-cards');
         });
         d.querySelectorAll('table.om-cards').forEach(t => t.classList.toggle('om-cards--scores', !!t.querySelector('.om-team-row')));

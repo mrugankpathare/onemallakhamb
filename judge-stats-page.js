@@ -24,7 +24,7 @@ async function load() {
             if (comp?.isArchived || !SEATS(s.size).every(x => M[key]?.[s.seats[x]])) return null;
             const a = comp?.allAthletes?.find(x => String(x.id) === s.athleteId);
             if (a?.scores?.[s.stage]?.[s.apparatus]?.byHand) return null;
-            return { id: d.id, compId: s.competitionId, compName: s.competitionName, date: s.competitionDate, stage: s.stage, app: s.apparatus, category: s.category, gender: s.gender, agegroup: s.agegroup, athleteId: s.athleteId, name: s.athleteName, team: s.team, club: clubOf(s.team), district: s.district, state: s.state,
+            return { id: d.id, compId: s.competitionId, compName: s.competitionName, date: s.competitionDate, stage: s.stage, app: s.apparatus, code: s.code, category: s.category, gender: s.gender, agegroup: s.agegroup, athleteId: s.athleteId, name: s.athleteName, team: s.team, club: clubOf(s.team), district: s.district, state: s.state,
                 size: s.size, seats: s.seats, names: s.names || {}, clubs: s.clubs || {}, off: (typeof s.time === 'number' && s.time > 90 ? Math.floor((s.time - 90) / 3) * 10 : 0) + (s.otherDeduction || 0), timeAt: ms(s.timeAt), finals: Number(g?.comp2_qualifiers) || 0, marks: M[key], changes: C[key] || [] };
         }).filter(Boolean);
     } catch (e) { console.error(e); error = 'Statistics did not load. Only the admin and Judge Supervisors can open them.'; }

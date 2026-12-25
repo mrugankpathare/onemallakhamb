@@ -11,6 +11,7 @@ const capital = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase()
 const routineOf = (a, phase, code) => { const s = a.scores?.[phase], l = Accounts.APPS.find(x => x[0] === code)[1]; return s?.[code] ?? s?.[l] ?? s?.[l.toLowerCase()] ?? null; };
 const finalOf = (a, phase, code) => { const s = routineOf(a, phase, code); return num(s?.averageScore ?? s); };
 const isInv = (comp) => comp.competitionSettings?.type === 'invitational';
+const isBook = (comp) => comp.competitionSettings?.mode === 'scorebook'; // one final score per apparatus, no judges
 
 // ---------- What goes in the file ----------
 const keyOf = (comp, a) => `${a.agegroup} / ${a.gender}${isInv(comp) ? ` / ${capital(a.apparatus)}` : ''}`;
@@ -38,8 +39,20 @@ const scoreTable = (title, rows, phase, final, unscored = [], one = null) => {
     };
 };
 
+/** A scorebook category: the same lists as its results page. */
+function scorebookTables(comp, key) {
+    const g = Accounts.scorebookStandings(comp).find(x => x.key === key);
+    if (!g) return [];
+    const out = [], one = g.apps.length === 1, ranked = new Set(g.overall.map(r => r.a)), size = Number(comp.competitionSettings.teamSize) || 5;
+    if (g.rankBy !== 'apparatus' || one) out.push(scoreTable('Individual results', g.overall, 'comp1', g.final, g.members.filter(a => !ranked.has(a)), one));
+    if (g.rankBy !== 'overall' && !one) g.byApp.forEach(b => out.push(scoreTable(b.title, b.rows, 'comp1', g.final, [], b.code)));
+    if (g.teams.length) out.push({ title: `Team championship (best ${size})`, final: g.final, head: ['Rank', 'Team', 'Scores counted', 'Total'], rows: g.teams.map(r => [r.rank, r.a.team, r.a.counted, n3(r.score)]) });
+    return out;
+}
+
 /** The tables of one category. */
 export function categoryTables(comp, key, withMarks = false) {
+    if (isBook(comp)) return scorebookTables(comp, key);
     const s = comp.competitionSettings || {}, st = comp.competitionState?.[key] || {}, members = membersOf(comp, key), best = key.startsWith('Best Player - ');
     const events = Accounts.groupStandings(comp).filter(g => g.group === key), out = [];
     const done1 = !!comp.isArchived || (!!st.phase && st.phase !== 'comp1_scoring');
@@ -182,7 +195,7 @@ export function openResultsPdf(getComp, marksReady) {
     const ready = cats.filter(c => c.scored);
     box.innerHTML = `<h3 id="results-pdf-title">Download results</h3>
         <button type="button" class="om-btn om-btn--primary om-btn--block" data-pdf="all" ${ready.length ? '' : 'disabled'}>All categories in one PDF</button>
-        <label class="rp-marks"><input type="checkbox" id="results-pdf-marks"> <span>Add the judges' marks (for the organiser only)</span></label>
+        <label class="rp-marks" ${isBook(comp) ? 'style="display:none"' : ''}><input type="checkbox" id="results-pdf-marks"> <span>Add the judges' marks (for the organiser only)</span></label>
         <p class="om-fine">Or download one category:</p>
         <ul class="rp-list">${cats.map((c, i) => `<li><span>${esc(c.title)}</span>${c.scored ? `<button type="button" class="om-btn om-btn--ghost om-btn--sm" data-pdf="${i}" aria-label="Download ${esc(c.title)}">PDF</button>` : '<span class="om-meta">No scores yet</span>'}</li>`).join('')}</ul>
         <p class="om-fine" role="status" id="results-pdf-msg"></p>

@@ -40,6 +40,7 @@ import * as Roster from "./club-roster.js";
 import { openResultsPdf } from "./results-pdf.js";
 import { timerSlot, paintTimer, stoppedTime, clearTimer } from "./set-timer.js";
 import * as Stats from "./player-stats-page.js";
+import { teamStatsHtml, bindTeamStats } from "./team-stats-page.js";
 import { initCleanup, openCleanup } from "./cleanup.js";
 import { clubCaps, personName, safeText, tidyComp, tidyUser, bindNameInputs } from "./names.js";
 import { INDIA_STATES, DISTRICTS } from "./locations.js";
@@ -257,6 +258,7 @@ function initPlayerTools() {
     Clubs.initClubs(c);
     initCleanup(c);
     Stats.bindStats(() => paintPlayerStats());
+    bindTeamStats();
 }
 let paintPlayerStats = () => { };
 
@@ -831,6 +833,7 @@ function watchPrivateConfig(compId) {
         privateConfig = snap.exists() ? snap.data() : null;
         applyPrivateConfig();
         if (pages.dashboard?.classList.contains('active')) buildGroupSelectionDashboard();
+        Scorebook.refresh();
     }, () => { /* not owner, admin or a listed scorer: nothing to show */ });
 }
 
@@ -951,8 +954,11 @@ function checkSetupGroups() {
         problem = `Category ${i + 1} (${row.querySelector('.setup-gender').value}) is incomplete: ${badAge ? 'enter an age limit from 1 to 99, or choose OPEN' : 'tick at least one apparatus'}.`;
         (badAge ? limitEl : row.querySelector('.setup-p')).focus();
     });
+    if (!problem && competitionModeSelect.value === 'federation-old' && document.getElementById('digital-judging-checkbox').checked
+        && [...document.querySelectorAll('.setup-group-row .setup-h')].some(b => b.checked)) problem = OLD_CODE_HANGING;
     return problem;
 }
+const OLD_CODE_HANGING = 'The Old Code has no combination rules for hanging, so judges cannot mark it on their phones. Untick hanging (H), or turn digital judging off.';
 
 competitionNameInput.addEventListener('input', validateSetup);
 document.getElementById('competition-start-date').addEventListener('input', validateSetup);
@@ -1610,7 +1616,8 @@ function createCompCard(comp, isFeaturedSection = false) {
     else if (start && today >= start && (!end || today <= end)) status = '<span class="om-comp__status om-comp__status--live"><span class="om-live-dot" style="background:#fff"></span>Live</span>';
     const featured = comp.isFeatured && !isFeaturedSection ? '<span class="om-comp__status om-comp__featured">Featured</span>' : '';
     const img = comp.imageUrl ? `background-image:url(${comp.imageUrl})` : `background-image:repeating-linear-gradient(90deg, rgba(255,255,255,.04) 0 1px, transparent 1px 28px)`;
-    const meta = [comp.level, comp.competitionSettings?.type === 'invitational' ? 'Invitational' : (comp.competitionSettings?.type ? comp.competitionSettings.type : ''), comp.state].filter(Boolean).join(' · ');
+    const kind = comp.competitionSettings?.type === 'invitational' ? 'Invitational' : comp.competitionSettings?.type || '';
+    const meta = [comp.level, kind.toLowerCase() === String(comp.level || '').toLowerCase() ? '' : kind, comp.competitionSettings?.code === 'old' ? 'Old Code' : '', comp.state].filter(Boolean).join(' · ');
 
     return `
         <article class="om-comp comp-card" onclick="if (!event.target.closest('button')) document.dispatchEvent(new CustomEvent('comp-card-click', {detail: '${comp.id}'}))">
@@ -1679,6 +1686,14 @@ const region = (() => {
 const saveRegion = () => { try { localStorage.setItem('region', JSON.stringify(region)); } catch (e) { /* storage blocked */ } };
 // Show a place the way the official list spells it, whatever capitals it was typed in.
 const placeName = (v, list) => list.find(x => placeKey(x) === placeKey(v)) || String(v || '').trim();
+
+/** National and international events that are on, coming up, or ended in the last 60 days. They lead the list everywhere. */
+const isBigEvent = (c) => /^(inter)?national$/i.test(c.level || '') &&
+    (Hub.statusOf(c) !== 'results' || Date.now() - new Date(c.endDate || c.startDate || c.date || 0).getTime() < 60 * 864e5);
+/** The viewer's own area: the one chosen above the list, or the one in their profile. */
+const homeArea = () => (region.state ? region : { state: userProfile?.state || '', district: userProfile?.district || '' });
+/** 0 nationals, 1 the viewer's area, 2 everything else. */
+const lobbySection = (c, home) => (isBigEvent(c) ? 0 : home.state && placeKey(c.state) === placeKey(home.state) ? 1 : 2);
 
 function filterByRegion(list) {
     return list.filter(c => (!region.state || placeKey(c.state) === placeKey(region.state)) &&
@@ -1754,7 +1769,8 @@ function buildLobby() {
     const search = String(searchCompInput.value || '').toLowerCase().trim();
 
     let pool = competitions.filter(c => !!c.isArchived === !!showArchivedAdmin);
-    pool = filterByRegion(pool);
+    const inRegion = new Set(filterByRegion(pool)), home = homeArea();
+    pool = pool.filter(c => inRegion.has(c) || (!showArchivedAdmin && isBigEvent(c))); // nationals show whatever state is chosen
     if (search) pool = pool.filter(c => [c.name, c.organizerName, c.state, c.district].some(v => String(v || '').toLowerCase().includes(search)));
     if (levelSelect && levelSelect.value !== 'all') pool = pool.filter(c => c.level === levelSelect.value);
 
@@ -1765,9 +1781,13 @@ function buildLobby() {
     document.querySelectorAll('[data-lobby-tab]').forEach(t => t.classList.toggle('is-active', t.dataset.lobbyTab === lobbyTab));
 
     let list = lobbyTab === 'all' ? pool : pool.filter(c => Hub.statusOf(c) === lobbyTab);
+    const sectionOf = new Map(list.map(c => [c, showArchivedAdmin ? 2 : lobbySection(c, home)]));
+    const near = (c) => (sectionOf.get(c) === 1 && home.district && placeKey(c.district) === placeKey(home.district) ? 0 : 1);
     list.sort((a, b) => {
         const sa = Hub.statusOf(a), sb = Hub.statusOf(b);
+        if (sectionOf.get(a) !== sectionOf.get(b)) return sectionOf.get(a) - sectionOf.get(b);
         if (sa !== sb) return order[sa] - order[sb];
+        if (near(a) !== near(b)) return near(a) - near(b); // your district before the rest of your state
         if (sa === 'upcoming') return Hub.startOf(a).localeCompare(Hub.startOf(b));
         return Hub.startOf(b).localeCompare(Hub.startOf(a)) || ((b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
     });
@@ -1795,7 +1815,13 @@ function buildLobby() {
         return;
     }
 
-    competitionList.innerHTML = paginated.map(c => createCompCard(c, false)).join('');
+    // Headings only when the list has more than one part.
+    const parts = new Set(sectionOf.values()).size > 1, where = placeName(home.state, INDIA_STATES);
+    const titles = ['National and international', `In ${home === region && home.district ? `${home.district}, ${where}` : where}`, home.state ? 'Rest of India' : 'More competitions'];
+    competitionList.innerHTML = paginated.map((c, i) => {
+        const part = sectionOf.get(c), first = parts && (!i || part !== sectionOf.get(paginated[i - 1]));
+        return `${first ? `<h3 class="om-sec">${Hub.esc(titles[part])}</h3>` : ''}${createCompCard(c, false)}`;
+    }).join('');
 
     let paginationHtml = '';
     if (totalPages > 1) {
@@ -2475,7 +2501,7 @@ async function renderUserDashboard() {
         const typing = document.getElementById('club-setup') ? [] : [...content.querySelectorAll('input[id], select[id]:not([data-club-switch]), textarea[id]')].map(f => [f.id, f.value]);
         const opened = [...content.querySelectorAll('details[open][id]')].map(d => d.id);
         const focused = content.contains(document.activeElement) ? document.activeElement.id : '';
-        content.innerHTML = Clubs.headerHtml(club) + '<div id="team-link-requests"></div>' + rosterHtml + idHelp + Clubs.accessHtml(club) + teamCompsHtml;
+        content.innerHTML = Clubs.headerHtml(club) + '<div id="team-link-requests"></div>' + rosterHtml + idHelp + Clubs.accessHtml(club) + teamStatsHtml(competitions, club) + teamCompsHtml;
         typing.forEach(([id, v]) => { const f = document.getElementById(id); if (f) f.value = v; });
         opened.forEach(id => { const d = document.getElementById(id); if (d) d.open = true; });
         if (editingAthlete) document.getElementById('add-to-roster-btn').textContent = 'Update Player';
@@ -2635,8 +2661,12 @@ function renderManageRegistrationModal() {
 // --- Federation apparatus rules ---
 // Boys U-12 / U-14: Pole + Rope. Boys U-18 / A-18: Pole + Rope + Hanging.
 // Girls (U-12, U-14, U-16, A-16): Pole + Rope. Invitational groups stay fully custom.
-const isFederationModeSelected = () => ['federation', 'school', 'university'].includes(competitionModeSelect?.value);
-const federationApparatusFor = (prefix, limit, gender) => Scorebook.apparatusRule(prefix, limit, gender);
+const isFederationModeSelected = () => ['federation', 'federation-old'].includes(competitionModeSelect?.value);
+// The Old Code of Points is played on pole and rope, so hanging starts unticked there.
+const federationApparatusFor = (prefix, limit, gender) => ({ ...Scorebook.apparatusRule(prefix, limit, gender), ...(competitionModeSelect?.value === 'federation-old' ? { h: false } : {}) });
+/** Which finals columns the category rows show: both in a federation event, Comp 3 alone in an invitational that runs it. */
+const setupColumns = () => isFederationModeSelected() ? 'both' : competitionModeSelect?.value === 'invitational' && document.getElementById('inv-comp3').checked ? 'comp3' : '';
+const setupGrid = () => ({ both: 'md:grid-cols-12', comp3: 'md:grid-cols-10' }[setupColumns()] || 'md:grid-cols-8');
 function applyFederationApparatus(row) {
     if (!isFederationModeSelected()) return;
     const rule = federationApparatusFor(row.querySelector('.setup-prefix').value, row.querySelector('.setup-limit').value, row.querySelector('.setup-gender').value);
@@ -2648,8 +2678,8 @@ function applyFederationApparatus(row) {
 function addSetupGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', custom: '', p: true, r: true, h: false, comp2_qualifiers: 18, comp3_qualifiers: 8 }) {
     if (!setupGroupsContainer) return;
 
-    const isFederation = isFederationModeSelected();
-    const gridColsClass = isFederation ? 'md:grid-cols-12' : 'md:grid-cols-8';
+    const columns = setupColumns();
+    const gridColsClass = setupGrid();
 
     const id = Date.now() + Math.random().toString().slice(2, 6);
     const row = document.createElement('div');
@@ -2657,10 +2687,9 @@ function addSetupGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', custo
     row.dataset.id = id;
 
     const limitStyle = data.prefix === 'OPEN' ? 'hidden' : '';
-    const federationDisplayClass = isFederation ? '' : 'hidden';
 
     const isComp2Enabled = document.getElementById('comp2') && document.getElementById('comp2').checked;
-    const isComp3Enabled = document.getElementById('comp3') && document.getElementById('comp3').checked;
+    const isComp3Enabled = columns === 'comp3' || (document.getElementById('comp3') && document.getElementById('comp3').checked);
     const c2DisabledStr = isComp2Enabled ? '' : 'disabled';
     const c3DisabledStr = isComp3Enabled ? '' : 'disabled';
     const c2ClassStr = isComp2Enabled ? '' : 'bg-slate-100 text-slate-400';
@@ -2696,11 +2725,11 @@ function addSetupGroupRow(data = { prefix: 'U', limit: 14, gender: 'Boys', custo
             <label class="flex items-center text-xs text-slate-600 font-bold"><input type="checkbox" class="setup-r w-4 h-4 text-blue-600 rounded mr-1" ${data.r ? 'checked' : ''}> R</label>
             <label class="flex items-center text-xs text-slate-600 font-bold"><input type="checkbox" class="setup-h w-4 h-4 text-blue-600 rounded mr-1" ${data.h ? 'checked' : ''}> H</label>
         </div>
-        <div class="col-span-2 text-center federation-only-col ${federationDisplayClass}">
+        <div class="col-span-2 text-center federation-only-col ${columns === 'both' ? '' : 'hidden'}">
             <label class="block text-[10px] font-bold text-slate-500 uppercase md:hidden mb-1">Competition 2 Qualifiers</label>
             <input type="number" class="setup-comp2-qual w-full border border-slate-300 rounded p-1.5 text-sm font-mono text-center ${c2ClassStr}" value="${data.comp2_qualifiers !== undefined ? data.comp2_qualifiers : 18}" ${c2DisabledStr}>
         </div>
-        <div class="col-span-2 text-center federation-only-col ${federationDisplayClass}">
+        <div class="col-span-2 text-center federation-only-col comp3-col ${columns ? '' : 'hidden'}">
             <label class="block text-[10px] font-bold text-slate-500 uppercase md:hidden mb-1">Competition 3 Qualifiers</label>
             <input type="number" class="setup-comp3-qual w-full border border-slate-300 rounded p-1.5 text-sm font-mono text-center ${c3ClassStr}" value="${data.comp3_qualifiers !== undefined ? data.comp3_qualifiers : 8}" ${c3DisabledStr}>
         </div>
@@ -3994,7 +4023,8 @@ function parseAgeGroup(ageGroupStr) {
 
 function renderManageScorersModal() {
     try {
-        const groups = Object.keys(competitionState || {}).sort();
+        const book = Scorebook.isScorebook(currentCompetitionData), setup = competitionSettings?.groups || [];
+        const groups = book ? setup.map(Accounts.groupKeyOf) : Object.keys(competitionState || {}).sort();
         const checkboxContainer = document.getElementById('scorer-group-checkboxes');
         let html = '';
         groups.forEach(g => {
@@ -4008,18 +4038,10 @@ function renderManageScorersModal() {
             if (competitionSettings && competitionSettings.type !== 'invitational' && !g.startsWith('Best Player')) {
                 html += `
                 <div class="pl-6 mt-2 grid grid-cols-1 md:grid-cols-3 gap-2">
-                    <label class="flex items-center space-x-2 text-xs text-slate-600 cursor-pointer hover:bg-slate-50 p-1 rounded">
-                        <input type="checkbox" class="scorer-group-cb text-blue-500 rounded focus:ring-blue-500" value="${g} - Pole">
-                        <span>Pole Only</span>
-                    </label>
-                    <label class="flex items-center space-x-2 text-xs text-slate-600 cursor-pointer hover:bg-slate-50 p-1 rounded">
-                        <input type="checkbox" class="scorer-group-cb text-blue-500 rounded focus:ring-blue-500" value="${g} - Rope">
-                        <span>Rope Only</span>
-                    </label>
-                    <label class="flex items-center space-x-2 text-xs text-slate-600 cursor-pointer hover:bg-slate-50 p-1 rounded">
-                        <input type="checkbox" class="scorer-group-cb text-blue-500 rounded focus:ring-blue-500" value="${g} - Hanging">
-                        <span>Hanging Only</span>
-                    </label>
+                    ${Accounts.APPS.filter(([c]) => !book || setup.find(x => Accounts.groupKeyOf(x) === g)?.[c.toLowerCase()]).map(([, title]) => `<label class="flex items-center space-x-2 text-xs text-slate-600 cursor-pointer hover:bg-slate-50 p-1 rounded">
+                        <input type="checkbox" class="scorer-group-cb text-blue-500 rounded focus:ring-blue-500" value="${g} - ${title}">
+                        <span>${title} Only</span>
+                    </label>`).join('')}
                 </div>`;
             }
             html += `</div>`;
@@ -4310,7 +4332,7 @@ function buildGroupSelectionDashboard() {
                      <span class="font-bold text-lg text-slate-800 leading-tight">${displayTitle}</span>
                      <span class="text-[10px] font-bold px-2 py-1 rounded-full ${isLocked ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'} uppercase tracking-wide">${isLocked ? 'Finals' : 'Live'}</span>
                 </div>
-                <span class="text-xs font-medium text-slate-500">${groupData.count} Athletes</span>
+                <span class="text-xs font-medium text-slate-500">${/\(Comp [23]\)$/.test(groupKey) ? `${new Set(Object.values(state.qualifiers || {}).flat()).size} Finalists` : `${groupData.count} Athletes`}</span>
                 <div class="flex gap-4">
                     ${addAthleteButton}
                     ${addTeamButton}
@@ -4619,18 +4641,12 @@ function buildFinalsScoringPage(groupKey) {
             <h4 class="text-lg font-bold text-slate-800 mb-4 mt-8 flex items-center gap-2"><span class="w-1.5 h-6 bg-emerald-500 rounded-full"></span>Competition 3: Individual Apparatus</h4>
             ${liveBarHtml(groupKey, [])}
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <div>
-                    <h5 class="font-bold text-slate-600 mb-3 text-sm uppercase tracking-wide border-b pb-1">Pole Finalists</h5>
-                     <div class="max-h-[60vh] overflow-y-auto border border-slate-200 rounded-xl bg-white shadow-sm"><table class="w-full text-sm"><tbody class="divide-y divide-slate-100">${poleQuals.map(a => c3Row(a, 'P')).join('')}</tbody></table></div>
-                </div>
-                <div>
-                    <h5 class="font-bold text-slate-600 mb-3 text-sm uppercase tracking-wide border-b pb-1">Rope Finalists</h5>
-                    <div class="max-h-[60vh] overflow-y-auto border border-slate-200 rounded-xl bg-white shadow-sm"><table class="w-full text-sm"><tbody class="divide-y divide-slate-100">${ropeQuals.map(a => c3Row(a, 'R')).join('')}</tbody></table></div>
-                </div>
-                <div>
-                     <h5 class="font-bold text-slate-600 mb-3 text-sm uppercase tracking-wide border-b pb-1">Hanging Finalists</h5>
-                     <div class="max-h-[60vh] overflow-y-auto border border-slate-200 rounded-xl bg-white shadow-sm"><table class="w-full text-sm"><tbody class="divide-y divide-slate-100">${hangingQuals.map(a => c3Row(a, 'H')).join('')}</tbody></table></div>
-                </div>
+                ${[['Pole', 'P', poleQuals], ['Rope', 'R', ropeQuals], ['Hanging', 'H', hangingQuals]]
+        .filter(([title]) => !isInvitational || groupKey.endsWith(` / ${title} (Comp 3)`)) // an invitational category is one apparatus
+        .map(([title, code, quals]) => `<div>
+                    <h5 class="font-bold text-slate-600 mb-3 text-sm uppercase tracking-wide border-b pb-1">${title} Finalists</h5>
+                    <div class="max-h-[60vh] overflow-y-auto border border-slate-200 rounded-xl bg-white shadow-sm"><table class="w-full text-sm"><tbody class="divide-y divide-slate-100">${quals.map(a => c3Row(a, code)).join('')}</tbody></table></div>
+                </div>`).join('')}
             </div>
         `;
     }
@@ -4855,6 +4871,7 @@ async function initializeAppWithAuth() {
         db, appId: __app_id,
         getUser: () => currentUser,
         isAdmin: () => !!currentUser && currentUser.email === ADMIN_EMAIL,
+        scorerGroups: () => competitionSettings?.scorers?.[(currentUser?.email || '').toLowerCase()],
         open: (id) => selectCompetition(id),
         close: () => selectCompetition(null)
     });
@@ -5131,7 +5148,7 @@ async function showOwner(competitionId, data) {
     const isAdmin = document.body.classList.contains('is-admin');
     box.classList.toggle('hidden', !isAdmin);
     if (!isAdmin) { box.textContent = ''; return; }
-    const paint = (owner) => { box.textContent = `Organiser: ${data.organizerName || 'not given'} | Owner: ${owner}`; };
+    const paint = (owner) => { box.innerHTML = `<div><dt>Organiser</dt><dd>${Hub.esc(data.organizerName || 'Not given')}</dd></div><div><dt>Owner account</dt><dd>${Hub.esc(owner)}</dd></div>`; };
     const id = data.ownerId;
     if (!ownerNames[id]) {
         if (id === currentUser.uid) ownerNames[id] = `you (${currentUser.email})`;
@@ -5204,7 +5221,7 @@ function selectCompetition(competitionId, opts = {}) {
                 publishToggleBtn.className = isPublished ? 'om-btn om-btn--ghost om-btn--sm' : 'om-btn om-btn--primary om-btn--sm';
                 publishToggleBtn.title = isPublished ? 'Hide from the public home page' : 'Not public yet: publish to list it on the home page';
 
-                let formatName = 'Federation Format';
+                let formatName = competitionSettings.code === 'old' ? 'Federation Format (Old Code of Points)' : 'Federation Format';
                 if (competitionSettings.type === 'invitational') formatName = 'Invitational Format';
 
                 let runningParts = [];
@@ -5570,7 +5587,9 @@ document.body.addEventListener('click', async (e) => {
         return;
     }
 
-    if (target.closest('#manage-scorers-dash-btn')) {
+    // A scorebook has the same tools in its own header.
+    const tool = target.closest('[data-comp-act]')?.dataset.compAct;
+    if (tool === 'scorers' || target.closest('#manage-scorers-dash-btn')) {
         promptSecurityCode(() => {
             renderManageScorersModal();
             document.getElementById('manage-scorers-modal').classList.add('active');
@@ -5653,9 +5672,9 @@ document.body.addEventListener('click', async (e) => {
                 return;
             }
 
-            // The form's "Regular (Invitational)" mode runs on the invitational scoring engine.
+            // Both federation modes run on the same scoring engine; the Old Code of Points only changes how judges mark.
             const compMode = competitionModeSelect.value;
-            const compType = compMode === 'regular' ? 'invitational' : compMode;
+            const compType = compMode === 'federation-old' ? 'federation' : compMode;
 
             const groupRows = document.querySelectorAll('.setup-group-row');
             const groupsToSave = [];
@@ -5693,7 +5712,7 @@ document.body.addEventListener('click', async (e) => {
                     type: compType,
                     runComp1: true,
                     runComp2: bestPlayerCheckbox.checked,
-                    runComp3: false,
+                    runComp3: document.getElementById('inv-comp3').checked,
                     bestPlayerCount: parseInt(bestPlayerQualifiersInput.value) || 1
                 };
             } else {
@@ -5702,7 +5721,8 @@ document.body.addEventListener('click', async (e) => {
                     type: compType,
                     runComp1: document.getElementById('comp1').checked,
                     runComp2: document.getElementById('comp2').checked,
-                    runComp3: document.getElementById('comp3').checked
+                    runComp3: document.getElementById('comp3').checked,
+                    ...(compMode === 'federation-old' ? { code: 'old' } : {}) // no code saved means the new one
                 };
             }
 
@@ -5768,14 +5788,16 @@ document.body.addEventListener('click', async (e) => {
         }
     }
 
-    if (target.closest('#edit-comp-btn')) {
+    if (tool === 'edit' || target.closest('#edit-comp-btn')) {
         promptSecurityCode(() => {
-            const comp = competitions.find(c => c.id === currentCompetitionId);
+            const comp = competitions.find(c => c.id === currentCompetitionId) || currentCompetitionData;
             if (!comp) return;
             document.getElementById('edit-comp-name').value = comp.name || '';
             document.getElementById('edit-comp-start-date').value = comp.startDate || comp.date || '';
             document.getElementById('edit-comp-end-date').value = comp.endDate || comp.date || '';
-            document.getElementById('edit-comp-level').value = comp.level || 'District';
+            const levelBox = document.getElementById('edit-comp-level'), level = comp.level || 'District';
+            if (![...levelBox.options].some(o => o.value === level)) levelBox.add(new Option(level, level)); // an older scorebook level
+            levelBox.value = level;
             // Associations keep their events inside their own territory.
             const lock = SETUP_RULES[userProfile?.role] || {};
             const isAdmin = currentUser?.email === ADMIN_EMAIL;
@@ -5791,7 +5813,8 @@ document.body.addEventListener('click', async (e) => {
             const digitalBox = document.getElementById('edit-digital-judging'), started = allAthletes.some(hasAnyScore);
             digitalBox.checked = Judges.isDigital(competitionSettings);
             digitalBox.disabled = started;
-            document.getElementById('edit-digital-note').textContent = started ? "Fixed, because this competition already has scores." : "Leave this off if a scorer enters the judges' marks.";
+            digitalBox.closest('label').style.display = Scorebook.isScorebook(comp) ? 'none' : ''; // a scorebook has no judges
+            document.getElementById('edit-digital-note').textContent = Scorebook.isScorebook(comp) ? '' : started ? "Fixed, because this competition already has scores." : "Leave this off if a scorer enters the judges' marks.";
 
             const preview = document.getElementById('edit-comp-image-preview');
             if (comp.imageUrl) {
@@ -5823,6 +5846,7 @@ document.body.addEventListener('click', async (e) => {
         if (endDate < startDate) { alert('Please choose an end date on or after the start date.'); return; }
 
         const wantsDigital = document.getElementById('edit-digital-judging').checked, wasDigital = Judges.isDigital(competitionSettings);
+        if (wantsDigital && !wasDigital && competitionSettings.code === 'old' && (competitionSettings.groups || []).some(g => g.h)) { alert('The Old Code has no combination rules for hanging, so this competition needs a scorer to enter the marks.'); return; }
         const saved = await saveStateToFirestore({
             ...(wantsDigital !== wasDigital && !allAthletes.some(hasAnyScore) ? { competitionSettings: { judgingMode: wantsDigital ? 'judges' : 'manual' } } : {}),
             name: name,
@@ -5986,14 +6010,14 @@ document.body.addEventListener('click', async (e) => {
             const poleQuals = state.qualifiers?.comp3_pole || [];
             const ropeQuals = state.qualifiers?.comp3_rope || [];
             const hangQuals = state.qualifiers?.comp3_hanging || [];
+            const boxes = [['Pole', 'pole', poleQuals], ['Rope', 'rope', ropeQuals], ['Hanging', 'hang', hangQuals]]
+                .filter(([title]) => competitionSettings.type !== 'invitational' || editFinalistsGroupKey.endsWith(` / ${title} (Comp 3)`));
 
             document.getElementById('edit-finalists-list').innerHTML = athletesInGroup.map(a => `
                 <div class="p-3 border-b border-slate-100 hover:bg-slate-50 transition-colors">
                     <div class="font-bold text-sm text-slate-800 mb-2">${a.name} <span class="text-xs text-slate-400 font-normal">(${a.team})</span></div>
                     <div class="flex gap-4">
-                        <label class="flex items-center cursor-pointer text-xs font-medium text-slate-600"><input type="checkbox" class="finalist-cb-pole w-3.5 h-3.5 text-emerald-600 rounded mr-1.5" value="${a.id}" ${poleQuals.includes(a.id) ? 'checked' : ''}> Pole</label>
-                        <label class="flex items-center cursor-pointer text-xs font-medium text-slate-600"><input type="checkbox" class="finalist-cb-rope w-3.5 h-3.5 text-emerald-600 rounded mr-1.5" value="${a.id}" ${ropeQuals.includes(a.id) ? 'checked' : ''}> Rope</label>
-                        <label class="flex items-center cursor-pointer text-xs font-medium text-slate-600"><input type="checkbox" class="finalist-cb-hang w-3.5 h-3.5 text-emerald-600 rounded mr-1.5" value="${a.id}" ${hangQuals.includes(a.id) ? 'checked' : ''}> Hanging</label>
+                        ${boxes.map(([title, cls, quals]) => `<label class="flex items-center cursor-pointer text-xs font-medium text-slate-600"><input type="checkbox" class="finalist-cb-${cls} w-3.5 h-3.5 text-emerald-600 rounded mr-1.5" value="${a.id}" ${quals.includes(a.id) ? 'checked' : ''}> ${title}</label>`).join('')}
                     </div>
                 </div>
             `).join('');
@@ -6464,7 +6488,7 @@ document.body.addEventListener('click', async (e) => {
         promptSecurityCode(() => {
             const groupKey = lockBtn.dataset.groupKey;
             const text = competitionSettings.type === 'invitational'
-                ? 'Finalize scores? Top players will move to Best Player Championship.'
+                ? `Finalize scores?${competitionSettings.runComp3 ? ' Top players will move to the Competition 3 final.' : ''}${competitionSettings.runComp2 ? ' Top players will move to Best Player Championship.' : ''}`
                 : 'Finalize scores and qualifiers? This cannot be undone.';
 
             showConfirm(`Lock ${groupTitle(groupKey)}?`, text, () => {
@@ -6485,7 +6509,13 @@ document.body.addEventListener('click', async (e) => {
                 const eventTieBreakerFn = (a, event) => a.scores.comp1[event]?.tieBreakerScore || 0;
 
                 if (competitionSettings.type === 'invitational') {
-                    if (competitionSettings.runComp2) {
+                    if (competitionSettings.runComp3 && athletesInGroup.length) {
+                        // One apparatus per category, so its final has one list.
+                        const [code, title] = Accounts.APPS.find(([, t]) => groupKey.endsWith(` / ${t}`)) || ['P', 'Pole'];
+                        const config = (competitionSettings.groups || []).find(g => `${Accounts.groupKeyOf(g)} / ${title}` === groupKey);
+                        state.qualifiers = { ...state.qualifiers, [`comp3_${title.toLowerCase()}`]: getQualifiers(athletesInGroup.filter(a => a.scores?.comp1?.[code]), a => a.scores.comp1[code].averageScore, a => eventTieBreakerFn(a, code), config?.comp3_qualifiers ?? 8) };
+                    }
+                    if (competitionSettings.runComp2 && athletesInGroup.length) {
                         const sampleAthlete = athletesInGroup[0];
                         const allowsBestChamp = !sampleAthlete.hasOwnProperty('best-championship') || (sampleAthlete['best-championship'] && sampleAthlete['best-championship'].toLowerCase() === 'yes');
 
@@ -6545,7 +6575,7 @@ document.body.addEventListener('click', async (e) => {
                 }
 
                 if (competitionSettings.runComp2) autoCreateComp2(groupKey);
-                if (competitionSettings.type !== 'invitational' && competitionSettings.runComp3) autoCreateComp3(groupKey);
+                if (competitionSettings.runComp3) autoCreateComp3(groupKey);
 
                 saveStateToFirestore({ competitionState, allAthletes }).then(ok => ok &&
                     logChange('SCORES_LOCKED', { category: `${groupKey} · Comp 1`, oldValue: 'open', newValue: 'locked' }));
@@ -6715,11 +6745,11 @@ document.body.addEventListener('click', async (e) => {
     if (target.closest('#judges-btn')) Judges.go(`assign/${currentCompetitionId}`);
     if (target.closest('#score-check-btn')) Judges.go(`check/${currentCompetitionId}`);
 
-    if (target.closest('#results-pdf-btn')) promptSecurityCode(() => openResultsPdf(() => ({ ...currentCompetitionData, allAthletes, competitionSettings, competitionState }), marksLoaded));
+    if (tool === 'pdf' || target.closest('#results-pdf-btn')) promptSecurityCode(() => openResultsPdf(() => ({ ...currentCompetitionData, allAthletes, competitionSettings, competitionState }), marksLoaded));
 
-    if (target.closest('#delete-comp-btn')) {
+    if (tool === 'archive' || target.closest('#delete-comp-btn')) {
         promptSecurityCode(() => {
-            showConfirm('Archive This Competition?', 'This will hide it from view. Contact Admin to restore within 24hrs.', async () => {
+            showConfirm('Archive This Competition?', currentUser?.email === ADMIN_EMAIL ? 'This hides it from everyone. From Archives on the home page you can restore it or delete it for good.' : 'This will hide it from view. Contact Admin to restore within 24hrs.', async () => {
                 try {
                     await setDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, currentCompetitionId), { isArchived: true, archivedAt: serverTimestamp() }, { merge: true });
                     window.omToast?.('Competition archived.', 'ok');
@@ -7226,36 +7256,27 @@ document.getElementById('confirm-modal-confirm-btn').addEventListener('click', (
 
 const handleFormatChange = () => {
     const val = competitionModeSelect.value;
-    const isFederationMode = ['federation', 'school', 'university'].includes(val);
-    const isInvitationalMode = val === 'regular';
-    
-    federationOptions.classList.toggle('hidden', !isFederationMode);
-    invitationalOptions.classList.toggle('hidden', !isInvitationalMode);
+    federationOptions.classList.toggle('hidden', !isFederationModeSelected());
+    invitationalOptions.classList.toggle('hidden', val !== 'invitational');
+    document.getElementById('old-code-note').classList.toggle('hidden', val !== 'federation-old');
 
-    const gridColsClass = isFederationMode ? 'md:grid-cols-12' : 'md:grid-cols-8';
-    const oldGridClass = isFederationMode ? 'md:grid-cols-8' : 'md:grid-cols-12';
-
-    const header = document.getElementById('setup-groups-header');
-    if (header) {
-        header.classList.remove(oldGridClass);
-        header.classList.add(gridColsClass);
-    }
-
-    document.querySelectorAll('.setup-group-row').forEach(row => {
-        row.classList.remove(oldGridClass);
-        row.classList.add(gridColsClass);
+    const columns = setupColumns(), grid = setupGrid();
+    document.querySelectorAll('#setup-groups-header, .setup-group-row').forEach(row => {
+        row.classList.remove('md:grid-cols-8', 'md:grid-cols-10', 'md:grid-cols-12');
+        row.classList.add(grid);
     });
 
     document.querySelectorAll('.federation-only-col').forEach(col => {
-        col.classList.toggle('hidden', !isFederationMode);
+        col.classList.toggle('hidden', !(columns === 'both' || (columns === 'comp3' && col.classList.contains('comp3-col'))));
     });
 
+    handleCompQualifiersToggle();
     validateSetup();
 };
 
 const handleCompQualifiersToggle = () => {
     const isComp2Enabled = document.getElementById('comp2') && document.getElementById('comp2').checked;
-    const isComp3Enabled = document.getElementById('comp3') && document.getElementById('comp3').checked;
+    const isComp3Enabled = setupColumns() === 'comp3' || (document.getElementById('comp3') && document.getElementById('comp3').checked);
 
     document.querySelectorAll('.setup-comp2-qual').forEach(input => {
         input.disabled = !isComp2Enabled;
@@ -7272,6 +7293,7 @@ const handleCompQualifiersToggle = () => {
 
 document.getElementById('comp2').addEventListener('change', handleCompQualifiersToggle);
 document.getElementById('comp3').addEventListener('change', handleCompQualifiersToggle);
+document.getElementById('inv-comp3').addEventListener('change', () => handleFormatChange());
 
 competitionModeSelect.addEventListener('change', () => {
     handleFormatChange();
@@ -7394,10 +7416,10 @@ searchCompInput.addEventListener('input', () => {
 // Clubs run invitationals; district/state/national bodies run official events in their own territory.
 const SETUP_RULES = {
     admin: { modes: null, levels: null, level: 'District' },
-    national_admin: { modes: ['federation', 'school', 'university', 'regular'], levels: null, level: 'National', title: 'New national competition' },
-    state_admin: { modes: ['federation', 'school', 'regular'], levels: ['District', 'Zonal', 'State'], level: 'State', title: 'New state competition', lockState: true },
-    district_admin: { modes: ['federation', 'school', 'regular'], levels: ['District', 'Zonal'], level: 'District', title: 'New district competition', lockState: true, lockDistrict: true },
-    team: { modes: ['regular'], levels: null, level: 'District', title: 'New invitational competition', mode: 'regular' }
+    national_admin: { modes: null, levels: null, level: 'National', title: 'New national competition' },
+    state_admin: { modes: null, levels: ['District', 'Zonal', 'State'], level: 'State', title: 'New state competition', lockState: true },
+    district_admin: { modes: null, levels: ['District', 'Zonal'], level: 'District', title: 'New district competition', lockState: true, lockDistrict: true },
+    team: { modes: ['invitational'], levels: null, level: 'District', title: 'New invitational competition', mode: 'invitational' }
 };
 function configureSetupForRole() {
     const r = currentUser?.email === ADMIN_EMAIL ? 'admin' : (userProfile?.role || 'team');
@@ -7426,7 +7448,7 @@ function configureSetupForRole() {
     if (title) title.textContent = rule.title || 'New competition';
     const note = document.getElementById('setup-role-note');
     if (note) {
-        const msg = ['team', 'coach'].includes(r) ? 'Clubs can run Regular (invitational) competitions. Official federation, school and university events are run by district, state and national associations.'
+        const msg = ['team', 'coach'].includes(r) ? 'Clubs can run invitational competitions. Federation and School Games events are run by district, state and national associations.'
             : OFFICIAL_ROLES.includes(r) ? `As ${Hub.ROLE_LABEL[r].toLowerCase()} for ${Hub.jurisdictionOf(userProfile, r).title}, this competition will be listed as an official event in your territory.` : '';
         note.textContent = msg;
         note.classList.toggle('hidden', !msg);
@@ -7460,7 +7482,7 @@ function followCompLink() {
     selectCompetition(c, { fromHistory: true });
 }
 
-// --- Hub (home desks, podiums, medal table, jurisdiction, big screen) -------
+// --- Hub (home desks, podiums, jurisdiction, big screen) -------
 function initHubContext() {
     Hub.initHub({
         db, appId: __app_id,

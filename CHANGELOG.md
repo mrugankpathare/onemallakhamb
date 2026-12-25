@@ -1,5 +1,16 @@
 # Changelog
 
+## Competition modes, Old Code of Points, scorebook tools, team statistics (version `20270102a`)
+Deploy the rules first, then the site. No new indexes.
+
+- **Three modes**: Federation (New Code of Points), Invitational, and Federation (Old Code of Points, for School Games). Older competitions keep working as they were saved.
+- **Old Code judging** (`competitionSettings.code: 'old'`, copied to panels and scores): difficulty 3.40, combination 1.60, execution 5.00, no originality, with its own pole and rope lists. The rules check every part. It has no hanging list, so digital judging is refused when hanging is ticked.
+- **Invitational Competition 3** (optional): locking Competition 1 opens a final on that apparatus, and the final decides the places.
+- **Scorebook**: custom age groups with their own apparatus, edit details, manage scorers, results PDF and archive. A scorer sees and fills only their own groups.
+- **Team statistics** for coaches: gap from the average, medals, set times and time penalties, by competition, age group, apparatus and athlete. Public results only, never the judges' marks.
+- **Home page**: current national events first, then the visitor's state with their district ahead, then the rest.
+- The club medal table is gone. The organiser and owner line has a new look. The contact address and the creator page are updated.
+
 ## Results as a PDF (version `20270101a`)
 - **Results PDF** replaces the two CSV downloads. The organiser takes one category, or all of them in one file, each on its own page. It has places, scores, team championships and finals, marked "Final result" or "Provisional". Marathi and Hindi names print correctly.
 - The judges' marks are added only if the organiser ticks the box; that copy says so on every page. Dates of birth, emails, the tolerance check and the Base Score are never in it.

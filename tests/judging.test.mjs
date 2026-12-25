@@ -159,3 +159,30 @@ test('a declared copy is recognised, a real second score is not', () => {
     assert.equal(J.isCopiedScore({ scores: { comp1: { P: s }, comp2: { P: { ...s } } } }, 'comp2', 'P'), true);
     assert.equal(J.isCopiedScore({ scores: { comp1: { P: s }, comp2: { P: { ...s, timestamp: 6 } } } }, 'comp2', 'P'), false);
 });
+
+// ---------- Old Code of Points (School Games) ----------
+const O = J.rulesOf('old');
+test('old code: 3.40 + 1.60 + 5.00, no originality, no list for hanging', () => {
+    assert.deepEqual([O.MAX.difficulty, O.MAX.combination, O.MAX.execution, O.MAX.originality], [340, 160, 500, 0]);
+    assert.deepEqual(Object.keys(O.COMBINATION), ['P', 'R']);
+    assert.deepEqual([O.COMBINATION.P.length, O.COMBINATION.R.length], [9, 8]);
+    for (const app of ['P', 'R']) {
+        const ticks = O.COMBINATION[app].map(i => i.id);
+        assert.equal(J.combination(app, ticks, 'old'), 160);
+        assert.deepEqual(O.COMBINATION[app].map(i => i.no), ticks.map((_, n) => n + 1));
+        for (const stage of ['comp1', 'comp2', 'comp3']) {
+            const required = J.requiredFor(stage, 'old');
+            assert.ok(J.requiredIsFull(required, 'old')); assert.ok(!J.requiredIsFull(required));
+            const m = J.buildMark({ counts: required, ticks, execution: 500, originality: true }, required, app, 'old');
+            assert.deepEqual([m.difficulty, m.total, m.originality], [340, 1000, false]);
+        }
+    }
+});
+test('old code: ids are its own, and a missing code is the new one', () => {
+    const ids = [J.COMBINATION, O.COMBINATION].flatMap(c => Object.values(c).flat()).map(i => i.id);
+    assert.equal(new Set(ids).size, ids.length);
+    assert.equal(J.itemLabel('op_press'), 'Press element');
+    assert.equal(J.combination('P', ['op_press']), 0); assert.equal(J.combination('P', ['p_vertical'], 'old'), 0);
+    assert.deepEqual([J.snapExecution(999, 'old'), J.snapExecution(999)], [500, 440]);
+    assert.deepEqual(J.requiredFor('comp1', undefined), J.REQUIRED.comp1);
+});

@@ -4,32 +4,34 @@ import { esc, statusOf } from "./hub.js";
 
 const STAGE = { comp1: '', comp2: ' · Comp 2', comp3: ' · Final' };
 const n2 = (v) => (v === null || v === undefined ? '–' : Number(v).toFixed(2));
-const signed = (v) => `${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(2)}`;
-const clock = (s) => (s === null ? '–' : `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`);
-const nth = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
-const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+export const signed = (v) => `${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(2)}`;
+export const clock = (s) => (s === null ? '–' : `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`);
+export const nth = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
+export const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const pct = (v) => `${Math.round(v * 100)}%`;
 const above = (v) => (Math.abs(v) < 0.005 ? 'Same as the average' : `${Math.abs(v).toFixed(2)} ${v > 0 ? 'above' : 'below'} average`);
 
 let app = null; // chosen apparatus
 let redraw = null;
 
-const tile = (value, label, note = '') => `<div class="ps-tile"><span class="om-label">${label}</span><strong>${value}</strong>${note ? `<span class="om-meta">${note}</span>` : ''}</div>`;
+export const tile = (value, label, note = '') => `<div class="ps-tile"><span class="om-label">${label}</span><strong>${value}</strong>${note ? `<span class="om-meta">${note}</span>` : ''}</div>`;
+
+export const rangeKey = (who) => `<div class="ps-key" aria-hidden="true"><span><i class="ps-k ps-k--me"></i>${who}</span><span><i class="ps-k ps-k--avg"></i>Average</span><span><i class="ps-k ps-k--range"></i>Lowest to highest</span></div>`;
 
 /** Lowest to highest score in the category as a line, the average as a tick, the player as a dot. */
-function rangeChart(list) {
+export function rangeChart(list, who = 'You') {
     const lo = Math.floor(Math.min(...list.map(p => p.low))), hi = Math.min(10, Math.ceil(Math.max(...list.map(p => p.top)))) || 10;
     const at = (v) => `${(((v - lo) / Math.max(1, hi - lo)) * 100).toFixed(2)}%`;
     return `<ul class="ps-rows">${list.map(p => `<li>
         <div class="ps-row__head"><span><strong>${esc(p.comp)}</strong><span class="om-meta">${esc(day(p.date))} · ${esc(p.category)}${STAGE[p.stage]}</span></span>
             <span class="ps-row__place"><strong>${nth(p.rank)}</strong> of ${p.n}</span></div>
-        <div class="ps-track" role="img" aria-label="${esc(`Your score ${n2(p.final)}. Average ${n2(p.avg)}. Lowest ${n2(p.low)}, highest ${n2(p.top)}.`)}">
+        <div class="ps-track" role="img" aria-label="${esc(`${who === 'You' ? 'Your score' : 'Score'} ${n2(p.final)}. Average ${n2(p.avg)}. Lowest ${n2(p.low)}, highest ${n2(p.top)}.`)}">
             <i class="ps-track__range" style="left:${at(p.low)};right:calc(100% - ${at(p.top)})"></i><i class="ps-track__avg" style="left:${at(p.avg)}"></i><i class="ps-track__me" style="left:${at(p.final)}"></i></div>
-        <div class="ps-row__foot"><span>You <strong>${n2(p.final)}</strong></span><span>Average <strong>${n2(p.avg)}</strong></span><span>Highest <strong>${n2(p.top)}</strong></span><span class="ps-diff">${above(p.diff)}</span></div>
+        <div class="ps-row__foot"><span>${who === 'You' ? 'You' : 'Score'} <strong>${n2(p.final)}</strong></span><span>Average <strong>${n2(p.avg)}</strong></span><span>Highest <strong>${n2(p.top)}</strong></span><span class="ps-diff">${above(p.diff)}</span></div>
     </li>`).join('')}</ul><div class="ps-axis" aria-hidden="true"><span>${lo}</span><span>${(lo + hi) / 2}</span><span>${hi} points</span></div>`;
 }
 
-function timeChart(list) {
+export function timeChart(list) {
     const max = Math.max(S.TIME_LIMIT + 15, ...list.map(p => p.time + 5)), w = (v) => `${((v / max) * 100).toFixed(2)}%`;
     return `<div class="ps-times"><i class="ps-limit" style="left:${w(S.TIME_LIMIT)}"><span>Limit 1:30</span></i><ul>${list.map(p => `<li>
         <span class="ps-time__label">${esc(p.comp)}</span>
@@ -37,7 +39,7 @@ function timeChart(list) {
         <span class="ps-time__value"><strong>${clock(p.time)}</strong>${p.lostTime ? ` · penalty ${n2(p.lostTime)}` : ''}</span></li>`).join('')}</ul></div>`;
 }
 
-const table = (head, rows) => `<table class="om-table om-cards"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td data-label="${head[i]}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+export const table = (head, rows) => `<table class="om-table om-cards"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td data-label="${head[i]}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 
 function upcoming(competitions, profile) {
     const list = S.openTo(competitions, profile, statusOf);
@@ -68,7 +70,7 @@ export function renderStatsHtml(record, competitions, profile) {
 
         <h5 class="ps-h">Your score in each competition</h5>
         <p class="om-panel__sub">Judges mark differently from one competition to the next, so look at how far you are from the average, not only at the points.</p>
-        <div class="ps-key" aria-hidden="true"><span><i class="ps-k ps-k--me"></i>You</span><span><i class="ps-k ps-k--avg"></i>Average</span><span><i class="ps-k ps-k--range"></i>Lowest to highest</span></div>
+        ${rangeKey('You')}
         ${rangeChart(list.slice(0, 8))}
 
         ${rest.length ? `<h5 class="ps-h">What ${n2(last.final)} is worth elsewhere</h5>

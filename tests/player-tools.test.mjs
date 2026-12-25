@@ -8,7 +8,7 @@ import path from 'node:path';
 // The modules import Firebase from a CDN; swap those imports for stubs so Node can load them.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'om-'));
 fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-for (const f of ['accounts', 'names', 'player-ids', 'club-roster', 'player-stats', 'player-stats-page', 'cleanup', 'judging', 'hub', 'display', 'set-timer', 'results-pdf']) {
+for (const f of ['accounts', 'names', 'player-ids', 'club-roster', 'player-stats', 'player-stats-page', 'cleanup', 'judging', 'hub', 'display', 'set-timer', 'results-pdf', 'team-stats', 'team-stats-page']) {
     const src = fs.readFileSync(new URL(`../${f}.js`, import.meta.url), 'utf8')
         .replace(/import \{([^}]*)\} from "https:\/\/[^"]+";/gs, (_, n) => `const ${n.split(',').map(x => x.trim()).filter(Boolean).map(x => `${x}=()=>{}`).join(',')};`);
     fs.writeFileSync(path.join(dir, `${f}.js`), src);
@@ -155,4 +155,39 @@ test('results PDF: every category, same places as the site, private details left
     const full = Pdf.categoryTables(comp, G, true); assert.ok(full.some(x => x.marks && x.head.includes('J5')));
     assert.equal(/2012|example|9\.876|base|toler/i.test(JSON.stringify(full)), false); // dates of birth, emails, Base Score, tolerance
     assert.equal(Pdf.plain('Om – 1'), true); assert.equal(Pdf.plain('श्री'), false);
+});
+
+test('invitational with Comp 3: the final decides the places, Comp 1 only qualifies', () => {
+    const G = 'U-14 / Boys / Pole', a = (id, c1, c3) => ({ id, name: id, team: id, agegroup: 'U-14', gender: 'Boys', apparatus: 'Pole', scores: { comp1: { P: { averageScore: c1 } }, comp3: c3 ? { P: { averageScore: c3 } } : {} } });
+    const comp = (state, over) => ({ id: 'i', competitionSettings: { type: 'invitational', runComp3: true, groups: [], ...over }, competitionState: state, allAthletes: [a('x', 9, 7), a('y', 8, 8), a('z', 7)] });
+    const got = (c) => A.groupStandings(c).map(b => [b.event, b.final, b.rows.map(r => r.a.id).join('')]);
+    assert.deepEqual(got(comp({ [G]: { phase: 'comp1_scoring' } })), [['Pole', false, 'xyz']]);
+    const q = { phase: 'finals_scoring', qualifiers: { comp3_pole: ['x', 'y'] } };
+    assert.deepEqual(got(comp({ [G]: q, [`${G} (Comp 3)`]: { comp3_locked: true } })), [['Pole Final', true, 'yx']]);
+    assert.deepEqual(got(comp({ [G]: q }, { runComp3: false })), [['Pole', true, 'xyz']]);
+});
+
+// ---------- Team statistics ----------
+const T = await load('team-stats');
+test('team statistics: squads count as one club, linked athletes are one person, drafts are left out', () => {
+    const e = (id, name, team, score, o = {}) => ({ id, name, team, agegroup: 'U-14', gender: 'Boys', ...o, scores: { comp1: { P: { averageScore: score, time: o.t || 80, timeDeduction: o.t > 90 ? .1 : 0 } } } });
+    const comp = (id, startDate, list, over = {}) => ({ id, name: id, startDate, published: true, allAthletes: list, competitionSettings: { mode: 'scorebook', teamChampionship: false, groups: [{ prefix: 'U', limit: 14, gender: 'Boys', p: true }] }, competitionState: { 'U-14 / Boys': { locked: true } }, ...over });
+    const club = { uid: 'c', name: 'Samarth', roster: [{ name: 'Om Rao', pid: 'p1' }] };
+    const comps = [comp('one', '2026-01-01', [e(1, 'Om Rao', 'SAMARTH A', 7), e(2, 'Yash Kale', 'SAMARTH B', 9), e(3, 'X Y', 'OTHER', 8)]),
+        comp('two', '2026-03-01', [e(1, 'Rao Om', 'PUNE DISTRICT', 9, { pid: 'p1', t: 95 }), e(2, 'Z Z', 'OTHER', 7)]), comp('draft', '2026-04-01', [e(1, 'Om Rao', 'SAMARTH', 9)], { published: false })];
+    const r = T.teamRecord(comps, club), t = T.teamSummary(r);
+    assert.deepEqual(r.people.map(p => [p.id, p.list.length]), [['p1', 2], ['n:kale yash', 1]]);
+    assert.deepEqual([t.athletes, t.comps, t.late, t.timed, t.medals], [2, 2, 1, 3, { gold: 2, silver: 0, bronze: 1 }]);
+    assert.equal(t.lost.toFixed(2), '0.10'); assert.equal(t.people.find(p => p.id === 'p1').change, 2);
+    assert.deepEqual(t.byComp.map(c => c.id), ['two', 'one']); assert.equal(T.teamSummary(r, 'R').athletes, 0);
+    assert.equal(T.teamRecord(comps, { name: '' }).people.length, 0);
+});
+test('results PDF of a scorebook: same lists as its results page', () => {
+    const e = (id, name, p, r) => ({ id, name, team: 'T', agegroup: 'U-9 Mini', gender: 'Girls', scores: { comp1: { ...(p && { P: { averageScore: p } }), ...(r && { R: { averageScore: r } }) } } });
+    const make = (rankBy) => ({ id: 's', name: 'Book', competitionSettings: { mode: 'scorebook', type: 'scorebook', rankBy, teamSize: 1, groups: [{ prefix: 'U', limit: 9, custom: 'Mini', gender: 'Girls', p: true, r: true }] }, competitionState: { 'U-9 Mini / Girls': { locked: true } }, allAthletes: [e(1, 'A', 8, 7), e(2, 'B', 7, 9), e(3, 'C')] });
+    assert.deepEqual(Pdf.pdfCategories(make('overall')).map(c => [c.key, c.scored]), [['U-9 Mini / Girls', true]]);
+    const t = Pdf.categoryTables(make('both'), 'U-9 Mini / Girls', true);
+    assert.deepEqual(t.map(x => [x.title, x.final, x.rows.map(r => r[1]).join('')]), [['Individual results', true, 'BAC'], ['Pole', true, 'AB'], ['Rope', true, 'BA'], ['Team championship (best 1)', true, 'T']]);
+    assert.deepEqual(t[0].rows[0], [1, 'B', 'T', '7.000', '9.000', '16.000']);
+    assert.equal(Pdf.categoryTables(make('apparatus'), 'U-9 Mini / Girls').some(x => x.title === 'Individual results'), false);
 });

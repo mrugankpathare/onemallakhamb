@@ -3,7 +3,7 @@
 //   { compId, compName, date, stage, app, category, gender, agegroup, athleteId, name, club, district, state,
 //     size, seats:{J1:uid}, names, clubs, off, timeAt, marks:{uid:mark + at}, changes:[…] }
 // Original marks are used throughout. Marks are in hundredths. Positive gaps are more generous.
-import { panelResult, computeFlags, SEATS, CLASSES, COMBINATION, itemLabel } from './judging.js';
+import { panelResult, computeFlags, SEATS, CLASSES, rulesOf, itemLabel } from './judging.js';
 
 export const MIN = 5, MIN_LONG = 10;   // below this many marks a figure shows "Not enough marks"
 export const REVIEW_GAP = 30;          // 0.30 away from the judge's own usual gap needs a review
@@ -71,7 +71,7 @@ const abc = (m) => CLASSES.map(k => m.counts[k]);
 /** Most common value among the other judges; null when none is more common than the rest. */
 const majority = (l) => { const n = new Map(); l.forEach(v => n.set(v, (n.get(v) || 0) + 1)); const s = [...n].sort((a, b) => b[1] - a[1]); return s.length > 1 && s[0][1] === s[1][1] ? null : s[0][0]; };
 function boxes(e) {
-    return COMBINATION[e.r.app].map(i => { const yes = e.others.filter(o => o.ticks.includes(i.id)).length, no = e.others.length - yes; return yes === no ? null : { id: i.id, same: e.m.ticks.includes(i.id) === yes > no }; }).filter(Boolean);
+    return rulesOf(e.r.code).COMBINATION[e.r.app].map(i => { const yes = e.others.filter(o => o.ticks.includes(i.id)).length, no = e.others.length - yes; return yes === no ? null : { id: i.id, same: e.m.ticks.includes(i.id) === yes > no }; }).filter(Boolean);
 }
 const rowsOf = (l, f = (e) => e.gap) => l.map(e => ({ r: e.r, v: f(e) }));
 
@@ -106,9 +106,9 @@ export function figures(l, routines, isContender) {
     add('Accuracy', 'boxes', 'Combination boxes that match', 'share', bx.length ? 1 - miss.length / bx.length : null, l.length, miss.map(b => ({ r: b.r, text: itemLabel(b.id) })), { watch: .05 });
     const worst = [...group(miss, b => b.id)].sort((a, b) => b[1].length - a[1].length)[0];
     add('Accuracy', 'worst', 'Most often disagrees on', 'text', worst ? itemLabel(worst[0]) : 'Nothing', l.length, worst ? worst[1].map(b => ({ r: b.r, text: itemLabel(b.id) })) : []);
-    const orig = l.filter(e => e.m.originality);
-    add('Accuracy', 'orig', 'Originality given', 'share', share(orig), l.length, rowsOf(orig), { watch: .2 });
-    add('Accuracy', 'orig_o', 'Originality given by the others', 'share', mean(l.map(e => e.others.filter(o => o.originality).length / e.others.length)), l.length, [], { plain: true });
+    const may = l.filter(e => rulesOf(e.r.code).MAX.originality), orig = may.filter(e => e.m.originality); // the Old Code has no originality
+    add('Accuracy', 'orig', 'Originality given', 'share', may.length ? orig.length / may.length : null, may.length, rowsOf(orig), { watch: .2 });
+    add('Accuracy', 'orig_o', 'Originality given by the others', 'share', mean(may.map(e => e.others.filter(o => o.originality).length / e.others.length)), may.length, [], { plain: true });
     const sup = l.filter(e => e.seat === 'J1' && e.r.size > 3), out = sup.filter(e => e.res.over);
     if (sup.length) ['above', 'below'].forEach((w, n) => { const x = out.filter(e => (e.m.total > e.res.average) === !n); add('Accuracy', `tol_${w}`, `As Superior: outside the limit, ${w}`, 'share', x.length / sup.length, sup.length, rowsOf(x, e => e.m.total - e.res.average), { watch: .15 }); });
 

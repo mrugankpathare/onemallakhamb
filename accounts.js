@@ -151,7 +151,7 @@ export const phaseTieBreak = (a, phase, settings) =>
 const milli = (x) => Math.round((Number(x) || 0) * 1000);
 
 /**
- * THE ranking function. Every results view (results page, home podium, medal table,
+ * THE ranking function. Every results view (results page, home podium,
  * big screen, player records, team championships) ranks through this.
  * Sort by score, then tie-break; rows equal on both share the place (1, 1, 3).
  * manualRanks (admin "Edit Ranks") fix a row's place; the other rows are re-ranked
@@ -282,7 +282,10 @@ export function competitionResults(comp) {
                 push(rankList(members, a => phaseTotal(a, 'comp2', settings), st.manualRanks, a => phaseTieBreak(a, 'comp2', settings)), 'Best Player', gk, !!st.comp2_locked);
             } else {
                 const app = gk.split(' / ')[2] || 'Individual';
-                push(rankList(members, a => phaseTotal(a, 'comp1', settings), st.manualRanks, a => phaseTieBreak(a, 'comp1', settings)), app, gk, st.phase !== 'comp1_scoring');
+                const c3 = state[`${gk} (Comp 3)`], q = st.qualifiers?.[`comp3_${app.toLowerCase()}`] || [], code = app.charAt(0);
+                // With a Comp 3 final, Comp 1 is the qualifying round and the final decides the places.
+                if (c3) push(rankList(members.filter(a => q.includes(a.id)), a => appScore(a, 'comp3', code), null, a => appTieBreak(a, 'comp3', code)), `${app} Final`, gk, !!c3.comp3_locked);
+                else push(rankList(members, a => phaseTotal(a, 'comp1', settings), st.manualRanks, a => phaseTieBreak(a, 'comp1', settings)), app, gk, st.phase !== 'comp1_scoring' && !settings.runComp3);
             }
             return;
         }

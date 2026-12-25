@@ -79,6 +79,23 @@ const scoreOf = (a, code) => {
 };
 const fx = (n) => (n === null || n === undefined) ? '–' : Number(n).toFixed(3);
 
+/** One custom age group, with the same choices as a regular competition. */
+const groupFields = () => `
+    <div class="om-field"><label class="om-label">Type<select name="prefix" class="om-input"><option value="U">Under (U)</option><option value="A">Above (A)</option><option value="OPEN">Open</option></select></label></div>
+    <div class="om-field"><label class="om-label">Age<input name="limit" type="number" min="1" max="99" class="om-input" value="14"></label></div>
+    <div class="om-field"><label class="om-label">Gender<select name="gender" class="om-input"><option>Boys</option><option>Girls</option></select></label></div>
+    <div class="om-field"><label class="om-label">Label (optional)<input name="custom" class="om-input" maxlength="40" placeholder="e.g. Para"></label></div>`;
+const groupApps = () => `<div class="om-appchecks" role="group" aria-label="Apparatus">${APPS.map(([c, t]) => `<label><input type="checkbox" name="app-${c}" ${c === 'H' ? '' : 'checked'}> ${t}</label>`).join('')}</div>`;
+/** Reads those fields. Throws a plain message when something is missing. */
+function readGroup(box) {
+    const v = (n) => box.querySelector(`[name="${n}"]`).value.trim(), prefix = v('prefix'), limit = prefix === 'OPEN' ? '' : Number(v('limit'));
+    if (prefix !== 'OPEN' && !(Number.isInteger(limit) && limit >= 1 && limit <= 99)) throw new Error('Enter an age from 1 to 99, or choose Open.');
+    const on = Object.fromEntries(APPS.map(([c]) => [c.toLowerCase(), box.querySelector(`[name="app-${c}"]`).checked]));
+    if (!Object.values(on).some(Boolean)) throw new Error('Tick at least one apparatus for each age group.');
+    // The group's name is also its key ("U-14 Para / Boys"), so a slash or a dot in the label would break it.
+    return { prefix, limit, gender: v('gender'), custom: v('custom').replace(/[\/.~*[\]`]+/g, ' ').replace(/\s+/g, ' ').trim(), ...on };
+}
+
 // ---------------------------------------------------------------------
 // Data writes (all transactional against the live competition doc)
 // ---------------------------------------------------------------------
@@ -94,18 +111,22 @@ async function mutateComp(compId, fn) {
     });
 }
 
-export async function createScorebook({ name, startDate, endDate, level, state, presets, rankBy }) {
+export async function createScorebook({ name, startDate, endDate, level, state, district, presets, custom = [], rankBy }) {
     const user = ctx.getUser();
     const groups = [...(presets.includes('boys') ? PRESETS.boys : []), ...(presets.includes('girls') ? PRESETS.girls : [])].map(g => ({ ...g }));
+    custom.forEach(g => { if (!groups.some(x => groupKeyOf(x) === groupKeyOf(g))) groups.push(g); });
+    if (!groups.length) throw new Error('Tick the federation groups, or add an age group of your own.');
     const competitionState = {};
     groups.forEach(g => (competitionState[groupKeyOf(g)] = { phase: 'comp1_scoring', locked: false }));
     const ref = await addDoc(collection(ctx.db, path('competitions')), {
-        name, startDate, endDate: endDate || startDate, level: level || '', state: state || '', district: '',
+        name, startDate, endDate: endDate || startDate, level: level || '', state: state || '', district: district || '',
         organizerName: 'OneMallakhamb', ownerId: user.uid, createdAt: serverTimestamp(),
         allAthletes: [], imageUrl: null, published: false, isArchived: false, isFeatured: false,
         competitionSettings: { mode: 'scorebook', type: 'scorebook', rankBy: rankBy || 'overall', teamChampionship: true, teamSize: 5, groups, teams: [] },
         competitionState
     });
+    // Private from the start, so scorers can be added later (see Manage scorers).
+    await setDoc(doc(ctx.db, path('competitions'), ref.id, 'private', 'config'), { passcode: '', scorers: {}, scorerEmails: [] });
     await Accounts.audit('COMPETITION_CREATED', `Scorebook "${name}" created`, { competitionId: ref.id });
     return ref.id;
 }
@@ -154,6 +175,8 @@ async function updateGroup(compId, key, patch) {
     await mutateComp(compId, d => {
         const s = settingsOf(d);
         s.groups = s.groups.map(g => groupKeyOf(g) === key ? { ...g, ...patch } : g);
+        const now = s.groups.find(g => groupKeyOf(g) === key);
+        if (now && !APPS.some(([c]) => now[c.toLowerCase()])) throw new Error('A group needs at least one apparatus.');
         return { competitionSettings: s };
     });
 }
@@ -266,16 +289,25 @@ let picked = null; // registered player chosen in the add form
 
 const root = () => document.getElementById('scorebook-page');
 const isEditor = () => ctx.isAdmin() && !publicView;
+// A scorer sees the score sheet for their own groups and nothing else: ["U-14 / Boys", "U-14 / Girls - Pole"].
+const scorerGroups = () => (ctx.isAdmin() ? null : ctx.scorerGroups?.() || null);
+const mayScore = (key, title) => { const l = scorerGroups(); return !l || l.includes(key) || l.includes(`${key} - ${title}`); };
+
+/** Draws the open scorebook again, when the list of scorers has arrived or changed. */
+export function refresh() { if (comp && root()?.classList.contains('active')) render(comp); }
 
 export function render(data) {
     comp = data;
-    const sig = `${comp.id}|${isEditor()}|${tab}`;
+    const scoring = !isEditor() && !!scorerGroups();
+    if (scoring && tab === 'setup') tab = 'sheet';
+    const sig = `${comp.id}|${isEditor()}|${scoring}|${tab}`;
     if (mounted !== sig) {
         mounted = sig;
         root().innerHTML = shell();
         if (isEditor()) loadRegistries().then(() => { if (comp) render(comp); }).catch(e => console.warn('registries', e.message));
     }
     paintHead();
+    if (scoring) return tab === 'sheet' ? paintSheet() : paintResults();
     if (!isEditor()) return paintResults();
     if (tab === 'sheet') { paintTeamOptions(); paintGroupOptions(); paintSheet(); }
     else if (tab === 'results') paintResults();
@@ -286,13 +318,15 @@ export function reset() { mounted = ''; picked = null; publicView = false; tab =
 
 function shell() {
     const editor = isEditor();
-    const tabs = editor ? `
+    const scoring = !editor && !!scorerGroups();
+    const tabs = editor || scoring ? `
         <nav class="om-tabs" role="tablist">
-            ${[['sheet', 'Score sheet'], ['results', 'Results'], ['setup', 'Teams & groups']].map(([k, l]) =>
+            ${[['sheet', 'Score sheet'], ['results', 'Results'], ...(editor ? [['setup', 'Teams & groups']] : [])].map(([k, l]) =>
                 `<button role="tab" class="om-tabs__tab ${tab === k ? 'is-active' : ''}" data-sb-tab="${k}">${l}</button>`).join('')}
         </nav>` : '';
     let body = '<div id="sb-results"></div>';
     if (editor && tab === 'sheet') body = `${addPlayerForm()}<div id="sb-sheet"></div>`;
+    if (scoring && tab === 'sheet') body = '<div id="sb-sheet"></div>';
     if (editor && tab === 'setup') body = '<div id="sb-setup"></div>';
     return `<div class="om-sb"><header id="sb-head" class="om-sb__head"></header>${tabs}${body}</div>`;
 }
@@ -303,10 +337,13 @@ function paintHead() {
     const scored = athletes.filter(a => APPS.some(([c]) => scoreOf(a, c) !== null)).length;
     const st = comp.competitionState || {};
     const lockedCount = s.groups.filter(g => st[groupKeyOf(g)]?.locked).length;
+    const tool = (act, label, more = '') => `<button class="om-btn om-btn--ghost om-btn--sm${more}" data-comp-act="${act}">${label}</button>`;
     const editorBar = ctx.isAdmin() ? `
         <div class="om-sb__tools">
-            ${!publicView ? `<button class="om-btn om-btn--sm ${comp.published ? 'om-btn--ghost' : 'om-btn--primary'}" data-sb-act="publish">${comp.published ? 'Unpublish' : 'Publish'}</button>` : ''}
+            ${!publicView ? `<button class="om-btn om-btn--sm ${comp.published ? 'om-btn--ghost' : 'om-btn--primary'}" data-sb-act="publish">${comp.published ? 'Unpublish' : 'Publish'}</button>
+            ${tool('edit', 'Edit details')}${tool('scorers', 'Manage scorers')}${tool('pdf', 'Results PDF')}` : ''}
             <button class="om-btn om-btn--ghost om-btn--sm" data-sb-act="public">${publicView ? '← Back to editing' : 'Public view'}</button>
+            ${!publicView ? tool('archive', 'Archive', ' om-btn--danger') : ''}
         </div>` : '';
     document.getElementById('sb-head').innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -459,7 +496,9 @@ function paintSheet() {
     const f = document.activeElement;
     const focus = f?.dataset?.sbScore ? { ath: f.dataset.ath, app: f.dataset.app, value: f.value, start: f.selectionStart, dirty: f.dataset.dirty === '1' } : null;
 
-    const standings = Accounts.scorebookStandings(comp);
+    const editor = isEditor();
+    const standings = Accounts.scorebookStandings(comp).filter(sg => editor || sg.apps.some(([, t]) => mayScore(sg.key, t)));
+    if (!standings.length && !editor) { host.innerHTML = '<div class="om-empty"><h4>No groups to score</h4><p>The admin has not given you a group in this competition.</p></div>'; return; }
     if (!standings.length) {
         host.innerHTML = `<div class="om-empty"><h4>No age groups yet</h4><p>Add groups in <button class="om-link" data-sb-tab="setup">Teams &amp; groups</button>. Federation presets are one click.</p></div>`;
         return;
@@ -473,7 +512,7 @@ function paintSheet() {
                 <div><h3>${esc(groupLabel(sg.group))}</h3><span class="om-meta">${sg.apps.map(a => a[1]).join(' · ') || 'No apparatus'} · ${sg.members.length} athlete${sg.members.length === 1 ? '' : 's'}</span></div>
                 <div class="om-actions">
                     ${locked ? '<span class="om-tag om-tag--final">Final</span>' : '<span class="om-tag om-tag--live"><span class="om-live-dot"></span>Live</span>'}
-                    <button class="om-btn om-btn--ghost om-btn--sm" data-sb-lock="${esc(sg.key)}" data-locked="${locked ? 1 : 0}">${locked ? 'Unlock' : 'Lock results'}</button>
+                    ${editor ? `<button class="om-btn om-btn--ghost om-btn--sm" data-sb-lock="${esc(sg.key)}" data-locked="${locked ? 1 : 0}">${locked ? 'Unlock' : 'Lock results'}</button>` : ''}
                 </div>
             </header>
             ${sg.members.length ? `
@@ -486,9 +525,9 @@ function paintSheet() {
                         <td class="w-rank">${r ? (r <= 3 ? `<span class="om-medal om-medal--${['gold', 'silver', 'bronze'][r - 1]}">${r}</span>` : `<span class="om-rank">${r}</span>`) : ''}</td>
                         <td><strong>${esc(a.name)}</strong><span class="om-meta">${esc(a.omId || players?.find(p => p.uid === a.uid)?.omId || '')} ${a.uid ? (a.email || a.hasAccount ? '<em class="om-ok">● account</em>' : '<em>○ not signed up</em>') : '<em>○ unlinked</em>'}</span></td>
                         <td>${esc(a.team)}</td>
-                        ${sg.apps.map(([c]) => `<td class="w-score"><input class="om-score" data-sb-score="1" data-ath="${esc(a.id)}" data-app="${c}" inputmode="decimal" autocomplete="off" value="${scoreOf(a, c) === null ? '' : scoreOf(a, c).toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}" ${locked ? 'disabled' : ''} aria-label="${esc(a.name)} ${c}"></td>`).join('')}
+                        ${sg.apps.map(([c, title]) => `<td class="w-score"><input class="om-score" data-sb-score="1" data-ath="${esc(a.id)}" data-app="${c}" inputmode="decimal" autocomplete="off" value="${scoreOf(a, c) === null ? '' : scoreOf(a, c).toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}" ${locked || !mayScore(sg.key, title) ? 'disabled' : ''} aria-label="${esc(a.name)} ${c}"></td>`).join('')}
                         <td class="w-score om-total">${t ? t.toFixed(3) : '–'}</td>
-                        <td class="w-x">${locked ? '' : `<button class="om-x" data-sb-remove="${esc(a.id)}" title="Remove ${esc(a.name)}">×</button>`}</td>
+                        <td class="w-x">${locked || !editor ? '' : `<button class="om-x" data-sb-remove="${esc(a.id)}" title="Remove ${esc(a.name)}">×</button>`}</td>
                     </tr>`;
                 }).join('')}</tbody>
             </table></div>` : '<p class="om-panel__sub" style="padding:1rem 1.1rem">No players in this group yet.</p>'}
@@ -585,16 +624,14 @@ function paintSetup() {
 
         <section class="om-panel">
             <header class="om-panel__head"><h4>Age groups &amp; apparatus</h4><span class="om-count">${s.groups.length}</span></header>
-            <p class="om-panel__sub">Federation presets apply the official apparatus. You can still tick or untick any apparatus per group (e.g. invitational boys on pole only).</p>
+            <p class="om-panel__sub">Add the federation groups, or make your own: any age, label and apparatus. You can change a group's apparatus at any time.</p>
             <div class="om-actions" style="margin-bottom:.75rem">
                 <button class="om-btn om-btn--ghost om-btn--sm" data-sb-preset="boys">+ Federation boys (U-12, U-14, U-18, A-18)</button>
                 <button class="om-btn om-btn--ghost om-btn--sm" data-sb-preset="girls">+ Federation girls (U-12, U-14, U-16, A-16)</button>
             </div>
             <form class="om-grid4" data-sb-form="group">
-                <div class="om-field"><label class="om-label">Type</label><select name="prefix" class="om-input"><option value="U">Under (U)</option><option value="A">Above (A)</option><option value="OPEN">Open</option></select></div>
-                <div class="om-field"><label class="om-label">Age</label><input name="limit" type="number" min="5" max="99" class="om-input" value="14"></div>
-                <div class="om-field"><label class="om-label">Gender</label><select name="gender" class="om-input"><option>Boys</option><option>Girls</option></select></div>
-                <div class="om-field"><label class="om-label">Label (optional)</label><input name="custom" class="om-input" placeholder="e.g. Para"></div>
+                ${groupFields()}
+                <div class="om-span4">${groupApps()}</div>
                 <div class="om-field om-field--end om-span4"><button class="om-btn om-btn--primary">Add group</button></div>
             </form>
             <table class="om-table om-table--setup"><tbody>${s.groups.map(g => {
@@ -629,7 +666,8 @@ function paintSetup() {
     Object.entries(keep).forEach(([form, vals]) => {
         if (form === 'settings') return; // settings form shows saved values
         const f = host.querySelector(`form[data-sb-form="${form}"]`);
-        Object.entries(vals).forEach(([k, v]) => { if (f?.elements[k]) f.elements[k].value = v; });
+        if (form === 'group') APPS.forEach(([c]) => { f.elements[`app-${c}`].checked = !!vals[`app-${c}`]; });
+        Object.entries(vals).forEach(([k, v]) => { if (f?.elements[k] && f.elements[k].type !== 'checkbox') f.elements[k].value = v; });
     });
     if (focusName?.[0]) host.querySelector(`form[data-sb-form="${focusName[0]}"] [name="${focusName[1]}"]`)?.focus();
 }
@@ -685,7 +723,7 @@ function bind() {
         const t = e.target;
         if (t.dataset.sbScore && t.dataset.dirty === '1') commitScore(t);
         if (['sb-dob', 'sb-gender'].includes(t.id)) autoGroup();
-        if (t.dataset.sbApp) guard(null, () => updateGroup(comp.id, t.dataset.key, { [t.dataset.sbApp]: t.checked }));
+        if (t.dataset.sbApp) guard(null, () => updateGroup(comp.id, t.dataset.key, { [t.dataset.sbApp]: t.checked })).then(() => render(comp));
     });
 
     page.addEventListener('keydown', (e) => {
@@ -717,9 +755,10 @@ function bind() {
             // The form may have been re-rendered by the live update; clear whichever copy is on screen.
             f.reset(); document.querySelector('#sb-setup form[data-sb-form="team"]')?.reset();
         } else if (f.dataset.sbForm === 'group') {
-            const g = { prefix: v.prefix, limit: v.prefix === 'OPEN' ? '' : Number(v.limit), gender: v.gender, custom: (v.custom || '').trim() };
-            if (g.prefix !== 'OPEN' && !g.limit) return alert('Enter an age.');
-            await guard(btn, () => addGroups(comp.id, [{ ...g, ...apparatusRule(g.prefix, g.limit, g.gender) }]));
+            let g;
+            try { g = readGroup(f); } catch (err) { alert(err.message); return; }
+            if (settingsOf(comp).groups.some(x => groupKeyOf(x) === groupKeyOf(g))) { alert(`${groupLabel(g)} is already in this competition.`); return; }
+            await guard(btn, () => addGroups(comp.id, [g]));
         } else if (f.dataset.sbForm === 'settings') {
             const msg = f.querySelector('[data-sb-msg]');
             await guard(btn, () => saveSettings(comp.id,
@@ -747,28 +786,36 @@ export function openCreateModal() {
                 <div class="om-field om-span4"><label class="om-label">Competition name</label><input name="name" class="om-input" required placeholder="e.g. Pune District Mallakhamb Championship 2026"></div>
                 <div class="om-field"><label class="om-label">Start date</label><input name="startDate" type="date" class="om-input" required></div>
                 <div class="om-field"><label class="om-label">End date</label><input name="endDate" type="date" class="om-input"></div>
-                <div class="om-field"><label class="om-label">Level</label><select name="level" class="om-input"><option>District</option><option>State</option><option>National</option><option>International</option><option>Invitational</option></select></div>
-                <div class="om-field"><label class="om-label">State</label><input name="state" class="om-input" placeholder="Maharashtra"></div>
+                <div class="om-field"><label class="om-label">Level</label><select name="level" class="om-input"><option>District</option><option>Zonal</option><option>State</option><option>National</option><option>International</option></select></div>
+                <div class="om-field"><label class="om-label">State</label><input name="state" class="om-input" placeholder="Maharashtra" list="om-state-list"></div>
+                <div class="om-field om-span2"><label class="om-label">District</label><input name="district" class="om-input" placeholder="Pune"></div>
                 <div class="om-field om-span2"><label class="om-label">Start with age groups</label>
                     <label class="om-check"><input type="checkbox" name="boys" checked> Federation boys</label>
                     <label class="om-check"><input type="checkbox" name="girls" checked> Federation girls</label></div>
+                <div class="om-span4 sb-custom"><div id="sb-custom-rows"></div><button type="button" class="om-btn om-btn--ghost om-btn--sm" data-sb-addrow>+ Add your own age group</button></div>
                 <div class="om-field om-span2"><label class="om-label">Medals awarded for</label><select name="rankBy" class="om-input"><option value="overall">Overall total</option><option value="apparatus">Each apparatus separately</option><option value="both">Both</option></select></div>
-                <div class="om-field om-span4 om-field--end"><button class="om-btn om-btn--primary">Create &amp; open scorebook</button><span class="om-claim__msg" id="sb-create-msg"></span></div>
+                <div class="om-field om-span4 om-field--end"><button type="submit" class="om-btn om-btn--primary">Create &amp; open scorebook</button><span class="om-claim__msg" id="sb-create-msg"></span></div>
             </form>
         </div>`;
         document.body.appendChild(m);
-        m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-close]')) m.classList.remove('active'); });
+        m.addEventListener('click', (e) => {
+            if (e.target === m || e.target.closest('[data-close]')) m.classList.remove('active');
+            if (e.target.closest('[data-sb-addrow]')) { const row = document.createElement('div'); row.className = 'sb-row'; row.innerHTML = `<div class="om-grid4">${groupFields()}</div><div class="sb-row__end">${groupApps()}<button type="button" class="om-link" data-sb-delrow>Remove</button></div>`; m.querySelector('#sb-custom-rows').append(row); row.querySelector('select').focus(); }
+            if (e.target.closest('[data-sb-delrow]')) { e.target.closest('.sb-row').remove(); m.querySelector('[data-sb-addrow]').focus(); }
+        });
         m.querySelector('form').addEventListener('submit', async (e) => {
             e.preventDefault();
             const f = e.target, v = Object.fromEntries(new FormData(f));
-            const btn = f.querySelector('button'); const msg = document.getElementById('sb-create-msg');
+            const btn = f.querySelector('button[type=submit]'); const msg = document.getElementById('sb-create-msg');
             btn.disabled = true; msg.textContent = 'Creating…';
             try {
+                if (v.endDate && v.endDate < v.startDate) throw new Error('The end date is before the start date.');
+                const custom = [...f.querySelectorAll('.sb-row')].map(readGroup);
                 const id = await createScorebook({
-                    name: v.name.trim(), startDate: v.startDate, endDate: v.endDate, level: v.level, state: v.state.trim(),
+                    name: v.name.trim(), startDate: v.startDate, endDate: v.endDate, level: v.level, state: v.state.trim(), district: v.district.trim(), custom,
                     presets: [v.boys && 'boys', v.girls && 'girls'].filter(Boolean), rankBy: v.rankBy
                 });
-                m.classList.remove('active'); f.reset(); msg.textContent = '';
+                m.classList.remove('active'); f.reset(); m.querySelector('#sb-custom-rows').innerHTML = ''; msg.textContent = '';
                 reset(); ctx.open(id);
             } catch (err) { msg.textContent = err.message; }
             btn.disabled = false;
