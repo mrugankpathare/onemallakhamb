@@ -97,7 +97,7 @@ test('scorer saves one score of their own category, and nothing beside it', asyn
     for (const o of [{ name: 'X' }, { uid: 'scorerUid' }, { comp1_totalScore: 99 }, { scores: { comp1: { P: { averageScore: 11 } } } }, { scores: { comp1: { P: { averageScore: 8 }, R: { averageScore: 8 } } } }, { scores: { comp1: { P: { averageScore: 8, jScores: [8] } } } }, { scores: { comp1: {}, comp2: { P: { averageScore: 8 } } } }]) await assertFails(put([a(o)]));
     await assertFails(put([])); await assertFails(put([a(), a({ id: 1 })])); await assertFails(put([a()], { i: 1 })); await assertFails(put([a()], { key: '5|comp1|P' })); await assertFails(put([a()], { by: 'ownerUid' })); await assertFails(put([a()], { group: 'U-18 / Boys' }));
     await assertFails(put([a()], {}, 'random'));
-    await assertSucceeds(put([a({ comp1_totalScore: 8, comp2_totalScore: 0 })]));
+    await assertSucceeds(put([a()]));
     // the last athlete of many, and one in the middle
     const many = Array.from({ length: 300 }, (_, i) => a({ id: i, name: `A${i}`, scores: { comp1: { P: { averageScore: 5 }, R: { averageScore: 5 } }, comp2: {}, comp3: {} } })); await seed(db => updateDoc(doc(db, COMP), { allAthletes: many }));
     for (const i of [0, 150, 299]) { const l = structuredClone(many); l[i].scores.comp1.P = { averageScore: 7 }; await assertSucceeds(put(l, { i, key: `${i}|comp1|P` })); many[i] = l[i]; }
@@ -243,8 +243,9 @@ test('2.2 club cannot rewrite its own pre-registration', async () => { await see
 test('2.2 admin writes pre-registered teams', () => assertSucceeds(setDoc(doc(as('admin'), `${BASE}/pre_registered_teams/x@example.com`), { teamName: 'X', roster: [] })));
 
 // 2.2 link_requests
-test('2.2 requester can update their own link request', async () => { await seedPhase2(); await assertSucceeds(updateDoc(doc(as('player'), `${BASE}/link_requests/req1`), { status: 'rejected' })); });
-test('2.2 club decides a request for its B team', async () => { await seedPhase2(); await assertSucceeds(updateDoc(doc(as('club'), `${BASE}/link_requests/req1`), { status: 'approved', decidedBy: 'club@example.com' })); });
+test('2.2 requester can update their own link request', async () => { await seedPhase2(); await assertSucceeds(updateDoc(doc(as('player'), `${BASE}/link_requests/req1`), { status: 'rejected', decidedBy: 'player@example.com', decidedAt: serverTimestamp() })); });
+test('2.2 club decides a request for its B team', async () => { await seedPhase2(); await assertSucceeds(updateDoc(doc(as('club'), `${BASE}/link_requests/req1`), { status: 'approved', decidedBy: 'club@example.com', decidedAt: serverTimestamp() })); });
+test('2.2 a decision carries the name and time of who made it', async () => { await seedPhase2(); const put = (o) => updateDoc(doc(as('club'), `${BASE}/link_requests/req1`), { status: 'approved', decidedBy: 'club@example.com', decidedAt: serverTimestamp(), ...o }); await assertFails(put({ decidedBy: 'admin@example.com' })); await assertFails(put({ decidedAt: 1 })); await assertSucceeds(put({})); });
 test('2.2 club cannot decide another club\'s request', async () => { await seedPhase2(); await assertFails(updateDoc(doc(as('club'), `${BASE}/link_requests/req2`), { status: 'approved' })); });
 test('2.2 random user cannot decide a request', async () => { await seedPhase2(); await assertFails(updateDoc(doc(as('random'), `${BASE}/link_requests/req1`), { status: 'approved' })); });
 test('2.2 requester cannot rewrite the claimed athlete', async () => { await seedPhase2(); await assertFails(updateDoc(doc(as('player'), `${BASE}/link_requests/req1`), { athleteId: 99 })); });
@@ -333,8 +334,10 @@ test("nobody writes another person's email, or the admin's marks, on their own p
     await assertSucceeds(mine({ email: 'random@example.com', isPlaceholder: false })); await assertFails(updateDoc(doc(as('random'), `${USERS}/randomUid`), { email: 'player@example.com' })); await assertFails(updateDoc(doc(as('random'), `${USERS}/randomUid`), { mergedInto: 'x' }));
 });
 test('inbox, audit log and link requests take only their own fields, under your own name', async () => {
-    const inbox = (o) => addDoc(collection(as('random'), `${BASE}/admin_inbox`), { userId: 'randomUid', userName: 'R', userEmail: 'random@example.com', message: 'Hi', createdAt: serverTimestamp(), ...o });
-    await assertSucceeds(inbox()); for (const o of [{ userEmail: 'player@example.com' }, { userId: 'x' }, { message: 'x'.repeat(2001) }, { html: 'x' }]) await assertFails(inbox(o)); await assertFails(addDoc(collection(as('guest'), `${BASE}/admin_inbox`), { message: 'x' }));
+    const inbox = (o, id = 'randomUid_1') => setDoc(doc(as('random'), `${BASE}/admin_inbox/${id}`), { userId: 'randomUid', userName: 'R', userEmail: 'random@example.com', message: 'Hi', createdAt: serverTimestamp(), ...o });
+    for (const o of [{ userEmail: 'player@example.com' }, { userId: 'x' }, { message: 'x'.repeat(2001) }, { html: 'x' }]) await assertFails(inbox(o));
+    await assertSucceeds(inbox()); await assertFails(inbox()); for (const id of ['randomUid_6', 'playerUid_1', 'free']) await assertFails(inbox({}, id));
+    await assertFails(addDoc(collection(as('guest'), `${BASE}/admin_inbox`), { message: 'x' }));
     const log = (o) => addDoc(collection(as('scorer'), `${BASE}/audit_logs`), { ...entry('scorerUid'), ...o });
     for (const o of [{ performedBy: 'owner@example.com' }, { details: 'x'.repeat(4001) }, { more: 1 }, { timestamp: Date.now() + 1e10 }, { timestamp: 1 }]) await assertFails(log(o));
     await seedPhase2(); await assertFails(updateDoc(doc(as('player'), `${BASE}/link_requests/req1`), { status: 'approved' }));

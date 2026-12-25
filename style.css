@@ -1530,4 +1530,4 @@ details.om-panel > summary { cursor: pointer; font-weight: 600; color: var(--tex
 .om-import .om-meta { display: block; }
 .om-import__note { display: block; margin-top: .25rem; font-size: .85rem; font-weight: 600; color: var(--danger, #b42318); }
 .om-import__foot { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
-@media (max-width: 360px) { #user-dash-content [data-pid-row] { overflow-wrap: anywhere; } }
+@media (max-width: 360px) { #user-dash-content [data-pid-row] { overflow-wrap: anywhere; } #user-dash-content [data-pid-row] .om-mono { white-space: normal; letter-spacing: 0; } }

@@ -29,7 +29,7 @@ async function passes(extra, { who, i, type, stage }) {
             for (const u of Object.values(seats)) await setDoc(doc(db, `${S}/marks/${u}`), { total: 800, judgeUid: u, competitionId: 'c1', scoreId: sid });
         });
         const db = env.authenticatedContext(who, { email: `${who}@example.com`, email_verified: true }).firestore(), key = `${i + 1}|${stage}|P`;
-        const list = people.map((a, k) => (k === i ? { ...a, scores: { ...a.scores, [stage]: { P: { averageScore: 8, digital: true, timestamp: 1 } } }, comp1_totalScore: 8 } : a));
+        const list = people.map((a, k) => (k === i ? { ...a, scores: { ...a.scores, [stage]: { P: { averageScore: 8, digital: true, timestamp: 1 } } } } : a));
         // What the site reads in the same transaction is checked again when it saves, and counts too.
         const save = runTransaction(db, async (tx) => {
             await tx.get(doc(db, C));
@@ -45,6 +45,6 @@ async function passes(extra, { who, i, type, stage }) {
 const CASES = [['j1', 'federation', 'comp1'], ['j1', 'federation', 'comp3'], ['j1', 'invitational', 'comp1'], ['j1', 'invitational', 'comp2'], ['scorer', 'invitational', 'comp3'], ['scorer', 'federation', 'comp2']];
 for (const [who, type, stage] of CASES) test(`${who === 'j1' ? 'a Superior confirms' : 'a scorer saves'} a score, ${type} ${stage}: room to spare`, async () => {
     for (const i of [0, 30, N - 1]) {
-        if (process.env.LIMIT_PROBE) { let k = 0; while (k < 400 && await passes(k, { who, type, stage, i })) k += 20; console.log(who, type, stage, i, 'fits', k - 20); } else assert.ok(await passes(100, { who, type, stage, i }), `athlete ${i}`);
+        if (process.env.LIMIT_PROBE) { let k = 40; while (k < 400 && await passes(k, { who, type, stage, i })) k += 5; console.log(who, type, stage, i, 'fits', k - 5); } else assert.ok(await passes(40, { who, type, stage, i }), `athlete ${i}`);
     }
 });

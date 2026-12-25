@@ -63,7 +63,7 @@ test('phone and certificate: that judge and the admin only', async () => {
 test('only the admin verifies; a verified judge who changes name loses the badge', async () => {
     await no(updateDoc(D('j3', `${BASE}/judges/j3`), { verified: true }));
     await ok(updateDoc(D('admin', `${BASE}/judges/j3`), { verified: true }));
-    await ok(updateDoc(D('j2', `${BASE}/judges/j2`), { club: 'NEW' }));
+    for (const o of [{ club: 'NEW' }, { district: 'X' }, { state: 'X' }]) { await no(updateDoc(D('j2', `${BASE}/judges/j2`), o)); } await ok(updateDoc(D('j2', `${BASE}/judges/j2`), { club: 'NEW', verified: false })); await ok(updateDoc(D('admin', `${BASE}/judges/j2`), { verified: true }));
     await no(updateDoc(D('j2', `${BASE}/judges/j2`), { name: 'Someone Else' }));
     await ok(updateDoc(D('j2', `${BASE}/judges/j2`), { name: 'Someone Else', verified: false }));
 });
@@ -181,7 +181,7 @@ test('no mark is added to a confirmed score', async () => {
     await root(db => updateDoc(doc(db, S), { status: 'confirmed' })); await no(submit('j2'));
 });
 const EDIT = (over = {}) => ({ by: 'j1', at: now(), i: 0, key: '7|comp1|P', group: cat, stage: 'comp1', app: 'P', scoreId: SID, ...over });
-const scored = (o = {}) => [{ ...athletes[0], scores: { comp1: { P: { averageScore: 8, baseScore: 8.1, tieBreakerScore: 8, panelSize: 5, time: 80, timeDeduction: 0, deductions: 0, timestamp: 1, digital: true } } }, comp1_totalScore: 8, comp2_totalScore: 0, ...o }, athletes[1]];
+const scored = (o = {}) => [{ ...athletes[0], scores: { comp1: { P: { averageScore: 8, baseScore: 8.1, tieBreakerScore: 8, panelSize: 5, time: 80, timeDeduction: 0, deductions: 0, timestamp: 1, digital: true } } }, ...o }, athletes[1]];
 /** Confirm: the judging record, the public score and the private marks in one step, as judges.js does. */
 const confirmAll = (u, { list = scored(), e = {}, key = '7|comp1|P', judging = true } = {}) => {
     const db = as(u), b = writeBatch(db);
@@ -192,11 +192,25 @@ const confirmAll = (u, { list = scored(), e = {}, key = '7|comp1|P', judging = t
 };
 test('the Superior publishes only the score they confirm in the same step', async () => {
     await allMarks(); await root(db => updateDoc(doc(db, S), { time: 80, timeAt: 1, panelSeenAt: 1 }));
-    await no(updateDoc(D('j1', C), { allAthletes: scored() })); await no(confirmAll('j1', { judging: false })); await no(confirmAll('j2')); await no(confirmAll('j1', { list: scored({ name: 'X' }) })); await no(confirmAll('j1', { list: [scored()[0]] }));
+    await no(updateDoc(D('j1', C), { allAthletes: scored() })); await no(confirmAll('j1', { judging: false })); await no(confirmAll('j2')); await no(confirmAll('j1', { list: scored({ name: 'X' }) })); await no(confirmAll('j1', { list: scored({ comp1_totalScore: 8 }) })); await no(confirmAll('j1', { list: [scored()[0]] }));
     await no(confirmAll('j1', { list: [athletes[0], { ...athletes[1], scores: { comp1: { P: { averageScore: 9 } } } }], e: { i: 1, key: '8|comp1|P' }, key: '8|comp1|P' })); await no(confirmAll('j1', { key: '8|comp1|P' }));
     await no(updateDoc(D('j1', C), { published: false })); await no(updateDoc(D('j1', C), { competitionSettings: {} }));
     await ok(confirmAll('j1')); await no(updateDoc(D('j1', C), { allAthletes: scored({ comp1_totalScore: 10 }), lastEdit: EDIT() }));
     await no(setDoc(D('j2', `${C}/private/judging`), { superiorUids: ['j2'] })); await ok(setDoc(D('owner', `${C}/private/judging`), { superiorUids: ['j1', 'j2'] }));
+});
+test('a Superior the organiser has replaced confirms and decides nothing more', async () => {
+    await allMarks(); await root(async db => { await updateDoc(doc(db, S), { time: 80, timeAt: 1, panelSeenAt: 1 }); await setDoc(doc(db, `${C}/private/judging`), { superiorUids: ['j6'] }); await setDoc(doc(db, `${S}/changes/x`), { ...change('j2'), at: 1 }); });
+    const decide = (u) => updateDoc(D(u, `${S}/changes/x`), { status: 'approved', decidedBy: u, decidedAt: now() });
+    await no(confirmAll('j1')); await no(updateDoc(D('j1', S), { status: 'confirmed', confirmedAt: now(), confirmedBy: 'j1', otherDeduction: 0, deductionReason: '' })); await no(decide('j1'));
+    await ok(setDoc(D('owner', `${C}/private/judging`), { superiorUids: ['j1'] })); await ok(decide('j1')); await ok(confirmAll('j1'));
+});
+test('a scorer opens and times only their own categories', async () => {
+    await root(db => setDoc(doc(db, `${C}/private/config`), { passcode: '1', scorers: { 'scorer@example.com': ['U-18 / Boys'] }, scorerEmails: ['scorer@example.com'] }));
+    await no(updateDoc(D('scorer', S), { time: 95, timeAt: now() })); await root(db => setDoc(doc(db, `${C}/private/config`), { passcode: '1', scorers: { 'scorer@example.com': [`${cat} - Pole`] }, scorerEmails: ['scorer@example.com'] })); await ok(updateDoc(D('scorer', S), { time: 95, timeAt: now() }));
+});
+test('an organiser who left the panel gets no seat back on that score', async () => {
+    await root(async db => { await setDoc(doc(db, `${BASE}/judges/owner`), { uid: 'owner', name: 'Owner', state: 'S', district: 'D', club: 'C', verified: false }); await updateDoc(doc(db, P), seatInfo({ ...seats, J3: 'owner' })); });
+    await no(updateDoc(D('owner', S), seatInfo({ ...seats, J3: 'owner' })));
 });
 test('a locked category takes no confirmed score', async () => {
     await allMarks(); await root(async db => { await updateDoc(doc(db, S), { time: 80, timeAt: 1, panelSeenAt: 1 }); await updateDoc(doc(db, C), { competitionState: { [cat]: { phase: 'finals_scoring' } } }); }); await no(confirmAll('j1'));

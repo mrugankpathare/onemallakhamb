@@ -72,12 +72,13 @@ service cloud.firestore {
       let mine = get(configPath(compId)).data.scorers.get(myEmail(), []);
       return group in mine || (group + ' - ' + appName(app)) in mine;
     }
+    function scoresHere(compId, d) { return isScorerOf(compId) && scoresFor(compId, d.category, d.apparatus); }
     function runsCategory(compId) {
       let e = request.resource.data.lastEdit;
       let base = e.group.matches('.* .Comp [23].') ? e.group[0:(e.group.size() - 9)] : e.group; // without " (Comp 2)"
       let was = resource.data.get('competitionState', {});
       let now = request.resource.data.competitionState;
-      return signedEdit(e) && now.diff(was).affectedKeys().hasOnly([e.group]) && e.group in was && e.group in now
+      return signedEdit(e) && e.keys().hasOnly(['by', 'at', 'group']) && now.diff(was).affectedKeys().hasOnly([e.group]) && e.group in was && e.group in now
           && now[e.group].diff(was[e.group]).affectedKeys().hasOnly(['live', 'teamOrder'])
           && (now[e.group].get('live', null) == null || now[e.group].live is map)
           && now[e.group].get('teamOrder', []) is list && now[e.group].get('teamOrder', []).size() <= 500
@@ -100,7 +101,6 @@ service cloud.firestore {
       return s == null || (s is map && s.get('averageScore', 0) is number && s.get('averageScore', 0) >= 0 && s.get('averageScore', 0) <= 10
           && s.keys().hasOnly(['averageScore', 'finalScore', 'baseScore', 'tieBreakerScore', 'panelSize', 'time', 'timeDeduction', 'deductions', 'timestamp', 'digital', 'byHand', 'entry', 'at', 'by']));
     }
-    function total(v) { return v is number && v >= 0 && v <= 40; }
     function changesOneScore() {
       let e = request.resource.data.lastEdit;
       let was = resource.data.allAthletes;
@@ -113,8 +113,7 @@ service cloud.firestore {
       return signedEdit(e) && e.i is int && e.i >= 0 && now.size() == n
           && e.stage in ['comp1', 'comp2', 'comp3'] && e.app in ['P', 'R', 'H'] && e.key == string(a.id) + '|' + e.stage + '|' + e.app
           && (e.i == 0 || now[0:e.i] == was[0:e.i]) && (e.i + 1 >= n || now[(e.i + 1):n] == was[(e.i + 1):n])
-          && b.diff(a).affectedKeys().hasOnly(['scores', 'comp1_totalScore', 'comp2_totalScore'])
-          && total(b.get('comp1_totalScore', 0)) && total(b.get('comp2_totalScore', 0))
+          && b.diff(a).affectedKeys().hasOnly(['scores']) // totals are worked out on every page, never taken from here
           && b.scores.diff(a.get('scores', {})).affectedKeys().hasOnly([e.stage])
           && sb.diff(sa).affectedKeys().hasOnly([e.app]) && validScore(sb.get(e.app, null))
           && isCategoryOf(a, e.group, e.stage) && stageOpen(e.group, e.stage);
@@ -206,9 +205,9 @@ service cloud.firestore {
                               && request.resource.data.marks is map
                               // A scorer or a Superior only changes the marks of the score they are saving in the same step.
                               && (isAdmin() || isOwnerOf(compId) || marksOfThisScore(compId));
-        // Dates of birth taken out of older public competitions: { dobs: {athleteId: date} }.
+        // Dates of birth and emails taken out of older public competitions: { dobs: {athleteId: date}, emails: {…} }.
         allow create, update: if (isAdmin() || isOwnerOf(compId)) && docId == 'dobs'
-                              && request.resource.data.keys().hasOnly(['dobs']) && request.resource.data.dobs is map;
+                              && request.resource.data.keys().hasOnly(['dobs', 'emails']) && request.resource.data.get('dobs', {}) is map && request.resource.data.get('emails', {}) is map;
         allow delete: if isAdmin() || isOwnerOf(compId);
       }
 
@@ -231,11 +230,11 @@ service cloud.firestore {
 
       match /judging/{scoreId} {
         allow read: if isAdmin() || isSupervisor() || seatedIn(resource.data) || isOwnerOf(compId) || isScorerOf(compId);
-        allow create: if (isAdmin() || isOwnerOf(compId) || isScorerOf(compId)) && opensScore(request.resource.data, compId, scoreId);
-        allow update: if ((isAdmin() || isOwnerOf(compId) || isScorerOf(compId)) && setsTime())
+        allow create: if (isAdmin() || isOwnerOf(compId) || scoresHere(compId, request.resource.data)) && opensScore(request.resource.data, compId, scoreId);
+        allow update: if ((isAdmin() || isOwnerOf(compId) || scoresHere(compId, resource.data)) && setsTime())
                       || ((isAdmin() || isOwnerOf(compId)) && replacesJudges(compId, scoreId))
                       || (isSuperiorHere(resource.data) && hasMark(compId, scoreId, request.auth.uid) && opensPanel())
-                      || ((isAdmin() || isSuperiorHere(resource.data)) && confirmsScore(compId, scoreId));
+                      || ((isAdmin() || (isSuperiorHere(resource.data) && isSuperiorIn(compId))) && confirmsScore(compId, scoreId));
         allow delete: if false;
 
         // The original mark: created once by the seated judge. Nobody edits or deletes it, the admin included.
@@ -257,7 +256,7 @@ service cloud.firestore {
         match /changes/{changeId} {
           allow read: if signedIn() && (resource.data.judgeUid == request.auth.uid || seesFlags(compId, scoreId));
           allow create: if signedIn() && validChange(request.resource.data, judgingDoc(compId, scoreId), compId, scoreId);
-          allow update: if signedIn() && (isAdmin() || isSuperiorHere(judgingDoc(compId, scoreId)))
+          allow update: if signedIn() && (isAdmin() || (isSuperiorHere(judgingDoc(compId, scoreId)) && isSuperiorIn(compId)))
                         && resource.data.status == 'pending' && request.resource.data.status in ['approved', 'rejected']
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedBy', 'decidedAt'])
                         && request.resource.data.decidedBy == request.auth.uid && request.resource.data.decidedAt == request.time;
@@ -326,11 +325,12 @@ service cloud.firestore {
       allow update: if isAdmin()
                     || (signedIn() && request.auth.uid == userId
                         && (!changed().hasAny(['role']) || request.resource.data.role in selfRoles())
-                        && !changed().hasAny(['mergedInto', 'createdBy', 'uid']) && (!changed().hasAny(['email', 'isPlaceholder', 'name', 'fname', 'lname', 'fathername', 'team', 'omId']) || ownProfile(request.resource.data))
+                        && !changed().hasAny(['mergedInto', 'createdBy', 'uid']) && keepsClubName() && (!changed().hasAny(['email', 'isPlaceholder', 'name', 'fname', 'lname', 'fathername', 'team', 'omId']) || ownProfile(request.resource.data))
                         && keepsClubRules(userId) && noOldLists());
       // Every coach of the club looks after its athletes. Only the head coach decides who else has access.
       allow update: if signedIn() && isClubCoach(resource.data, userId)
-                    && changed().hasOnly(['athletes', 'roster', 'pendingRequests', 'address', 'pinCode'])
+                    && changed().hasOnly(['athletes', 'roster', 'pendingRequests', 'address', 'pinCode', 'hiddenComps'])
+                    && request.resource.data.get('hiddenComps', []) is list && request.resource.data.get('hiddenComps', []).size() <= 200
                     && request.resource.data.get('athletes', []) is list && noOldLists();
       allow update: if signedIn() && resource.data.role == 'team' && isHeadCoach(resource.data, userId)
                     && changed().hasOnly(['headEmail', 'headCoachName', 'coachEmails', 'coachRequests', 'state', 'district', 'country'])
@@ -372,8 +372,8 @@ service cloud.firestore {
       // A player asks to join: one request each, seen by that player, the club's coaches and the admin.
       match /requests/{reqId} {
         allow read: if isAdmin() || (signedIn() && resource.data.email == myEmail()) || managesClub(userId);
-        allow create, update: if signedIn() && validJoinRequest(request.resource.data)
-                              && ((reqId == request.auth.uid && request.resource.data.email == myEmail() && get(userPath(userId)).data.role == 'team')
+        allow create, update: if hasEmail() && validJoinRequest(request.resource.data)
+                              && ((reqId == request.auth.uid && request.resource.data.email == myEmail() && confirmedClub(get(userPath(userId)).data))
                                   // Requests in an older club's own document are moved here once.
                                   || (reqId.matches('old_.*') && (isAdmin() || managesClub(userId))));
         allow delete: if isAdmin() || (signedIn() && resource.data.email == myEmail()) || managesClub(userId);
@@ -410,6 +410,14 @@ service cloud.firestore {
       return !changed().hasAny(['headEmail']) || request.resource.data.get('headEmail', '') == myEmail()
           || request.resource.data.get('headEmail', '') in resource.data.get('coachEmails', []);
     }
+    // Another name on an older club has to be confirmed by the admin, like a new club.
+    function keepsClubName() {
+      return resource.data.get('role', '') != 'team'
+          || (request.resource.data.get('name', '').upper() == resource.data.get('name', '').upper()
+              ? !changed().hasAny(['confirmed']) : request.resource.data.get('confirmed', true) == false);
+    }
+    // Players' dates of birth and results are for clubs that the admin has seen, and clubs from before this.
+    function confirmedClub(club) { return club.role == 'team' && club.get('confirmed', true) == true; }
     // An older club is somebody's own profile: once it is handed over, that login follows the same rules.
     function keepsClubRules(userId) {
       return resource.data.get('role', '') != 'team'
@@ -418,9 +426,10 @@ service cloud.firestore {
               && (isClubCoach(resource.data, userId) || !changed().hasAny(['athletes', 'roster', 'pendingRequests'])));
     }
     function createsClub(clubUid, d) {
-      return d.keys().hasOnly(['role', 'name', 'headEmail', 'headCoachName', 'coachEmails', 'coachRequests', 'athletes', 'country', 'state', 'district', 'createdBy', 'createdAt'])
+      return d.keys().hasOnly(['role', 'name', 'headEmail', 'headCoachName', 'coachEmails', 'coachRequests', 'athletes', 'country', 'state', 'district', 'createdBy', 'createdAt', 'confirmed'])
+          && hasEmail() && d.confirmed == false // nobody has checked yet who runs it: the admin confirms it
           && d.role == 'team' && d.name is string && d.name.size() >= 3 && d.name.size() <= 100
-          && d.name == d.name.upper().trim() && !d.name.matches('(?s).*[<>"`{}\\\\].*')
+          && d.name == d.name.upper() && d.name.matches('[^ ]+( [^ ]+)*') && !d.name.matches('(?s).*[<>"`{}\\\\].*')
           && text(d.get('headCoachName', ''), 200) && text(d.get('country', ''), 100) && text(d.get('state', ''), 100) && text(d.get('district', ''), 100)
           && clubUid == 'club_' + d.name.replace("['/&]", '-')
           && d.headEmail == myEmail() && d.createdBy == request.auth.uid && d.createdAt == request.time
@@ -480,9 +489,9 @@ service cloud.firestore {
     // ==========================================
     // Every entry names who made it (their own uid), what and when.
     match /artifacts/mallakkhamb/public/data/audit_logs/{logId} {
-      allow create: if signedIn()
+      allow create: if hasEmail()
                     && request.resource.data.userId == request.auth.uid
-                    && request.resource.data.performedBy == request.auth.token.get('email', '')
+                    && request.resource.data.performedBy == request.auth.token.email
                     && text(request.resource.data.action, 60) && text(request.resource.data.get('details', ''), 4000)
                     && request.resource.data.keys().hasOnly(['action', 'details', 'timestamp', 'userId', 'performedBy', 'competitionId', 'competitionName', 'category',
                         'athleteId', 'athleteName', 'oldValue', 'newValue', 'previousData', 'newData'])
@@ -499,7 +508,8 @@ service cloud.firestore {
     // 7. ADMIN INBOX  (NEW — "my team isn't listed" messages)
     // ==========================================
     match /artifacts/mallakkhamb/public/data/admin_inbox/{msgId} {
-      allow create: if hasEmail() && request.resource.data.keys().hasOnly(['userId', 'userName', 'userEmail', 'message', 'createdAt'])
+      allow create: if hasEmail() && msgId.matches(request.auth.uid + '_[1-5]') // five open messages each
+                    && request.resource.data.keys().hasOnly(['userId', 'userName', 'userEmail', 'message', 'createdAt'])
                     && request.resource.data.userId == request.auth.uid && request.resource.data.userEmail.lower() == myEmail()
                     && text(request.resource.data.userName, 300) && text(request.resource.data.message, 2000) && request.resource.data.createdAt == request.time;
       allow read, delete: if isAdmin();
@@ -524,7 +534,7 @@ service cloud.firestore {
       allow update: if isAdmin()
                     || (signedIn()
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedBy', 'decidedAt', 'clubUid'])
-                        && resource.data.status == 'pending' && text(request.resource.data.get('decidedBy', ''), 254)
+                        && resource.data.status == 'pending' && request.resource.data.get('decidedBy', '').lower() == myEmail() && request.resource.data.get('decidedAt', null) == request.time
                         && ((resource.data.requesterUid == request.auth.uid && request.resource.data.status in ['withdrawn', 'rejected'])
                             || (request.resource.data.status in ['approved', 'rejected'] && isClubFor(resource.data.get('teamKey', '')))));
       allow delete: if isAdmin();
@@ -535,7 +545,7 @@ service cloud.firestore {
     // A coach of the club whose name is this team (or its B / C team). The decision says which club.
     function isClubFor(teamKey) {
       let clubUid = request.resource.data.get('clubUid', request.auth.uid);
-      return managesClub(clubUid) && clubNamed(get(userPath(clubUid)).data.get('name', '').lower(), teamKey);
+      return managesClub(clubUid) && confirmedClub(get(userPath(clubUid)).data) && clubNamed(get(userPath(clubUid)).data.get('name', '').lower(), teamKey);
     }
     function clubNamed(name, teamKey) {
       return name != '' && (teamKey == name || (teamKey.size() == name.size() + 2 && teamKey.matches('.* [a-z]') && teamKey[0:name.size()] == name));
@@ -564,6 +574,12 @@ service cloud.firestore {
           && d.first is string && d.first != '' && d.last is string && d.last != ''
           && d.dob is string && d.dob.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && d.sharedName is bool;
     }
+    // `pid` can be read by others in results. It starts with the account that made the ID, so nobody can make
+    // an ID that carries somebody else's.
+    function ownPid(d) { return isAdmin() || d.pid.matches('p_' + request.auth.uid + '_[A-Z0-9]{16}'); }
+    function sameClubName(a, b) { return a.replace('\\s+', ' ').trim().upper() == b.replace('\\s+', ' ').trim().upper(); }
+    // A coach's ID names the club it is in, not another one.
+    function namesOwnClub(d) { return sameClubName(d.team, get(userPath(d.clubUid)).data.name); }
     function lastWord(words) { return words[words.size() - 1]; }
     function claimsPlayerId() {
       let me = get(myUserPath()).data;
@@ -588,7 +604,7 @@ service cloud.firestore {
       let d = request.resource.data; let was = resource.data;
       let moved = d.diff(was).affectedKeys();
       return was.claimedBy != null && d.clubUid != was.clubUid && managesClub(d.clubUid)
-          && d.team == get(userPath(d.clubUid)).data.name && d.askedClub == ''
+          && namesOwnClub(d) && d.askedClub == ''
           // Older IDs are short enough to guess, so typing one is not proof: the player must have asked for this club.
           && (omId.size() >= 20 || was.askedClub == d.clubUid)
           && (was.clubUid == ''
@@ -610,13 +626,14 @@ service cloud.firestore {
                   || (signedIn() && resource.data.claimedBy == request.auth.uid)
                   || managesClub(resource.data.clubUid)
                   || managesClub(resource.data.askedClub);
-      allow create: if omId.matches('OM-[A-Z]{2}-[A-Z]{3}-[A-Z0-9]{6,12}') && signedIn() && isOwnId(request.resource.data)
+      allow create: if omId.matches('OM-[A-Z]{2}-[A-Z]{3}-[A-Z0-9]{6,12}') && signedIn() && isOwnId(request.resource.data) && ownPid(request.resource.data)
                     && get(myUserPath()).data.omId == omId && request.resource.data.claimedAt == request.time;
       allow create: if omId.matches('OM-[A-Z]{2}-[A-Z]{3}-[A-Z0-9]{6,12}') && validPlayerId(request.resource.data)
                     && request.resource.data.claimedBy == null && request.resource.data.createdBy == request.auth.uid
-                    && (isAdmin() || managesClub(request.resource.data.clubUid));
+                    && (isAdmin() || (managesClub(request.resource.data.clubUid) && ownPid(request.resource.data) && namesOwnClub(request.resource.data)));
       allow update: if isAdmin()
                     || (managesClub(resource.data.clubUid) && validPlayerId(request.resource.data)
+                        && (request.resource.data.team == resource.data.team || namesOwnClub(request.resource.data))
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(resource.data.claimedBy == null
                             ? ['name', 'first', 'last', 'dob', 'gender', 'team', 'sharedName', 'updatedAt'] : ['sharedName', 'updatedAt']))
                     || (signedIn() && claimsPlayerId())
@@ -642,9 +659,9 @@ service cloud.firestore {
       allow create: if signedIn() && request.auth.uid == uid && validJudge(request.resource.data, uid) && request.resource.data.verified == false;
       allow update: if isAdmin()
                     || (signedIn() && request.auth.uid == uid && validJudge(request.resource.data, uid)
-                        // A new name has to be verified again.
+                        // The admin checked the name, club and place: a change has to be verified again.
                         && (request.resource.data.verified == false
-                            || (resource.data.verified == true && request.resource.data.name == resource.data.name)));
+                            || (resource.data.verified == true && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['updatedAt']))));
       allow delete: if isAdmin();
       match /private/contact {
         allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
@@ -754,6 +771,8 @@ service cloud.firestore {
       let p = get(panelPath(compId, resource.data.panelId)).data;
       return resource.data.status != 'confirmed'
           && d.diff(resource.data).affectedKeys().hasOnly(['seats', 'names', 'clubs', 'judgeUids', 'superiorUid', 'size', 'required'])
+          // An organiser who left the panel could have read the marks: they don't get a seat back.
+          && (!(request.auth.uid in d.judgeUids) || request.auth.uid in resource.data.judgeUids)
           && validSeats(d) && d.judgeUids.hasOnly(resource.data.judgeUids.concat(p.judgeUids))
           && (d.required == resource.data.required || (p.marked == false && d.required == p.required))
           && (d.superiorUid == resource.data.superiorUid || !hasMark(compId, scoreId, resource.data.superiorUid))
