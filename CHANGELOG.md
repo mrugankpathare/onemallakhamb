@@ -1,5 +1,9 @@
 # Changelog
 
+## A better voice for the timer (version `20261230a`)
+- The timer picks the best English voice on the scorer's phone, not the first one. The scorer can listen and choose another; the phone remembers it.
+- If a voice that needs the internet fails, the phone's own voice makes the call.
+
 ## Scorer's voice timer, and what players see (branch `private-rosters`, version `20261229a`)
 - **Timer for the scorer**, on the scorer's page and in the manual score form. "Get ready" and "Start please" call the athlete by name. "Start timer" counts up, says "One minute over" at 1:00 and "Time up" at 1:30, and goes on until the scorer stops it. The time is filled in and the scorer saves it. It runs on the scorer's phone only and survives a refresh.
 - **Players see the final score, the time and the time penalty.** My performance no longer shows main points or other points lost, and never difficulty, combination, execution or originality.

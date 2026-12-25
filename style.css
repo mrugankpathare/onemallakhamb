@@ -1267,6 +1267,9 @@ h3 > span.w-2.rounded-full:first-child { display: none; }
 .st__acts + .st__acts { margin-top: 8px; }
 .st__acts--two { grid-template-columns: 1fr 1fr; }
 .st__acts .om-btn { min-height: 50px; width: 100%; padding-inline: 6px; font-size: 15px; white-space: nowrap; }
+.st__voice { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-top: 10px; text-align: left; font-size: 14px; }
+.st__voice select { min-width: 0; width: 100%; margin: 0; text-overflow: ellipsis; }
+.st__voice .om-btn { white-space: nowrap; }
 .st__note { font-size: 13px; line-height: 1.4; color: var(--text-2); margin: 8px 0 0; }
 .jd-seg { display: flex; background: var(--line); border-radius: 11px; padding: 2px; margin-bottom: 8px; }
 .jd-seg button { flex: 1; min-height: 44px; border-radius: 9px; font-size: 14px; font-weight: 600; color: var(--text-2); }

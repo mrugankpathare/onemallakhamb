@@ -15,14 +15,50 @@ const running = () => !!run && run.stop === null;
 const passed = () => (run ? Math.max(0, Math.floor(((run.stop ?? Date.now()) - run.start) / 1000)) : 0); // whole seconds only
 export const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
-function speak(text) {
+// ---------- The voice: the best one this phone has, or the one the scorer picked ----------
+const VOICE = 'om-timer-voice';
+let picked = ''; try { picked = localStorage.getItem(VOICE) || ''; } catch (e) { }
+/** How good a voice is likely to sound. Phones say so only in its name, and Indian English says the names best. */
+export function voiceRank(v) {
+    const id = `${v.name} ${v.voiceURI}`.toLowerCase(), lang = v.lang.replace('_', '-').toLowerCase();
+    return (/premium|natural|neural/.test(id) ? 30 : /enhanced/.test(id) ? 20 : /siri|google/.test(id) ? 10 : 0)
+        - (/eloquence|espeak|speech\.synthesis\.voice/.test(id) ? 60 : /compact/.test(id) ? 20 : 0) // robots and joke voices
+        + (lang.startsWith('en-in') ? 25 : lang.startsWith('en-gb') ? 5 : 0);
+}
+/** This phone's English voices, best first. */
+export const voiceList = (all) => all.filter(v => /^en([-_]|$)/i.test(v.lang)).sort((a, b) => voiceRank(b) - voiceRank(a));
+const voices = () => voiceList(window.speechSynthesis?.getVoices() || []);
+/** The scorer's own pick, or the best. Without internet, only a voice that is on the phone itself. */
+function voiceNow(localOnly) {
+    const list = voices().filter(v => !(localOnly || navigator.onLine === false) || v.localService !== false);
+    return list.find(v => v.voiceURI === picked) || list[0] || null;
+}
+function voicePicker() {
+    const list = voices(), now = voiceNow();
+    if (list.length < 2) return '';
+    const label = (v) => `${v.name}${/india|en.in/i.test(v.name) || !/^en.in/i.test(v.lang) ? '' : ' (India)'}`;
+    return `<div class="st__voice"><label for="st-voice">Voice</label><select id="st-voice" class="om-input" data-timer-voice>${list.map(v => `<option value="${esc(v.voiceURI)}" ${v === now ? 'selected' : ''}>${esc(label(v))}</option>`).join('')}</select>${btn('hear', 'Listen', 'ghost')}</div>`;
+}
+document.addEventListener('change', (e) => {
+    if (!e.target.matches?.('[data-timer-voice]')) return;
+    picked = e.target.value; try { localStorage.setItem(VOICE, picked); } catch (err) { }
+    sample(e.target);
+});
+const sample = (el) => speak(`${el.closest('[data-timer-slot]').dataset.timerName}, get ready.`);
+// Most browsers bring their voices a moment after the page.
+window.speechSynthesis?.addEventListener?.('voiceschanged', () => { if (!running() && document.activeElement?.id !== 'st-voice') paintTimer(true); });
+
+function speak(text, localOnly = false) {
     const synth = window.speechSynthesis;
     if (!synth || !window.SpeechSynthesisUtterance) { silent = true; return; }
-    const voices = synth.getVoices(), find = (l) => voices.find(v => v.lang.replace('_', '-').toLowerCase().startsWith(l));
     const u = speaking = new SpeechSynthesisUtterance(text); // kept, or some browsers drop it halfway
-    u.voice = find('en-in') || find('en-gb') || find('en') || null;
+    u.voice = voiceNow(localOnly);
     u.lang = u.voice?.lang || 'en-IN'; u.rate = .95; u.volume = 1;
-    u.onerror = (e) => { if (!['canceled', 'interrupted'].includes(e.error)) { console.warn('Timer voice', e.error); silent = true; paintTimer(true); } };
+    u.onerror = (e) => {
+        if (['canceled', 'interrupted'].includes(e.error)) return;
+        if (!localOnly && u.voice?.localService === false) return speak(text, true); // an internet voice failed: say it with the phone's own
+        console.warn('Timer voice', e.error); silent = true; paintTimer(true);
+    };
     if (synth.speaking || synth.pending) synth.cancel();
     synth.speak(u);
 }
@@ -58,7 +94,7 @@ function html(slot) {
     if (running()) return `${face}<div class="st__acts">${btn('stop', 'Stop: set finished', 'primary')}</div>${quiet || (navigator.userActivation?.hasBeenActive === false ? '<p class="st__note">Tap the screen once to turn the voice back on.</p>' : '')}`;
     if (mine) return `${face}<div class="st__acts st__acts--two">${btn('resume', 'Keep counting', 'ghost')}${btn('reset', 'Reset', 'ghost')}</div><p class="st__note">Stopped. The time is filled in. Save it, or tap “Keep counting” if you stopped too early.</p>`;
     return `<div class="st__acts st__acts--two">${btn('ready', 'Get ready', 'ghost')}${btn('call', 'Start please', 'ghost')}</div><div class="st__acts">${btn('start', 'Start timer', 'primary')}</div>
-        ${quiet || '<p class="st__note">The first two buttons call the athlete by name. Turn the volume up. Only you see the timer.</p>'}`;
+        ${quiet || '<p class="st__note">The first two buttons call the athlete by name. Turn the volume up. Only you see the timer.</p>'}${silent ? '' : voicePicker()}`;
 }
 /** Fills the slots on the page. Safe to call after every redraw. */
 export function paintTimer(force = false) {
@@ -81,6 +117,7 @@ document.addEventListener('click', (e) => {
     const { timerSlot: key, timerName: name } = b.closest('[data-timer-slot]').dataset, act = b.dataset.timer;
     if (act === 'ready') return speak(`${name}, get ready.`);
     if (act === 'call') return speak(`${name}, start please.`);
+    if (act === 'hear') return sample(b);
     if (act === 'start') run = { key, name, start: Date.now(), stop: null, said: 0 };
     if (act === 'stop') run.stop = Date.now();
     if (act === 'resume') { run.stop = null; run.said = CALLS.filter(([at]) => passed() >= at).length; }
