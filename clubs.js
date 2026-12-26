@@ -321,9 +321,10 @@ document.addEventListener('click', async (e) => {
             toast(a.done(email));
         }
         else if (clubInvite) {
+            ctx.onSwitch(); // clears the page first: what is typed after the club opens must stay
             if (clubInvite === 'join') { await acceptClub(uid); pick(uid); follow(); await Promise.all([...details.values()].map(d => d.ready)); toast('You joined the club.'); }
             else { await change(uid, c => ({ coachEmails: c.coachEmails.filter(x => low(x) !== myEmail()) })); toast('Declined.'); }
-            ctx.onSwitch();
+            ctx.onChange();
         }
         else if (clubAsk) {
             asking = await askToJoin(clubAsk);

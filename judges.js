@@ -85,7 +85,20 @@ const live = {};
 function watch(key, target, take) {
     if (offs.has(key)) return live[key];
     live[key] = undefined;
-    offs.set(key, onSnapshot(target, s => { live[key] = take(s); render(); }, e => { console.warn('judging', key, e.code); live[key] = live[key] ?? null; view.denied = key; render(); }));
+    // A listener ends at its first error, so it is started again: a judge's page must not stand still on a bad connection.
+    const listen = (tries) => {
+        const off = onSnapshot(target, s => { if (offs.get(key) !== stop) return; live[key] = take(s); if (view.denied === key) view.denied = ''; render(); }, e => {
+            console.warn('judging', key, e.code);
+            if (offs.get(key) !== stop) return;
+            if (tries) { timer = setTimeout(() => { if (offs.get(key) === stop) end = listen(tries - 1); }, 1500); if (live[key] !== undefined || tries > 2) return; }
+            live[key] = live[key] ?? null; view.denied = key; render();
+        });
+        return off;
+    };
+    let timer = 0, end = () => { };
+    const stop = () => { clearTimeout(timer); end(); };
+    offs.set(key, stop);
+    end = listen(3);
     return live[key];
 }
 // Panels, marks and notes come from other people's accounts: their text is cleaned like a competition's.
@@ -285,6 +298,8 @@ export async function flush() {
         try {
             await timed(x.kind === 'mark' ? sendMark(x) : sendChange(x));
             box.drop(x.kind, x.c, x.s);
+            // It is in: the slip must not look open again while the page waits to hear the same from the server.
+            if (x.kind === 'mark') { const k = `mark:${x.c}/${x.s}`, sc = live[`score:${x.c}/${x.s}`]; if (sc && offs.has(k) && !live[k]) live[k] = { ...J.buildMark(x, sc.required, sc.apparatus, sc.code), judgeUid: uid() }; }
             if (!(route[0] === 'slip' && route[2] === x.s)) say(x.kind === 'mark' ? `Submitted: ${x.name}.` : `Change request sent: ${x.name}.`); // the open slip says so itself
         } catch (e) {
             console.warn('send', e.code || e);
@@ -458,7 +473,9 @@ const failed = (e, msg) => { console.error(e); say(e.say || `${msg} ${e.code ===
 // ---------------------------------------------------------------------
 function readPanel(s) {
     const c = s.competitionId, at = `${c}/${s.id}`, flagsToo = canFlag(s);
-    const marks = watch(`all:${at}`, collection(ctx.db, base(), 'competitions', c, 'judging', s.id, 'marks'), d => Object.fromEntries(d.docs.map(x => [x.id, cleanDeep(x.data())]))) || {};
+    const all = watch(`all:${at}`, collection(ctx.db, base(), 'competitions', c, 'judging', s.id, 'marks'), d => Object.fromEntries(d.docs.map(x => [x.id, cleanDeep(x.data())]))) || {};
+    // This judge's own mark is in once the server took it, also when the list has not caught up.
+    const own = live[`mark:${at}`], marks = own && !all[uid()] && seatOf(s) ? { ...all, [uid()]: own } : all;
     const changes = flagsToo ? watch(`changes:${at}`, collection(ctx.db, base(), 'competitions', c, 'judging', s.id, 'changes'), docs) || [] : [];
     const stored = flagsToo ? watch(`flags:${at}`, collection(ctx.db, base(), 'competitions', c, 'judging', s.id, 'flags'), docs) : [];
     const reviews = flagsToo ? watch(`reviews:${at}`, collection(ctx.db, base(), 'competitions', c, 'judging', s.id, 'reviews'), docs) || [] : [];
@@ -857,11 +874,13 @@ export async function renderAdmin(el) {
     try {
         const [sup, list] = await Promise.all([getDocs(col('judge_supervisors')), getDocs(col('judges'))]);
         const contact = Object.fromEntries(await Promise.all(list.docs.map(async d => [d.id, (await getDoc(ref('judges', d.id, 'private', 'contact')).catch(() => null))?.data() || {}])));
+        const typed = el.querySelector('input')?.value || '', typing = el.contains(document.activeElement) && document.activeElement.matches('input'); // a redraw keeps an address being typed
         el.innerHTML = `<h2>Judge Supervisors</h2><p class="jd-note">They can read flags and statistics for every competition. It sits beside any other role they have.</p>
             <form class="jd-acts"><input class="om-input" type="email" required placeholder="Email" aria-label="Supervisor's email"><button class="om-btn om-btn--primary om-btn--sm">Add supervisor</button></form>
             ${sup.docs.map(d => `<div class="jd-row jd-row--static"><span><strong>${esc(d.id)}</strong></span><button class="om-link" data-revoke="${esc(d.id)}">Remove</button></div>`).join('') || note('None yet.')}
             <h2 class="jd-gap">Registered judges</h2>${docs(list).sort((a, b) => String(a.name).localeCompare(String(b.name))).map(j => `<div class="jd-row jd-row--static"><span><strong>${esc(j.name)}</strong><small>${esc([j.club, j.district, j.state].filter(Boolean).join(' · '))}<br>${esc([contact[j.id].phone, contact[j.id].email, contact[j.id].certificate && `Certificate ${contact[j.id].certificate}`].filter(Boolean).join(' · '))}</small></span><button class="om-btn om-btn--${j.verified ? 'ghost' : 'primary'} om-btn--sm" data-verify="${esc(j.id)}" data-on="${j.verified ? '' : '1'}">${j.verified ? 'Remove Verified' : 'Mark as Verified'}</button></div>`).join('') || note('None yet.')}`;
-        el.onsubmit = async e => { e.preventDefault(); const email = el.querySelector('input').value.trim().toLowerCase(); await setDoc(ref('judge_supervisors', email), { email, assignedAt: Date.now() }).then(() => say('Supervisor added.'), err => failed(err, 'Not added.')); renderAdmin(el); };
+        const field = el.querySelector('input'); field.value = typed; if (typing) field.focus({ preventScroll: true });
+        el.onsubmit = async e => { e.preventDefault(); const box = el.querySelector('input'), email = box.value.trim().toLowerCase(); box.value = ''; await setDoc(ref('judge_supervisors', email), { email, assignedAt: Date.now() }).then(() => say('Supervisor added.'), err => { failed(err, 'Not added.'); const now = el.querySelector('input'); if (now && !now.value) now.value = email; }); renderAdmin(el); };
         el.onclick = async e => {
             const b = e.target.closest('button'); if (!b) return;
             if (b.dataset.revoke && confirm(`Remove ${b.dataset.revoke} as Judge Supervisor?`)) await deleteDoc(ref('judge_supervisors', b.dataset.revoke)).catch(err => failed(err, 'Not removed.'));

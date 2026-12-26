@@ -19,6 +19,7 @@ Behind the screens:
 - Scorers and judges can write scores only. Totals are worked out again by every page and by the PDF.
 - A player ID's mark holds the account that made it, so it can't be copied to take over another athlete's results.
 - Two people saving at the same time no longer lose each other's changes.
+- Pages keep up on a slow connection: live updates restart after an error, a submitted slip never looks unsent, team statistics fill in when the competitions arrive late, and a redraw keeps what is being typed.
 - Tailwind is a built stylesheet, `vendor/tailwind.css`. The site no longer runs a script from cdn.tailwindcss.com. After changing classes: `npm run build:css` in `tests/`. `npm run test:unit` fails while it is out of date.
 - **Tests**: `npm run test:unit`, `test:rules` and `test:browser`.
 

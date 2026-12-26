@@ -36,7 +36,7 @@ const SITE = `http://localhost:${server.address().port}/index.html?emulator=1`;
 const lib = Object.fromEntries(['app', 'auth', 'firestore'].map(n => [n, fs.readFileSync(path.join(import.meta.dirname, `node_modules/firebase/firebase-${n}.js`), 'utf8').replace(/firebasejs\/[\d.]+\//g, 'firebasejs/10.12.2/')]));
 
 const browser = await chromium.launch({ env: { ...process.env, LC_ALL: 'C.UTF-8' } }); // so downloads keep Marathi file names
-const problems = [];
+const problems = [], warnings = []; // the last warnings are printed when a check fails
 async function open(name, { width = 375, height = 667, hash = '', dark = false } = {}) {
     const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: width < 500, deviceScaleFactor: SHOTS ? 2 : 1, colorScheme: dark ? 'dark' : 'light' });
     await ctx.route('**/*', (r) => {
@@ -52,6 +52,7 @@ async function open(name, { width = 375, height = 667, hash = '', dark = false }
     p.who = name;
     p.on('pageerror', e => problems.push(`${name}: ${e.message}`));
     p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|ERR_|WebChannel|Could not reach/.test(m.text())) problems.push(`${name} console: ${m.text()}`); });
+    p.on('console', m => { if (m.type() === 'warning' && !/tailwind|enableMultiTab|persistence/i.test(m.text())) warnings.push(`${new Date().toISOString().slice(14, 23)} ${name}: ${m.text().slice(0, 300)}`); });
     p.on('dialog', d => d.accept());
     await p.goto(SITE + hash);
     await p.waitForFunction(() => window.__omTestSignIn && document.querySelector('.page.active'));
@@ -74,7 +75,7 @@ let step = 0;
 const hidden = (id) => get(`competitions/${id}/private/scores`);
 const noMarks = (s) => ['jScores', 'superior'].forEach(k => assert.equal(k in s, false, `${k} is public`));
 const PART = Number(process.env.OM_PART) || 0;
-const check = async (what, f, part = 1) => { if (PART && part && part !== PART) return; try { await f(); console.log(`ok ${++step} - ${what}`); } catch (e) { console.log(`not ok ${++step} - ${what}\n${e.stack}`); for (const p of pages) await p.screenshot({ path: path.join(SHOTS || '/tmp', `fail-${p.who}.png`) }).catch(() => { }); console.log(problems.join('\n')); await browser.close(); process.exit(1); } };
+const check = async (what, f, part = 1) => { if (PART && part && part !== PART) return; try { await f(); console.log(`ok ${++step} - ${what}`); } catch (e) { console.log(`not ok ${++step} - ${what}\n${e.stack}\n${new Date().toISOString().slice(14, 23)}\n${warnings.slice(-15).join('\n')}\nproblems: ${problems.join('\n')}`); for (const p of pages) await p.screenshot({ path: path.join(SHOTS || '/tmp', `fail-${p.who}.png`) }).catch(() => { }); console.log(problems.join('\n')); await browser.close(); process.exit(1); } };
 
 // ---------- Phone widths ----------
 const WIDTHS = (process.env.OM_WIDTHS || '320,344,360,375,390,414,430,768').split(',').map(Number), found = new Map(), code = fs.readFileSync(path.join(import.meta.dirname, 'phone-audit.js'), 'utf8');
@@ -249,6 +250,7 @@ await check('two panels confirm at the same moment while the organiser saves: no
     for (const [g, id] of [[G1, 102], [G2, 201]]) { await scorerOpen(p, g, id, 'P'); await p.fill('#jd-time', '80'); await btn(p, 'Save time').click(); await see(p, 'No time deduction'); }
     const seat = [...[1, 2, 3, 4, 5].map(i => [`j${i}`, 'comp1_P_102']), ...[6, 7, 8, 9, 10].map(i => [`j${i}`, 'comp1_P_201'])];
     await Promise.all(seat.map(async ([n, id], i) => { await slip(P[n], id); await mark(P[n], { exe: (3 + (i % 5) * .05).toFixed(2) }); await submit(P[n]); }));
+    for (const id of ['comp1_P_102', 'comp1_P_201']) await until(`all five marks of ${id} are stored`, async () => (await db.collection(`${BASE}/competitions/dig/judging/${id}/marks`).get()).size === 5);
     for (const n of ['j1', 'j6']) { await btn(P[n], 'Open the panel').click(); await see(P[n], '5 of 5 marks in'); await btn(P[n], 'Confirm score').click(); }
     const o = P.owner; await o.goto(`${SITE}&c=dig`); await o.locator('#dashboard-page.active').waitFor();
     await Promise.all(['j1', 'j6'].map(n => inSheet(P[n], 'Confirm score').click()));
@@ -485,6 +487,7 @@ if (PART === 5 || !PART) {
         await p.click('#add-to-roster-btn'); await until('26 IDs', async () => (await ids()).length === 26); await p.waitForTimeout(800); assert.equal((await ids()).length, 26);
         await p.fill('#club-coach-email', E.coach5); await p.locator('[data-club-add] button').click(); await until('coach saved', async () => (await clubDoc()).coachEmails?.length === 1);
         const open = JSON.stringify(await get(`users/${uids.club5}`)); assert.equal(/"dob"|"roster"|"pendingRequests"|20\d\d-\d\d-\d\d/.test(open), false, 'the part everyone can read'); assert.equal((await clubDoc()).roster.filter(r => /^\d{4}-/.test(r.dob)).length, 26); // the older club moved by itself
+        await p.evaluate(() => document.querySelectorAll('[data-pid-row] .om-mono').forEach(x => { x.textContent = 'OM-MA-PUN-WWWWWWWWWW'; })); // the widest ID there can be
         await fits(p, 'club roster');
     }, 5);
     const addAthlete = async (p, v) => { for (const [k, x] of Object.entries(v)) if (k === 'gender') await p.selectOption('#new-roster-gender', x); else await p.fill(`#new-roster-${k}`, x); await p.click('#add-to-roster-btn'); };
@@ -511,7 +514,7 @@ if (PART === 5 || !PART) {
         await p.locator('[data-club-ask]').click(); await until('request', async () => (await clubDoc()).coachRequests?.[0]?.email === E.lead5); await p.locator('#club-setup').getByText('has to say yes').waitFor();
         await find('#club-setup', 'Samarth Vyayam Shal'); await p.locator('#club-setup').getByText('Is it one of these').waitFor(); await fits(p, 'club almost the same');
         await find('#club-setup', "St. John's Mallakhamb & Yoga"); await p.locator('[data-club-create]').click(); await p.locator('#club-coaches').waitFor();
-        const id = 'club_ST. JOHN-S MALLAKHAMB - YOGA', mine = () => get(`users/${id}`); assert.equal((await mine()).headEmail, E.lead5); assert.equal((await mine()).name, "ST. JOHN'S MALLAKHAMB & YOGA");
+        const id = 'club_ST. JOHN-S MALLAKHAMB - YOGA', mine = () => get(`users/${id}`); await until('the new club is stored', mine); assert.equal((await mine()).headEmail, E.lead5); assert.equal((await mine()).name, "ST. JOHN'S MALLAKHAMB & YOGA");
         await addAthlete(p, { fname: 'Tara', lname: 'Joshi', dob: '2015-02-02', gender: 'Girls' }); await until('28 IDs', async () => (await ids()).length === 28); assert.equal((await ids()).find(d => d.name === 'Tara Joshi').clubUid, id); await fits(p, 'new club');
         // The head coach of the first club lets them in, on a page that is already open.
         const h = P.club5; await h.locator('#club-asks').getByText(E.lead5).waitFor(); await fits(h, 'club requests'); await h.locator('[data-club-do=accept]').click(); await until('let in', async () => (await clubDoc()).coachEmails.includes(E.lead5) && !(await clubDoc()).coachRequests.length);

@@ -5096,7 +5096,8 @@ async function initializeAppWithAuth() {
 function onCompetitionsUpdated() {
     if (registerCompId) return;
     if (!pages.profile.classList.contains('active')) buildLobby();
-    else if (userProfile && userProfile.role === 'player') renderUserDashboard();
+    // A club's statistics and history come from the same list. What the coach is typing stays.
+    else if (userProfile && (userProfile.role === 'player' || (['team', 'coach'].includes(userProfile.role) && Clubs.current()))) renderUserDashboard().catch(console.error);
 }
 
 function listenForCompetitions() {
