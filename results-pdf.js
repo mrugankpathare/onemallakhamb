@@ -85,20 +85,10 @@ export function categoryTables(comp, key, withMarks = false) {
     return out;
 }
 
-/** The overall championship: each club's best team in every age group, added up. */
-export function overallTable(comp) {
-    const s = comp.competitionSettings || {}, clubs = Object.create(null);
-    if (!s.overallChampionship) return null;
-    if (isBook(comp)) {
-        const o = Accounts.scorebookOverall(comp);
-        return o.rows.length ? { title: 'Overall championship', final: o.final, head: ['Rank', 'Club', 'Groups counted', 'Total'], rows: o.rows.map(r => [r.rank, r.a.club, r.a.groups, n3(r.score)]) } : null;
-    }
-    (comp.allAthletes || []).map(a => ({ a, total: Accounts.phaseTotal(a, 'comp1', s) })).filter(x => x.total > 0).forEach(({ a, total }) => {
-        const m = /^(.*?)(?:\s+([A-Z]))?$/.exec(a.team || ''), club = (m?.[1] || a.team || '').trim();
-        (((clubs[club] ||= Object.create(null))[a.agegroup] ||= {})[m?.[2] || 'A'] ||= []).push(total);
-    });
-    const list = Object.entries(clubs).map(([club, ages]) => ({ club, total: Object.values(ages).reduce((t, kids) => t + Math.max(...Object.values(kids).map(l => l.sort((x, y) => y - x).slice(0, s.teamCount || 5).reduce((p, v) => p + v, 0))), 0) }));
-    return list.length ? { title: 'Overall championship', head: ['Rank', 'Club', 'Total'], rows: Accounts.rankRows(list, c => c.total).map(r => [r.rank, r.a.club, n3(r.score)]) } : null;
+/** The organiser's championships. Only those with a category that is printed. */
+export function championshipTables(comp, keys = null) {
+    return Accounts.championshipStandings(comp).filter(c => c.rows.length && (!keys || c.groups.some(g => keys.some(k => k === g || k.startsWith(`${g} / `)))))
+        .map(c => ({ title: c.name, final: c.final, note: c.all ? 'All age groups' : c.groups.map(k => Accounts.groupTitle(k).replace(' / ', ' ')).join(', '), head: ['Rank', 'Club', 'Age groups scored', 'Total'], rows: c.rows.map(r => [r.rank, r.a.club, r.a.groups, n3(r.score)]) }));
 }
 
 // ---------- Drawing ----------
@@ -154,6 +144,7 @@ export async function buildPdf(comp, keys, { marks = false } = {}) {
         if (y > 250) { pdf.addPage(); y = 18; }
         y += 3; write(pdf, t.title, M, y, { size: 11, bold: true, width: 130 });
         if (t.final !== undefined) write(pdf, t.final ? 'Final result' : 'Provisional', W - M, y, { size: 9, bold: true, color: t.final ? [20, 120, 60] : [170, 95, 0], align: 'right', width: 40 });
+        if (t.note) y += 1 + write(pdf, t.note, M, y + 4.5, { size: 8.5, color: GREY, width: 182 });
         const ranked = t.head[0] === 'Rank', words = ['Athlete', 'Team', 'Club'], size = t.marks ? 8 : 9.5;
         pdf.autoTable({
             startY: y + 2.5, margin: { left: M, right: M, top: 16, bottom: 18 }, theme: 'grid', rowPageBreak: 'avoid',
@@ -172,9 +163,9 @@ export async function buildPdf(comp, keys, { marks = false } = {}) {
         });
         y = pdf.lastAutoTable.finalY + 8;
     };
-    const overall = keys.length > 1 ? overallTable(comp) : null;
-    if (overall) { page('Overall', true); table(overall); }
-    keys.forEach((key, i) => { page(titles.get(key) || key, !i && !overall); sections[i].forEach(table); });
+    const overall = keys.length > 1 ? championshipTables(comp, keys) : [];
+    if (overall.length) { page('Championships', true); overall.forEach(table); }
+    keys.forEach((key, i) => { page(titles.get(key) || key, !i && !overall.length); sections[i].forEach(table); });
     const pages = pdf.getNumberOfPages(), made = `Made on ${new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
     for (let i = 1, on = ''; i <= pages; i++) {
         pdf.setPage(i);

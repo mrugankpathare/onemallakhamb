@@ -1,11 +1,12 @@
 # Changelog
 
-## Scorebook championships and club invitations (version `20270104a`)
+## Custom championships and club invitations (version `20270104a`)
 Deploy the rules first, then the site right after. No new indexes.
 
 - **Scorebook, team championship**: when you create a scorebook you say how many players a team may have and how many of their scores count, such as best 5 of 6. A full team takes no more players in that age group. Enter the others as "TEAM B".
-- **Scorebook, overall championship** (optional): adds up each club's best team in every age group, boys and girls. It is on the results page and in the PDF.
-- **Scorebook, age groups**: the Federation boys and girls tick boxes are gone from the create form. It starts with one age group of your own. Existing scorebooks keep their settings, and both championships can be changed under "Championships, ranking & details".
+- **Custom team championships**, in scorebooks and in normal competitions, replace the fixed overall championship. The organiser makes as many as needed. Each has a name and the age groups that count: all boys, the boys and girls of one age group, everything, or any mix. It adds up each club's best team in every chosen group, and is on the results page and in the PDF. They can be changed later: in "Edit details", or for a scorebook in "Teams & groups".
+- Competitions that already use the old overall championship keep their result until the organiser changes a championship there.
+- **Scorebook, age groups**: the Federation boys and girls tick boxes are gone from the create form. It starts with one age group of your own. Existing scorebooks keep their settings, and championships can be changed under "Championships, ranking & details".
 - **Invitations**: in Registration Settings, an organiser picks clubs and sends them an invitation. Their coaches see it on the home page and on "My club", and answer "Enter team" or "Not going". The organiser sees who is invited, entered or not going, and can withdraw or invite again. The site sends no emails. The registration link works as before.
 - A player's history now counts the same number of team scores as the results page.
 

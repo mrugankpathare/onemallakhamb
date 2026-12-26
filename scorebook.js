@@ -2,7 +2,7 @@
 // OneMallakhamb — Admin Scorebook
 // ---------------------------------------------------------------------
 // A competition the admin runs alone: no judge panels. The admin
-//   • creates the competition, its age groups, and its team and overall championship,
+//   • creates the competition, its age groups, and its championships,
 //   • adds teams — registered clubs, or any club / district / state team by name,
 //   • adds players — from the registered players list, or new players
 //     (who get a placeholder profile + OM-ID they can claim later),
@@ -21,6 +21,7 @@ import {
     doc, addDoc, setDoc, collection, query, where, getDocs, serverTimestamp, runTransaction
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import * as Accounts from "./accounts.js";
+import { championshipEditor, choice, groupName, rowId } from "./championships.js";
 import { clubCaps, personName, userFrom } from "./names.js";
 import { editOf } from "./judging.js";
 
@@ -88,41 +89,43 @@ const groupFields = () => `
     <div class="om-field"><label class="om-label">Label (optional)<input name="custom" class="om-input" maxlength="40" placeholder="e.g. Para"></label></div>`;
 const groupApps = () => `<div class="om-appchecks" role="group" aria-label="Apparatus">${APPS.map(([c, t]) => `<label><input type="checkbox" name="app-${c}" ${c === 'H' ? '' : 'checked'}> ${t}</label>`).join('')}</div>`;
 /** Reads those fields. Throws a plain message when something is missing. */
-function readGroup(box) {
+function readGroup(box, whole = true) {
     const v = (n) => box.querySelector(`[name="${n}"]`).value.trim(), prefix = v('prefix'), limit = prefix === 'OPEN' ? '' : Number(v('limit'));
     if (prefix !== 'OPEN' && !(Number.isInteger(limit) && limit >= 1 && limit <= 99)) throw new Error('Enter an age from 1 to 99, or choose Open.');
     const on = Object.fromEntries(APPS.map(([c]) => [c.toLowerCase(), box.querySelector(`[name="app-${c}"]`).checked]));
-    if (!Object.values(on).some(Boolean)) throw new Error('Tick at least one apparatus for each age group.');
+    if (whole && !Object.values(on).some(Boolean)) throw new Error('Tick at least one apparatus for each age group.');
     // The group's name is also its key ("U-14 Para / Boys"), so a slash or a dot in the label would break it.
     return { prefix, limit, gender: v('gender'), custom: v('custom').replace(/[\/.~*[\]`]+/g, ' ').replace(/\s+/g, ' ').trim(), ...on };
 }
 
-/** Team and overall championship: the same fields when creating a scorebook and in its settings. */
+/** Team championship and the organiser's own championships: the same fields when creating a scorebook and in its settings. */
 const champFields = (s) => `
     <fieldset class="sb-champ om-span4">
         <legend class="om-label">Championships</legend>
         <label class="om-check"><input type="checkbox" name="teamChampionship" value="1" ${s.teamChampionship !== false ? 'checked' : ''}> <span><strong>Team championship</strong><span class="om-meta">Ranks the teams in each age group by their best scores.</span></span></label>
-        <label class="om-check"><input type="checkbox" name="overallChampionship" value="1" ${s.overallChampionship ? 'checked' : ''}> <span><strong>Overall championship</strong><span class="om-meta">Adds up each club's best team in every age group, boys and girls.</span></span></label>
         <div class="sb-champ__nums">
             <label class="om-label">Players in a team<input name="teamSize" type="number" min="1" max="30" class="om-input" value="${Accounts.teamLimitOf(s) || ''}" placeholder="No limit"></label>
             <label class="om-label">Scores that count<input name="teamCount" type="number" min="1" max="30" class="om-input" value="${Accounts.teamCountOf(s)}"></label>
             <p class="om-meta" data-sb-champ-note aria-live="polite"></p>
         </div>
+        <p class="champ-title">Custom team championships</p>
+        <div data-sb-champs></div>
     </fieldset>`;
 const bestOf = (count, size) => (size ? `best ${count} of ${size}` : `best ${count}`);
+const champEditors = new WeakMap(); // form → its championship editor
 function paintChamp(form) {
-    const on = form.elements.teamChampionship.checked || form.elements.overallChampionship.checked, n = (k) => Number(form.elements[k].value) || 0, size = n('teamSize'), count = n('teamCount');
+    const on = form.elements.teamChampionship.checked || champEditors.get(form)?.count > 0, n = (k) => Number(form.elements[k].value) || 0, size = n('teamSize'), count = n('teamCount');
     form.querySelector('.sb-champ__nums').hidden = !on;
     form.querySelector('[data-sb-champ-note]').textContent = !count ? 'Enter how many scores count.' : size && count > size ? 'More scores count than there are players in a team.' : `The ${bestOf(count, size)} scores of a team are added up, in each age group.`;
 }
 /** Reads those fields. Throws a plain message when the numbers don't fit. */
 function readChamp(form) {
-    const teamChampionship = form.elements.teamChampionship.checked, overallChampionship = form.elements.overallChampionship.checked;
+    const teamChampionship = form.elements.teamChampionship.checked, championships = champEditors.get(form).read(), on = teamChampionship || championships.length > 0;
     const whole = (k, name) => { const v = form.elements[k].value.trim(), n = Number(v); if (v && !(Number.isInteger(n) && n >= 1 && n <= 30)) throw new Error(`${name}: enter a number from 1 to 30.`); return n; };
     const teamSize = whole('teamSize', 'Players in a team'), teamCount = whole('teamCount', 'Scores that count');
-    if ((teamChampionship || overallChampionship) && !teamCount) throw new Error('Enter how many scores of a team count.');
-    if ((teamChampionship || overallChampionship) && teamSize && teamCount > teamSize) throw new Error(`Only ${teamSize} players are in a team, so ${teamCount} scores can't count.`);
-    return { teamChampionship, overallChampionship, teamSize, teamCount: teamCount || 5 };
+    if (on && !teamCount) throw new Error('Enter how many scores of a team count.');
+    if (on && teamSize && teamCount > teamSize) throw new Error(`Only ${teamSize} players are in a team, so ${teamCount} scores can't count.`);
+    return { teamChampionship, championships, teamSize, teamCount: teamCount || 5 };
 }
 
 // ---------------------------------------------------------------------
@@ -218,6 +221,7 @@ async function removeGroup(compId, key) {
         if ((d.allAthletes || []).some(a => `${a.agegroup} / ${a.gender}` === key)) throw new Error('Move or remove the players in this group first.');
         const s = settingsOf(d);
         s.groups = s.groups.filter(g => groupKeyOf(g) !== key);
+        if (s.championships) s.championships = s.championships.map(c => (c.groups ? { ...c, groups: c.groups.filter(k => k !== key) } : c)).filter(c => c.all || c.groups.length);
         const st = { ...(d.competitionState || {}) }; delete st[key];
         return { competitionSettings: s, competitionState: st };
     });
@@ -255,7 +259,7 @@ async function addAthlete(compId, { person, team, groupKey }) {
         const dupe = list.find(a => `${a.agegroup} / ${a.gender}` === groupKey &&
             ((person.uid && a.uid === person.uid) || (!person.uid && nameKey(a.name) === nameKey(person.name) && norm(a.team) === norm(team))));
         if (dupe) throw new Error(`${person.name} is already in ${groupKey}.`);
-        const cs = settingsOf(d), max = cs.teamChampionship !== false || cs.overallChampionship ? Accounts.teamLimitOf(cs) : 0;
+        const cs = settingsOf(d), max = cs.teamChampionship !== false || cs.championships?.length ? Accounts.teamLimitOf(cs) : 0;
         if (max && list.filter(a => `${a.agegroup} / ${a.gender}` === groupKey && norm(a.team) === norm(team)).length >= max) throw new Error(`${team} already has ${max} player${max === 1 ? '' : 's'} in ${groupKey.replace(' / ', ' ')}. Enter ${person.name} in a second team, such as "${team} B", or change the team size under Teams & groups.`);
         added = {
             id: uid('ath'), name: person.name, team, agegroup: ag, gender,
@@ -613,14 +617,14 @@ function paintResults() {
     const standings = Accounts.scorebookStandings(comp).filter(sg => sg.members.length);
     if (!standings.length) { host.innerHTML = '<div class="om-empty"><h4>No results yet</h4><p>Scores appear here live as they are entered.</p></div>'; return; }
     const medal = (r) => r <= 3 ? `<span class="om-medal om-medal--${['gold', 'silver', 'bronze'][r - 1]}">${r}</span>` : `<span class="om-rank">${r}</span>`;
-    const s = settingsOf(comp), best = bestOf(Accounts.teamCountOf(s), Accounts.teamLimitOf(s)), champ = Accounts.scorebookOverall(comp);
+    const s = settingsOf(comp), best = bestOf(Accounts.teamCountOf(s), Accounts.teamLimitOf(s)), champs = Accounts.championshipStandings(comp);
     const tag = (final) => (final ? '<span class="om-tag om-tag--final">Final result</span>' : '<span class="om-tag om-tag--live"><span class="om-live-dot"></span>Live</span>');
-    const champHtml = !champ ? '' : `<section class="om-result" id="sb-overall">
-        <header class="om-result__head"><h3>Overall championship</h3>${tag(champ.final)}</header>
-        <p class="om-panel__sub">Each club's best team in every age group, added up. The ${best} scores of a team count.</p>
+    const champHtml = champs.map(champ => `<section class="om-result sb-overall">
+        <header class="om-result__head"><h3>${esc(champ.name)}</h3>${tag(champ.final)}</header>
+        <p class="om-panel__sub">${esc(champ.all ? 'All age groups' : champ.groups.map(groupName).join(', '))}. Each club's best team in each age group is added up. The ${best} scores of a team count.</p>
         <table class="om-table om-table--results"><thead><tr><th class="om-table__rank">Rank</th><th>Club</th><th>Groups</th><th class="om-table__score">Total</th></tr></thead>
             <tbody>${champ.rows.map(r => `<tr><td class="om-table__rank">${medal(r.rank)}</td><td><strong>${esc(r.a.club)}</strong></td><td>${r.a.groups}</td><td class="om-table__score">${r.score.toFixed(3)}</td></tr>`).join('') || '<tr><td colspan="4" class="om-dim">Waiting for scores…</td></tr>'}</tbody></table>
-    </section>`;
+    </section>`).join('');
     host.innerHTML = champHtml + standings.map(sg => {
         const showOverall = sg.rankBy !== 'apparatus' || sg.apps.length === 1;
         const showApps = sg.rankBy !== 'overall' && !(sg.apps.length === 1 && showOverall);
@@ -653,7 +657,9 @@ function paintSetup() {
     // Keep whatever the admin is typing in the setup forms across live re-renders.
     const keep = {};
     host.querySelectorAll('form[data-sb-form]').forEach(f => { keep[f.dataset.sbForm] = Object.fromEntries(new FormData(f)); });
-    const focusName = host.contains(document.activeElement) ? [document.activeElement.closest('form')?.dataset.sbForm, document.activeElement.name] : null;
+    const old = host.querySelector('form[data-sb-form="settings"]'), typing = old?.dataset.dirty === '1' && old.dataset.comp === comp.id, draft = typing ? champEditors.get(old).draft() : null;
+    const active = host.contains(document.activeElement) ? document.activeElement : null, caret = active?.type === 'text' ? active.selectionStart : null;
+    const focusName = active ? [active.closest('form')?.dataset.sbForm, active.name] : null;
     const s = settingsOf(comp);
     const inUse = (name) => (comp.allAthletes || []).filter(a => norm(a.team) === norm(name)).length;
     const kinds = { club: 'Club', district: 'District', state: 'State' };
@@ -698,7 +704,7 @@ function paintSetup() {
 
         <section class="om-panel">
             <header class="om-panel__head"><h4>Championships, ranking &amp; details</h4></header>
-            <form class="om-grid4" data-sb-form="settings">
+            <form class="om-grid4" data-sb-form="settings" data-comp="${esc(comp.id)}">
                 ${champFields(s)}
                 <div class="om-field om-span2"><label class="om-label">Medals awarded for</label>
                     <select name="rankBy" class="om-input">
@@ -713,14 +719,23 @@ function paintSetup() {
             </form>
         </section>
     </div>`;
-    paintChamp(host.querySelector('form[data-sb-form="settings"]'));
+    const set = host.querySelector('form[data-sb-form="settings"]');
+    champEditors.set(set, championshipEditor(set.querySelector('[data-sb-champs]'), { groups: () => settingsOf(comp).groups.map(g => choice(g)), list: draft || s.championships || [], draft: !!draft, onChange: () => { set.dataset.dirty = '1'; paintChamp(set); } }));
+    if (typing) { // another person's score arrived while this form was being changed
+        set.dataset.dirty = '1'; set.elements.teamChampionship.checked = !!keep.settings.teamChampionship;
+        ['teamSize', 'teamCount', 'rankBy', 'name', 'startDate', 'endDate'].forEach(k => { set.elements[k].value = keep.settings[k]; });
+    }
+    paintChamp(set);
     Object.entries(keep).forEach(([form, vals]) => {
-        if (form === 'settings') return; // settings form shows saved values
+        if (form === 'settings') return;
         const f = host.querySelector(`form[data-sb-form="${form}"]`);
         if (form === 'group') APPS.forEach(([c]) => { f.elements[`app-${c}`].checked = !!vals[`app-${c}`]; });
         Object.entries(vals).forEach(([k, v]) => { if (f?.elements[k] && f.elements[k].type !== 'checkbox') f.elements[k].value = v; });
     });
-    if (focusName?.[0]) host.querySelector(`form[data-sb-form="${focusName[0]}"] [name="${focusName[1]}"]`)?.focus();
+    if (focusName?.[0] && focusName[1]) {
+        const el = host.querySelector(`form[data-sb-form="${focusName[0]}"] [name="${focusName[1]}"]`);
+        el?.focus(); if (caret !== null && el?.type === 'text') el.setSelectionRange(caret, caret);
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -768,6 +783,7 @@ function bind() {
     page.addEventListener('input', (e) => {
         if (e.target.id === 'sb-q') searchPlayers(e.target.value);
         if (e.target.closest('.sb-champ')) paintChamp(e.target.form);
+        if (e.target.form?.dataset.sbForm === 'settings') e.target.form.dataset.dirty = '1';
         if (e.target.dataset.sbScore) { e.target.dataset.dirty = '1'; e.target.classList.remove('is-error'); }
     });
 
@@ -815,6 +831,7 @@ function bind() {
             const msg = f.querySelector('[data-sb-msg]');
             let champ;
             try { champ = readChamp(f); } catch (err) { msg.textContent = err.message; return; }
+            delete f.dataset.dirty; // from here the form shows what is saved
             await guard(btn, () => saveSettings(comp.id,
                 { rankBy: v.rankBy, ...champ },
                 { name: v.name.trim() || comp.name, startDate: v.startDate || comp.startDate, endDate: v.endDate || v.startDate || comp.endDate }));
@@ -862,18 +879,22 @@ export function openCreateModal() {
             if (e.target.closest('[data-sb-delrow]')) { e.target.closest('.sb-row').remove(); m.querySelector('[data-sb-addrow]').focus(); }
         });
         m.addEventListener('input', (e) => { if (e.target.closest('.sb-champ')) paintChamp(e.target.form); });
-        m.querySelector('form').addEventListener('submit', async (e) => {
+        const form = m.querySelector('form'), rows = m.querySelector('#sb-custom-rows');
+        // An age group that isn't finished yet is no choice.
+        const typed = () => [...rows.children].flatMap(r => { try { return [choice(readGroup(r, false), rowId(r))]; } catch { return []; } });
+        champEditors.set(form, championshipEditor(m.querySelector('[data-sb-champs]'), { groups: typed, watch: rows, onChange: () => paintChamp(form) }));
+        form.addEventListener('submit', async (e) => {
             e.preventDefault();
             const f = e.target, v = Object.fromEntries(new FormData(f));
             const btn = f.querySelector('button[type=submit]'); const msg = document.getElementById('sb-create-msg');
             btn.disabled = true; msg.textContent = 'Creating…';
             try {
                 if (v.endDate && v.endDate < v.startDate) throw new Error('The end date is before the start date.');
-                const groups = [...f.querySelectorAll('.sb-row')].map(readGroup), champ = readChamp(f);
+                const groups = [...f.querySelectorAll('.sb-row')].map(r => readGroup(r)), champ = readChamp(f);
                 const id = await createScorebook({
                     name: v.name.trim(), startDate: v.startDate, endDate: v.endDate, level: v.level, state: v.state.trim(), district: v.district.trim(), groups, champ, rankBy: v.rankBy
                 });
-                m.classList.remove('active'); f.reset(); m.querySelector('#sb-custom-rows').innerHTML = ''; msg.textContent = '';
+                m.classList.remove('active'); f.reset(); m.querySelector('#sb-custom-rows').innerHTML = ''; champEditors.get(f).reset(); msg.textContent = '';
                 reset(); ctx.open(id);
             } catch (err) { msg.textContent = err.message; }
             btn.disabled = false;

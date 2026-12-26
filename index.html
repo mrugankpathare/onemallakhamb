@@ -39,6 +39,7 @@
             "./team-stats-page.js": "./team-stats-page.js?v=20270104a",
             "./club-roster.js": "./club-roster.js?v=20270104a",
             "./clubs.js": "./clubs.js?v=20270104a",
+            "./championships.js": "./championships.js?v=20270104a",
             "./invites.js": "./invites.js?v=20270104a",
             "./cleanup.js": "./cleanup.js?v=20270104a"
         } }
@@ -601,16 +602,6 @@
                                     </div>
                                 </div>
 
-                                <div class="p-4 bg-slate-50 dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 mt-4">
-                                    <h4 class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-3">Overall Championship
-                                    </h4>
-                                    <label class="flex items-center space-x-3 cursor-pointer">
-                                        <input type="checkbox" id="setup-overall-champ"
-                                            class="w-5 h-5 text-blue-600 border-slate-300 dark:border-slate-600 rounded focus:ring-blue-500">
-                                        <span class="text-sm font-semibold text-slate-700 dark:text-slate-200">Calculate Overall
-                                            Championship (Combines Best Child-Team per Age Group)</span>
-                                    </label>
-                                </div>
                             </div>
 
                             <div>
@@ -665,6 +656,11 @@
                             </div>
                             <div id="setup-groups-container" class="space-y-3"></div>
                         </div>
+                    </div>
+
+                    <div class="border-t border-slate-100 dark:border-slate-800 pt-8 mt-8 mb-8">
+                        <h3 class="text-lg font-bold text-slate-800 dark:text-slate-100 mb-1">Custom team championships (optional)</h3>
+                        <div id="setup-championships"></div>
                     </div>
 
                     <div class="flex items-center justify-center pt-8 border-t border-slate-100 dark:border-slate-800">
@@ -1321,6 +1317,7 @@
             </div>
             <label class="inline-flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200 mt-4"><input id="edit-digital-judging" type="checkbox" class="h-4 w-4"> Digital judging: each judge marks on their own phone</label>
             <p id="edit-digital-note" class="om-fine"></p>
+            <div id="edit-champ-box" class="mt-4"><p class="champ-title">Custom team championships</p><div id="edit-championships"></div></div>
             <p class="om-fine mt-4">Age groups, apparatus and the competition mode are set when the competition is created and can't be changed here. If they are wrong, archive this competition and create it again.</p>
             <div class="mt-6 flex justify-end gap-3">
                 <button id="cancel-comp-edit-btn"

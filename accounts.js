@@ -228,17 +228,43 @@ export function scorebookStandings(comp) {
     });
 }
 
-/** Overall championship of a scorebook: each club's best team in every group, added up. Null when it is off. */
-export function scorebookOverall(comp) {
-    if (!comp.competitionSettings?.overallChampionship) return null;
-    const clubs = new Map(), standings = scorebookStandings(comp);
-    standings.forEach(sg => {
-        const best = new Map();
-        sg.squads.forEach(({ a, score }) => { const c = parentClub(a.team); best.set(c, Math.max(best.get(c) || 0, score)); });
-        best.forEach((score, c) => { const x = clubs.get(c) || { id: c, club: c, groups: 0, sum: 0 }; x.groups++; x.sum += score; clubs.set(c, x); });
+/**
+ * The organiser's championships: [{ name, all: true } | { name, groups: [key, …] }].
+ * Before these there was one tick box. It counted the best scores of an age group, boys and girls together,
+ * and competitions that still use it keep that result (`old`).
+ */
+export function championshipsOf(s) {
+    if (Array.isArray(s?.championships)) return s.championships.filter(c => c.all || c.groups?.length);
+    return s?.overallChampionship && s.mode !== 'scorebook' ? [{ name: 'Overall championship', all: true, old: true }] : [];
+}
+
+/** Each club's best team in every age group that counts, added up. The results page and the PDF both use this. */
+export function championshipStandings(comp) {
+    const s = comp.competitionSettings || {}, wanted = championshipsOf(s);
+    if (!wanted.length) return [];
+    const book = s.mode === 'scorebook', count = teamCountOf(s), st = comp.competitionState || {}, athletes = comp.allAthletes || [];
+    const order = (s.groups || []).map(groupKeyOf), bestTeams = (list) => { // [{ team, score }] → club → its best team
+        const teams = new Map(), best = new Map();
+        list.forEach(({ team, score }) => { if (!teams.has(team)) teams.set(team, []); teams.get(team).push(score); });
+        teams.forEach((scores, team) => { const c = parentClub(team), sum = scores.sort((x, y) => y - x).slice(0, count).reduce((t, v) => t + v, 0); best.set(c, Math.max(best.get(c) || 0, sum)); });
+        return best;
+    };
+    const parts = new Map(); // age group → { best, final }
+    if (book) scorebookStandings(comp).filter(g => g.members.length).forEach(g => parts.set(g.key, { best: bestTeams(g.overall.map(r => ({ team: r.a.team, score: r.score }))), final: g.final }));
+    else {
+        const scores = new Map();
+        athletes.forEach(a => { const k = `${a.agegroup} / ${a.gender}`, score = phaseTotal(a, 'comp1', s); if (!scores.has(k)) scores.set(k, []); if (score > 0) scores.get(k).push({ team: a.team || '', score, age: a.agegroup }); });
+        // An invitational has one state for each apparatus of the group.
+        scores.forEach((list, k) => { const own = Object.keys(st).filter(x => x === k || ['Pole', 'Rope', 'Hanging'].some(p => x === `${k} / ${p}`)); parts.set(k, { best: bestTeams(list), list, final: !!comp.isArchived || (own.length > 0 && own.every(x => st[x]?.phase && st[x].phase !== 'comp1_scoring')) }); });
+    }
+    const known = [...new Set([...order, ...parts.keys()])];
+    return wanted.map(c => {
+        const keys = c.all ? known : known.filter(k => c.groups.includes(k)), used = keys.filter(k => parts.has(k)), clubs = new Map();
+        let lists = used.map(k => parts.get(k).best);
+        if (c.old) lists = [...new Set(used.map(k => k.split(' / ')[0]))].map(age => bestTeams(used.filter(k => k.split(' / ')[0] === age).flatMap(k => parts.get(k).list)));
+        lists.forEach(best => best.forEach((sum, club) => { const x = clubs.get(club) || { id: club, club, groups: 0, sum: 0 }; x.groups++; x.sum += sum; clubs.set(club, x); }));
+        return { name: c.name, all: !!c.all, groups: keys, old: !!c.old, rows: rankShared([...clubs.values()], x => x.sum), final: used.length > 0 && used.every(k => parts.get(k).final) };
     });
-    const used = standings.filter(sg => sg.members.length);
-    return { rows: rankShared([...clubs.values()], c => c.sum), final: used.length > 0 && used.every(sg => sg.final) };
 }
 
 function scorebookResults(comp) {

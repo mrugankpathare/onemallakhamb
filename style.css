@@ -1550,3 +1550,13 @@ details.om-panel > summary { cursor: pointer; font-weight: 600; color: var(--tex
 .invite-club .om-meta, .invites .om-meta { display: block; }
 .om-desk .invites { grid-column: 1 / -1; width: 100%; margin: 0; }
 .om-desk .invites .om-btn--ghost { color: var(--text); border-color: var(--line); }
+.champ-title { font-weight: 700; margin: .25rem 0; color: var(--text); }
+.champ { border: 1px solid var(--line); border-radius: var(--r); padding: .75rem; margin-top: .6rem; }
+.champ__head { display: flex; align-items: flex-end; gap: .75rem; }
+.champ__head label { flex: 1 1 auto; min-width: 0; }
+.champ__head .om-input { display: block; width: 100%; min-width: 0; margin-top: .25rem; }
+.champ__head .om-link { flex: none; margin-bottom: .6rem; }
+.champ__groups { display: flex; flex-wrap: wrap; gap: .5rem 1.1rem; margin-top: .75rem; }
+.champ__groups label { display: inline-flex; align-items: center; gap: .4rem; font-size: .9rem; cursor: pointer; }
+.champ__all { font-weight: 600; flex: 1 0 100%; }
+.champ-quick { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }

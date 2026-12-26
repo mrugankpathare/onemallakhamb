@@ -38,6 +38,7 @@ import * as PlayerIds from "./player-ids.js";
 import * as Clubs from "./clubs.js";
 import * as Roster from "./club-roster.js";
 import * as Invites from "./invites.js";
+import { championshipEditor, choice, groupName, rowId } from "./championships.js";
 import { openResultsPdf } from "./results-pdf.js";
 import { timerSlot, paintTimer, stoppedTime, clearTimer } from "./set-timer.js";
 import * as Stats from "./player-stats-page.js";
@@ -988,6 +989,15 @@ function checkSetupGroups() {
         && [...document.querySelectorAll('.setup-group-row .setup-h')].some(b => b.checked)) problem = OLD_CODE_HANGING;
     return problem;
 }
+// The age groups typed so far; one without an age is no choice yet.
+const setupChampionships = championshipEditor(document.getElementById('setup-championships'), {
+    watch: setupGroupsContainer,
+    groups: () => [...setupGroupsContainer.querySelectorAll('.setup-group-row')].flatMap(row => {
+        const v = (k) => row.querySelector(`.setup-${k}`).value.trim(), prefix = v('prefix');
+        return prefix === 'OPEN' || /^[1-9]\d?$/.test(v('limit')) ? [choice({ prefix, limit: v('limit'), gender: v('gender'), custom: v('custom') }, rowId(row))] : [];
+    })
+});
+let editChampionships = null; // the same editor in "Edit details"
 const OLD_CODE_HANGING = 'The Old Code has no combination rules for hanging, so judges cannot mark it on their phones. Untick hanging (H), or turn digital judging off.';
 
 competitionNameInput.addEventListener('input', validateSetup);
@@ -1292,49 +1302,14 @@ function displayFancyResults() {
     if (!container) return;
 
     let overallChampHtml = '';
-    if (competitionSettings.overallChampionship) {
-        const clubs = {};
-        const ageGroups = [...new Set(allAthletes.map(a => a.agegroup))];
-
-        allAthletes.forEach(a => {
-            if (a.comp1_totalScore > 0) {
-                const match = a.team.match(/^(.*?)(?:\s+([A-Z]))?$/);
-                const baseTeam = match ? match[1].trim() : a.team.trim();
-                const childTeam = match && match[2] ? match[2] : 'A';
-
-                if (!clubs[baseTeam]) clubs[baseTeam] = {};
-                if (!clubs[baseTeam][a.agegroup]) clubs[baseTeam][a.agegroup] = {};
-                if (!clubs[baseTeam][a.agegroup][childTeam]) clubs[baseTeam][a.agegroup][childTeam] = [];
-
-                clubs[baseTeam][a.agegroup][childTeam].push(a);
-            }
-        });
-
-        const clubTotals = [];
-        for (const clubName in clubs) {
-            let totalPoints = 0;
-            for (const age in clubs[clubName]) {
-                let bestChildScore = 0;
-                for (const child in clubs[clubName][age]) {
-                    const aths = clubs[clubName][age][child].sort((x, y) => y.comp1_totalScore - x.comp1_totalScore);
-                    const teamCount = competitionSettings.teamCount || 5;
-                    const childTotal = aths.slice(0, teamCount).reduce((s, x) => s + x.comp1_totalScore, 0);
-                    if (childTotal > bestChildScore) bestChildScore = childTotal;
-                }
-                totalPoints += bestChildScore;
-            }
-            if (totalPoints > 0) {
-                clubTotals.push({ club: clubName, total: totalPoints });
-            }
-        }
-
-        Accounts.rankRows(clubTotals, c => c.total).forEach((r, i) => { r.a.rank = r.rank; clubTotals[i] = r.a; });
-
-        if (clubTotals.length > 0) {
-            overallChampHtml = `
-            <div class="bg-gradient-to-r from-amber-100 to-yellow-100 border border-amber-300 rounded-2xl shadow-md overflow-hidden mb-8">
+    {
+        const best = Accounts.teamCountOf(competitionSettings);
+        Accounts.championshipStandings({ ...(currentCompetitionData || {}), competitionSettings, competitionState, allAthletes }).filter(c => c.rows.length).forEach(champ => {
+            overallChampHtml += `
+            <div class="champ-result bg-gradient-to-r from-amber-100 to-yellow-100 border border-amber-300 rounded-2xl shadow-md overflow-hidden mb-8">
                 <div class="p-4 border-b border-amber-200 bg-amber-200/50">
-                    <h3 class="font-black text-amber-900 text-xl text-center uppercase tracking-widest">🏆 Overall Championship 🏆</h3>
+                    <h3 class="font-black text-amber-900 text-xl text-center uppercase tracking-widest">🏆 ${Hub.esc(champ.name)} 🏆</h3>
+                    <p class="text-sm text-amber-900 text-center mt-1">${Hub.esc(champ.all ? 'All age groups' : champ.groups.map(groupName).join(', '))}. ${champ.old ? `Best ${best} in each age group.` : `Each club's best team in each age group, best ${best} scores.`}${champ.final ? '' : ' Not final yet.'}</p>
                 </div>
                 <div class="p-0">
                     <table class="w-full text-sm text-left">
@@ -1342,11 +1317,11 @@ function displayFancyResults() {
                             <tr><th class="px-6 py-3 text-center w-16">Rank</th><th class="px-6 py-3">Club / Base Team</th><th class="px-6 py-3 text-right">Total Score</th></tr>
                         </thead>
                         <tbody class="divide-y divide-amber-200/50">
-                            ${clubTotals.map((c, i) => `
+                            ${champ.rows.map((r, i) => `
                                 <tr class="hover:bg-amber-50/50 transition-colors ${i === 0 ? 'bg-white/60' : ''}">
-                                    <td class="px-6 py-3 font-black text-center text-amber-900 text-lg">${c.rank}</td>
-                                    <td class="px-6 py-3 font-bold text-slate-800 text-lg">${c.club}</td>
-                                    <td class="px-6 py-3 text-right font-mono font-black text-lg text-amber-700">${c.total.toFixed(3)}</td>
+                                    <td class="px-6 py-3 font-black text-center text-amber-900 text-lg">${r.rank}</td>
+                                    <td class="px-6 py-3 font-bold text-slate-800 text-lg">${Hub.esc(r.a.club)}</td>
+                                    <td class="px-6 py-3 text-right font-mono font-black text-lg text-amber-700">${r.score.toFixed(3)}</td>
                                 </tr>
                             `).join('')}
                         </tbody>
@@ -1354,7 +1329,7 @@ function displayFancyResults() {
                 </div>
             </div>
             `;
-        }
+        });
     }
 
     const groupedAthletes = {};
@@ -5553,6 +5528,7 @@ document.body.addEventListener('click', async (e) => {
         document.getElementById('competition-end-date').value = '';
         organizerPasscodeInput.value = '';
         setupError.classList.add('hidden');
+        setupChampionships.reset();
         if (setupGroupsContainer) setupGroupsContainer.innerHTML = '';
         addSetupGroupRow();
         configureSetupForRole();
@@ -5725,7 +5701,8 @@ document.body.addEventListener('click', async (e) => {
             const endDate = document.getElementById('competition-end-date').value;
             const passcode = organizerPasscodeInput.value.trim();
 
-            const problem = endDate < startDate ? 'The end date is before the start date.' : checkSetupGroups();
+            let problem = endDate < startDate ? 'The end date is before the start date.' : checkSetupGroups(), championships = [];
+            if (!problem) try { championships = setupChampionships.read(); } catch (e) { problem = e.message; }
             if (problem) {
                 setupError.textContent = problem;
                 setupError.classList.remove('hidden');
@@ -5778,7 +5755,7 @@ document.body.addEventListener('click', async (e) => {
             const commonSettings = {
                 teamSize: parseInt(teamMaxSizeInput.value) || 6,
                 teamCount: parseInt(teamCountScoresInput.value) || 5,
-                overallChampionship: document.getElementById('setup-overall-champ').checked,
+                championships,
                 groups: groupsToSave
             };
 
@@ -5892,6 +5869,13 @@ document.body.addEventListener('click', async (e) => {
             digitalBox.closest('label').style.display = Scorebook.isScorebook(comp) ? 'none' : ''; // a scorebook has no judges
             document.getElementById('edit-digital-note').textContent = Scorebook.isScorebook(comp) ? '' : started ? "Fixed, because this competition already has scores." : "Leave this off if a scorer enters the judges' marks.";
 
+            const book = Scorebook.isScorebook(comp), now = Accounts.championshipsOf(competitionSettings); // a scorebook has them in "Teams & groups"
+            document.getElementById('edit-champ-box').hidden = book;
+            editChampionships = book ? null : championshipEditor(document.getElementById('edit-championships'), {
+                groups: () => (competitionSettings.groups || []).map(g => choice(g)), list: now,
+                note: now.some(c => c.old) ? `Until now, the best ${Accounts.teamCountOf(competitionSettings)} scores of an age group counted, boys and girls together. If you change anything here, boys and girls count as separate age groups.` : ''
+            });
+
             const preview = document.getElementById('edit-comp-image-preview');
             if (comp.imageUrl) {
                 preview.src = comp.imageUrl;
@@ -5923,8 +5907,11 @@ document.body.addEventListener('click', async (e) => {
 
         const wantsDigital = document.getElementById('edit-digital-judging').checked, wasDigital = Judges.isDigital(competitionSettings);
         if (wantsDigital && !wasDigital && competitionSettings.code === 'old' && (competitionSettings.groups || []).some(g => g.h)) { alert('The Old Code has no combination rules for hanging, so this competition needs a scorer to enter the marks.'); return; }
+        const setting = wantsDigital !== wasDigital && !allAthletes.some(hasAnyScore) ? { judgingMode: wantsDigital ? 'judges' : 'manual' } : {};
+        // Only when something was changed: an older competition keeps its result otherwise.
+        if (editChampionships?.dirty) try { setting.championships = editChampionships.read(); } catch (e) { alert(e.message); return; }
         const saved = await saveStateToFirestore({
-            ...(wantsDigital !== wasDigital && !allAthletes.some(hasAnyScore) ? { competitionSettings: { judgingMode: wantsDigital ? 'judges' : 'manual' } } : {}),
+            ...(Object.keys(setting).length ? { competitionSettings: setting } : {}),
             name: name,
             startDate: startDate,
             endDate: endDate,

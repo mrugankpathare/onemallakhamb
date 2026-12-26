@@ -75,7 +75,11 @@ export function tidyComp(comp) {
     if (set) {
         asText(set, ['type', 'mode', 'code', 'rankBy', 'judgingMode']);
         asMap(set, ['registrationConfig', 'scorers']);
-        asList(set, ['groups', 'teams']);
+        asList(set, ['groups', 'teams', 'championships']);
+        if (set.championships) {
+            set.championships = objects(set.championships).slice(0, 20);
+            set.championships.forEach(c => { asText(c, ['name']); c.name = (c.name || '').slice(0, 80) || 'Championship'; c.all = c.all === true; c.groups = (Array.isArray(c.groups) ? c.groups : []).filter(k => typeof k === 'string'); });
+        }
         if (set.teamSize !== undefined && set.teamSize !== null) set.teamSize = Math.min(50, Math.max(1, parseInt(set.teamSize, 10) || 6)); // a number, whatever was stored
         [set, set.registrationConfig].filter(Boolean).forEach(o => {
             asList(o, ['groups']);
