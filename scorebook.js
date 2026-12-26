@@ -21,7 +21,8 @@ import {
     doc, addDoc, setDoc, collection, query, where, getDocs, serverTimestamp, runTransaction
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import * as Accounts from "./accounts.js";
-import { clubCaps, personName, tidyUser } from "./names.js";
+import { clubCaps, personName, userFrom } from "./names.js";
+import { editOf } from "./judging.js";
 
 const { APPS, ageLabel, groupKeyOf, nameKey, norm } = Accounts;
 
@@ -131,7 +132,10 @@ export async function createScorebook({ name, startDate, endDate, level, state, 
     return ref.id;
 }
 
-const settingsOf = (d) => ({ teams: [], groups: [], ...(d.competitionSettings || {}) });
+const settingsOf = (d) => {
+    const s = d.competitionSettings || {}, list = (l) => (Array.isArray(l) ? l.filter(x => x && typeof x === 'object') : []);
+    return { ...s, teams: list(s.teams), groups: list(s.groups) };
+};
 
 async function addTeam(compId, { name, kind, teamUid }) {
     name = clubCaps(name);
@@ -226,8 +230,8 @@ async function addAthlete(compId, { person, team, groupKey }) {
         added = {
             id: uid('ath'), name: person.name, team, agegroup: ag, gender,
             // Public data: the account id is enough to link the result, so no date of birth or email here.
-            // An unclaimed ID works like a key, so it stays out too; `pid` links the result once it is claimed.
-            uid: person.uid || null, omId: person.placeholder ? null : person.omId || null, ...(person.pid ? { pid: person.pid } : {}), hasAccount: !!person.email,
+            // An OM-ID works like a key, so it stays out too; `pid` links the result once it is claimed.
+            uid: person.uid || null, omId: null, ...(person.pid ? { pid: person.pid } : {}), hasAccount: !!person.email,
             scores: {}, addedBy: ctx.getUser()?.uid || '', addedAt: Date.now(),
             ...(person.uid ? { linkedAt: Date.now() } : {})
         };
@@ -247,14 +251,19 @@ async function removeAthlete(compId, athId) {
 
 async function saveScore(compId, athId, code, value) {
     let prev = null, name = '';
-    await Accounts.patchEntries(compId, a => {
-        if (a.id !== athId) return false;
-        a.scores = a.scores || {};
-        a.scores.comp1 = { ...(a.scores.comp1 || {}) };
+    const by = ctx.getUser()?.uid || '';
+    await mutateComp(compId, d => {
+        const list = [...(d.allAthletes || [])], i = list.findIndex(a => a.id === athId);
+        if (i < 0) throw new Error('This athlete is no longer in the competition.');
+        const a = { ...list[i] }, key = `${a.agegroup} / ${a.gender}`;
+        // Checked again on the stored copy: the group may have been locked while this score was typed.
+        if (d.competitionState?.[key]?.locked) throw new Error('This group is locked. The admin has to unlock it first.');
+        a.scores = { ...(a.scores || {}), comp1: { ...(a.scores?.comp1 || {}) } };
         prev = scoreOf(a, code); name = a.name;
         if (value === null) delete a.scores.comp1[code];
-        else a.scores.comp1[code] = { averageScore: value, finalScore: value, entry: 'direct', at: Date.now(), by: ctx.getUser()?.uid || '' };
-        return true;
+        else a.scores.comp1[code] = { averageScore: value, finalScore: value, entry: 'direct', at: Date.now(), by };
+        list[i] = a;
+        return { allAthletes: list, lastEdit: editOf(by, serverTimestamp(), i, a, key, 'comp1', code) };
     });
     if (prev !== value) {
         Accounts.audit('SCORE_MODIFIED', `${name} · ${code}: ${fx(prev)} → ${fx(value)}`, { competitionId: compId, previousData: { [code]: prev }, newData: { [code]: value } });
@@ -272,9 +281,9 @@ async function loadRegistries(force = false) {
         getDocs(query(users, where('role', '==', 'player'))),
         getDocs(query(users, where('role', '==', 'team')))
     ]);
-    players = p.docs.map(d => tidyUser({ uid: d.id, ...d.data() })).filter(x => !x.mergedInto)
+    players = p.docs.map(d => userFrom(d)).filter(x => !x.mergedInto)
         .map(x => ({ uid: x.uid, name: x.name || `${x.fname || ''} ${x.lname || ''}`.trim(), omId: x.omId || '', pid: x.pid || '', dob: x.dob || '', gender: x.gender || '', team: x.team || '', email: (x.email || '').toLowerCase(), placeholder: !!x.isPlaceholder, district: x.district || '', state: x.state || '' }));
-    teamsReg = t.docs.map(d => tidyUser({ uid: d.id, ...d.data() })).filter(x => !x.mergedInto && x.name)
+    teamsReg = t.docs.map(d => userFrom(d)).filter(x => !x.mergedInto && x.name)
         .map(x => ({ uid: x.uid, name: x.name, district: x.district || '', state: x.state || '', placeholder: !!x.isPlaceholder }));
 }
 
@@ -469,7 +478,8 @@ async function submitAdd(btn) {
             if (g && genderOf(gender) !== g.gender) throw new Error(`${groupLabel(g)} is a ${g.gender.toLowerCase()} group.`);
             // Don't create a duplicate placeholder if this exact person already exists.
             const existing = (players || []).find(p => nameKey(p.name) === nameKey(`${fname} ${lname}`) && dob && p.dob === dob);
-            if (existing) person = existing;
+            // Somebody with an account wrote that name and date themselves, so the admin decides if it is the same person.
+            if (existing && (existing.placeholder || window.confirm(`${existing.name}, born ${existing.dob}, already has an account${existing.email ? ` (${existing.email})` : ''}${existing.team ? `, team ${existing.team}` : ''}. Is this the same person? OK links the result to that account. Cancel makes a new profile.`))) person = existing;
             else {
                 btn.disabled = true; btn.textContent = 'Creating…';
                 person = await createPlaceholderPlayer({ fname, lname, gender, dob, team });
@@ -517,14 +527,14 @@ function paintSheet() {
             </header>
             ${sg.members.length ? `
             <div class="om-scroll"><table class="om-sheet__table">
-                <thead><tr><th class="w-rank">#</th><th>Athlete</th><th>Team</th>${sg.apps.map(a => `<th class="w-score">${a[1]}</th>`).join('')}<th class="w-score">Total</th><th class="w-x"></th></tr></thead>
+                <thead><tr><th class="w-rank">#</th><th>Athlete</th><th class="w-team">Team</th>${sg.apps.map(a => `<th class="w-score">${a[1]}</th>`).join('')}<th class="w-score">Total</th><th class="w-x"></th></tr></thead>
                 <tbody>${sg.members.map(a => {
                     const r = rankOf.get(a.id);
                     const t = sg.total(a);
                     return `<tr>
                         <td class="w-rank">${r ? (r <= 3 ? `<span class="om-medal om-medal--${['gold', 'silver', 'bronze'][r - 1]}">${r}</span>` : `<span class="om-rank">${r}</span>`) : ''}</td>
-                        <td><strong>${esc(a.name)}</strong><span class="om-meta">${esc(a.omId || players?.find(p => p.uid === a.uid)?.omId || '')} ${a.uid ? (a.email || a.hasAccount ? '<em class="om-ok">● account</em>' : '<em>○ not signed up</em>') : '<em>○ unlinked</em>'}</span></td>
-                        <td>${esc(a.team)}</td>
+                        <td><strong>${esc(a.name)}</strong><span class="om-meta w-team-in">${esc(a.team)}</span><span class="om-meta">${esc(a.omId || players?.find(p => p.uid === a.uid)?.omId || '')} ${a.uid ? (a.email || a.hasAccount ? '<em class="om-ok">● account</em>' : '<em>○ not signed up</em>') : '<em>○ unlinked</em>'}</span></td>
+                        <td class="w-team">${esc(a.team)}</td>
                         ${sg.apps.map(([c, title]) => `<td class="w-score"><input class="om-score" data-sb-score="1" data-ath="${esc(a.id)}" data-app="${c}" inputmode="decimal" autocomplete="off" value="${scoreOf(a, c) === null ? '' : scoreOf(a, c).toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}" ${locked || !mayScore(sg.key, title) ? 'disabled' : ''} aria-label="${esc(a.name)} ${c}"></td>`).join('')}
                         <td class="w-score om-total">${t ? t.toFixed(3) : '–'}</td>
                         <td class="w-x">${locked || !editor ? '' : `<button class="om-x" data-sb-remove="${esc(a.id)}" title="Remove ${esc(a.name)}">×</button>`}</td>
@@ -559,7 +569,10 @@ async function commitScore(input) {
         setTimeout(() => input.classList.remove('is-saved'), 900);
         return true;
     } catch (e) {
-        input.classList.replace('is-saving', 'is-error'); input.title = e.message; return false;
+        input.classList.replace('is-saving', 'is-error');
+        input.title = e.code === 'permission-denied' ? 'You are not a scorer of this group, or the group is locked.' : e.message;
+        ctx.notify?.(`Not saved: ${input.title}`, 'error');
+        return false;
     }
 }
 

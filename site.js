@@ -70,7 +70,7 @@
     const isOpen = (m) => m.id === 'lobby-dashboard-modal' ? !m.classList.contains('hidden') : m.classList.contains('active');
     const openModals = []; // newest last
     const closeModal = (m) => [...m.querySelectorAll('button')].find(b =>
-        /cancel|close/i.test(b.id) || /^(cancel|close|×)$/i.test(b.textContent.trim()) || /remove\('active'\)/.test(b.getAttribute('onclick') || ''))?.click();
+        /cancel|close/i.test(b.id) || /^(cancel|close)$/i.test(b.textContent.trim()) || (b.textContent.trim() === '×' && b.getAttribute('aria-label') === 'Close') || /remove\('active'\)/.test(b.getAttribute('onclick') || ''))?.click();
 
     const watchModal = (m) => {
         if (m.dataset.omWatched) return;
@@ -133,6 +133,9 @@
             el.dataset.omPress = '1'; el.tabIndex = 0;
             if (!el.matches('tr')) el.setAttribute('role', 'button');
         });
+        tables();
+    };
+    const tables = () => {
         // Ranked tables (results, standings): on phones each row stacks instead of scrolling sideways
         // (CSS in style.css, .om-stack). Middle cells get their column name as a label.
         d.querySelectorAll('table:not(.om-stack)').forEach(t => {
@@ -158,7 +161,10 @@
         });
     };
     let queued = false;
-    new MutationObserver(() => {
+    const holdsTable = (n) => n.nodeType === 1 && (n.matches('table, tbody, tr') || !!n.querySelector('table'));
+    new MutationObserver((changes) => {
+        // Before the page is painted, so a redrawn table never shows in its wide form on a phone.
+        if (changes.some(c => [...c.addedNodes].some(holdsTable))) tables();
         if (queued) return;
         queued = true;
         setTimeout(() => { queued = false; tidy(); }, 200);

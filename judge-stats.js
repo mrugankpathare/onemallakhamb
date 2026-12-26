@@ -22,7 +22,7 @@ export function entriesOf(routines) {
         return seats.map((seat, i) => {
             const m = all[i], others = all.filter((_, n) => n !== i), gap = (f) => f(m) - mean(others.map(f));
             return {
-                r, seat, uid: r.seats[seat], name: r.names?.[seat] || seat, club: r.clubs?.[seat] || '', m, others, res,
+                r, seat, uid: r.seats[seat], name: r.names?.[seat] || seat, club: r.clubs?.[seat] || '', was: r.clubsThen?.[seat] || '', m, others, res,
                 gap: gap(x => x.total), d: gap(x => x.difficulty), c: gap(x => x.combination), e: gap(x => x.execution),
                 high: res.dropped[1] === i, low: res.dropped[0] === i, canDrop: res.dropped.length > 0 && !(r.size === 5 && i === 0)
             };
@@ -82,7 +82,8 @@ const rowsOf = (l, f = (e) => e.gap) => l.map(e => ({ r: e.r, v: f(e) }));
 export function figures(l, routines, isContender) {
     const F = [], add = (grp, id, label, kind, value, n, rows, o = {}) => F.push({ group: grp, id, label, kind, value: value ?? null, n, min: o.min || MIN, watch: o.watch ?? null, rows: rows || [], plain: !!o.plain, note: o.note || '' });
     const uid = l[0]?.uid, share = (x) => l.length ? x.length / l.length : null, abs = (k) => mean(l.map(e => Math.abs(e[k])));
-    const own = l.filter(e => e.club && norm(e.club) !== 'no club' && norm(e.club) === norm(e.r.club)), away = l.filter(e => !own.includes(e));
+    // The club in the judge's details, or the one they had when they judged: changing it later hides nothing.
+    const own = l.filter(e => [e.club, e.was].some(c => c && norm(c) !== 'no club' && norm(c) === norm(e.r.club))), away = l.filter(e => !own.includes(e));
     const top = l.filter(isContender), rest = l.filter(e => !isContender(e));
     add('Fairness', 'usual', 'Usual gap from the panel', 'gap', mean(l.map(e => e.gap)), l.length, rowsOf(l), { watch: 20 });
     add('Fairness', 'own', 'Gap for their own club', 'gap', mean(own.map(e => e.gap)), own.length, rowsOf(own), { plain: true });

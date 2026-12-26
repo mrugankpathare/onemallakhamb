@@ -4,12 +4,12 @@
 // Addresses: #judge, #judge/register, #judge/slip/<comp>/<score>, #judge/desk/<comp>/<score>,
 //            #judge/assign/<comp>, #judge/check/<comp>, #judge/stats[/<judge>]
 import {
-    doc, collection, collectionGroup, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, runTransaction, serverTimestamp
+    doc, collection, collectionGroup, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, limit, runTransaction, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import * as J from "./judging.js";
 import * as Accounts from "./accounts.js";
 import { esc, clubOf, todayStr, startOf, endOf } from "./hub.js";
-import { personName, clubCaps, safeText, tidyComp } from "./names.js";
+import { personName, clubCaps, safeText, cleanDeep, compFrom } from "./names.js";
 import * as Stats from "./judge-stats-page.js";
 import { timerSlot, paintTimer, stoppedTime, clearTimer } from "./set-timer.js";
 
@@ -55,12 +55,14 @@ export function initJudging(c) {
 export function setUser(user) {
     offMe.forEach(f => f()); offMe = [];
     stop(); me = null; supervisor = false;
+    // The last account's marks and statistics leave the screen with it.
+    Stats.resetStats(); page().innerHTML = ''; document.querySelectorAll('.jd-sheet').forEach(d => d.dispatchEvent(new Event('cancel', { cancelable: true })));
     meReady = new Promise(r => { resolveMe = r; });
     paintDesk();
     if (!user) { resolveMe(); return; }
     const again = () => { paintDesk(); if (onRoute() && page().classList.contains('active')) render(); };
     let left = user.email ? 2 : 1; const got = () => { if (--left <= 0) resolveMe(); };
-    offMe.push(onSnapshot(ref('judges', user.uid), s => { me = s.exists() ? { uid: user.uid, ...s.data() } : null; got(); again(); }, got));
+    offMe.push(onSnapshot(ref('judges', user.uid), s => { me = s.exists() ? { ...s.data(), uid: user.uid } : null; got(); again(); }, got));
     if (user.email) offMe.push(onSnapshot(ref('judge_supervisors', user.email.toLowerCase()), s => { supervisor = s.exists(); got(); again(); }, got));
     flush();
 }
@@ -70,7 +72,7 @@ export function go(to = '') { const h = `#judge${to ? `/${to}` : ''}`; if (locat
 /** Opens the judging page at the current address. */
 export function show() {
     if (!ctx.getUser()) { ctx.signIn(); return; }
-    const next = location.hash.split('/').slice(1).map(decodeURIComponent);
+    const next = location.hash.split('/').slice(1).map(p => { try { return decodeURIComponent(p); } catch (e) { return ''; } });
     if (next.join('/') !== route.join('/')) { stop(); view = {}; window.scrollTo(0, 0); }
     route = next;
     if (!page().classList.contains('active')) ctx.switchPage('judging');
@@ -83,13 +85,29 @@ const live = {};
 function watch(key, target, take) {
     if (offs.has(key)) return live[key];
     live[key] = undefined;
-    offs.set(key, onSnapshot(target, s => { live[key] = take(s); render(); }, e => { console.warn('judging', key, e.code); live[key] = live[key] ?? null; view.denied = key; render(); }));
+    // A listener ends at its first error, so it is started again: a judge's page must not stand still on a bad connection.
+    const listen = (tries) => {
+        const off = onSnapshot(target, s => { if (offs.get(key) !== stop) return; live[key] = take(s); if (view.denied === key) view.denied = ''; render(); }, e => {
+            console.warn('judging', key, e.code);
+            if (offs.get(key) !== stop) return;
+            if (tries) { timer = setTimeout(() => { if (offs.get(key) === stop) end = listen(tries - 1); }, 1500); if (live[key] !== undefined || tries > 2) return; }
+            live[key] = live[key] ?? null; view.denied = key; render();
+        });
+        return off;
+    };
+    let timer = 0, end = () => { };
+    const stop = () => { clearTimeout(timer); end(); };
+    offs.set(key, stop);
+    end = listen(3);
     return live[key];
 }
-const docs = (s) => s.docs.map(d => ({ id: d.id, ...d.data() }));
-const watchComp = (c) => watch(`comp:${c}`, compRef(c), s => s.exists() ? tidyComp({ id: c, ...s.data() }) : null);
-const watchScore = (c, s) => watch(`score:${c}/${s}`, scoreRef(c, s), d => d.exists() ? { id: s, ...d.data() } : null);
-const loadComp = async (c) => { const s = await getDoc(compRef(c)); return s.exists() ? tidyComp({ id: c, ...s.data() }) : null; };
+// Panels, marks and notes come from other people's accounts: their text is cleaned like a competition's.
+const read = (d) => ({ ...cleanDeep(d.data()), id: d.id });
+const docs = (s) => s.docs.map(read);
+const link = (...parts) => esc(parts.map(encodeURIComponent).join('/'));
+const watchComp = (c) => watch(`comp:${c}`, compRef(c), s => s.exists() ? compFrom(s) : null);
+const watchScore = (c, s) => watch(`score:${c}/${s}`, scoreRef(c, s), d => d.exists() ? read(d) : null);
+const loadComp = async (c) => { const s = await getDoc(compRef(c)); return s.exists() ? compFrom(s) : null; };
 
 // ---------------------------------------------------------------------
 // Painting: keeps the field you are in, what you typed there, and an open slider drag
@@ -173,7 +191,7 @@ function register() {
             ${f('club', 'Club (write "No club" if you have none)', v.club, 'required maxlength="120"')}
             ${f('certificate', 'Judge qualification or certificate number (optional)', view.contact?.certificate, 'maxlength="80"')}
             ${note('Only you and the admin can see your phone and certificate number. Organisers see your name, state, district and club. An organiser has to put you on a panel before you can mark anyone.')}
-            ${me?.verified ? note('Changing your name removes the Verified badge until the admin checks it again.') : ''}
+            ${me?.verified ? note('Changing your name, club, district or state removes the Verified badge until the admin checks it again.') : ''}
             <button class="om-btn om-btn--primary om-btn--block" ${view.saving ? 'disabled' : ''}>${me ? 'Save' : 'Register'}</button>
         </form>`);
 }
@@ -185,7 +203,7 @@ async function saveRegistration(form) {
     try {
         await setDoc(ref('judges', uid()), {
             uid: uid(), name, state: safeText(d.state).trim(), district: safeText(d.district).trim(), club,
-            verified: !!me?.verified && me.name === name, registeredAt: me?.registeredAt || serverTimestamp(), updatedAt: serverTimestamp()
+            verified: !!me?.verified && me.name === name && me.club === club && me.state === safeText(d.state).trim() && me.district === safeText(d.district).trim(), registeredAt: me?.registeredAt || serverTimestamp(), updatedAt: serverTimestamp()
         });
         await setDoc(ref('judges', uid(), 'private', 'contact'), { phone: safeText(d.phone).trim(), certificate: safeText(d.certificate).trim(), email: ctx.getUser().email || '', updatedAt: serverTimestamp() });
         say(isNew ? 'You are registered as a judge.' : 'Saved.');
@@ -280,6 +298,8 @@ export async function flush() {
         try {
             await timed(x.kind === 'mark' ? sendMark(x) : sendChange(x));
             box.drop(x.kind, x.c, x.s);
+            // It is in: the slip must not look open again while the page waits to hear the same from the server.
+            if (x.kind === 'mark') { const k = `mark:${x.c}/${x.s}`, sc = live[`score:${x.c}/${x.s}`]; if (sc && offs.has(k) && !live[k]) live[k] = { ...J.buildMark(x, sc.required, sc.apparatus, sc.code), judgeUid: uid() }; }
             if (!(route[0] === 'slip' && route[2] === x.s)) say(x.kind === 'mark' ? `Submitted: ${x.name}.` : `Change request sent: ${x.name}.`); // the open slip says so itself
         } catch (e) {
             console.warn('send', e.code || e);
@@ -298,6 +318,9 @@ export async function flush() {
 // ---------------------------------------------------------------------
 // Judge home
 // ---------------------------------------------------------------------
+// Any organiser can put any registered judge on a panel, so a judge can put a competition away on this device.
+const hideKey = () => `om-judge-hidden:${uid()}`;
+const hiddenComps = () => { try { const l = JSON.parse(localStorage.getItem(hideKey())); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
 function home() {
     const user = uid();
     if (!me) {
@@ -305,18 +328,27 @@ function home() {
             ${supervisor || isAdmin() ? '<button class="om-btn om-btn--ghost om-btn--block jd-gap" data-go="stats">Judge statistics</button>' : ''}<button class="om-btn om-btn--ghost om-btn--block jd-gap" data-act="exit">Back to competitions</button>`);
         return;
     }
-    const panels = watch('panels', query(collectionGroup(ctx.db, 'panels'), where('judgeUids', 'array-contains', user)), docs);
+    const panels = watch('panels', query(collectionGroup(ctx.db, 'panels'), where('judgeUids', 'array-contains', user), limit(500)), docs);
     if (panels === undefined) return wait();
     const compIds = [...new Set((panels || []).map(p => p.competitionId))];
-    const comps = compIds.map(watchComp).filter(Boolean).filter(c => isDigital(c.competitionSettings) && !c.isArchived);
+    // A competition that was put away is not opened, so whoever added this judge costs them nothing more.
+    const away = hiddenComps(), wanted = compIds.filter(c => view.all || !away.includes(c)), loading = wanted.some(c => watchComp(c) === undefined);
+    const mineNow = wanted.map(watchComp).filter(Boolean).filter(c => isDigital(c.competitionSettings) && !c.isArchived);
+    const comps = mineNow, put = compIds.length - wanted.length;
     const today = todayStr(), isToday = (c) => startOf(c) <= today && endOf(c) >= today;
     comps.sort((x, y) => isToday(y) - isToday(x) || endOf(y).localeCompare(endOf(x)));
     const open = comps.find(c => c.id === view.comp) || comps[0];
     let body = '';
-    if (!open) body = note(compIds.length && comps.length < compIds.length ? 'Loading your competitions…' : 'You are not on a panel yet. When an organiser adds you, the category shows here by itself.');
-    else body = homeComp(open, panels.filter(p => p.competitionId === open.id));
+    if (!open) body = note(loading ? 'Loading your competitions…' : 'You are not on a panel yet. When an organiser adds you, the category shows here by itself.');
+    else {
+        // One broken competition must not take the page away from the others.
+        try { body = homeComp(open, panels.filter(p => p.competitionId === open.id)); }
+        catch (e) { console.error('Competition', open.id, e); body = note('This competition could not be shown. Its organiser has to correct it.'); }
+        body += `<div class="jd-acts"><button class="om-link" data-hide="${esc(open.id)}">${away.includes(open.id) ? 'Show this competition again' : 'I am not judging here: hide it'}</button></div>`;
+    }
+    if (put) body += `<div class="jd-acts"><button class="om-link" data-act="show-hidden">Show ${put} hidden competition${put === 1 ? '' : 's'}</button></div>`;
     keep(`${head('Judging', `${esc(me.name)}${me.verified ? ' · <span class="jd-ok">Verified</span>' : ''}`, '', null)}
-        ${comps.length > 1 ? `<label class="jd-field">Competition<select class="om-input" data-f="comp" data-pick="comp">${comps.map(c => `<option value="${c.id}" ${c === open ? 'selected' : ''}>${esc(c.name)}${isToday(c) ? ' (today)' : ''}</option>`).join('')}</select></label>` : ''}
+        ${comps.length > 1 ? `<label class="jd-field">Competition<select class="om-input" data-f="comp" data-pick="comp">${comps.map(c => `<option value="${esc(c.id)}" ${c === open ? 'selected' : ''}>${esc(c.name)}${isToday(c) ? ' (today)' : ''}</option>`).join('')}</select></label>` : ''}
         ${body}<div class="jd-acts jd-foot"><button class="om-link" data-go="register">My judge details</button>${supervisor || isAdmin() ? '<button class="om-link" data-go="stats">Judge statistics</button>' : ''}<button class="om-link" data-act="exit">Back to competitions</button></div>`);
 }
 function homeComp(comp, panels) {
@@ -337,7 +369,7 @@ function homeComp(comp, panels) {
             rows.push({ a, id, app, p, s, now, state, key: `${p.id}|${app}` });
         });
     }));
-    const row = (r, big) => `<button class="jd-row ${big ? 'jd-row--now' : ''}" data-go="slip/${c}/${encodeURIComponent(r.id)}" ${r.s ? '' : 'disabled'}><span><strong>${esc(r.a.name)}</strong><small>${big ? `Now performing · ${catTitle(r.p.category)} · ${APP[r.app]}` : esc(r.a.team || '')}</small></span><span class="jd-chip jd-chip--${r.state[1]}">${r.state[0]}</span></button>`;
+    const row = (r, big) => `<button class="jd-row ${big ? 'jd-row--now' : ''}" data-go="slip/${link(c, r.id)}" ${r.s ? '' : 'disabled'}><span><strong>${esc(r.a.name)}</strong><small>${big ? `Now performing · ${catTitle(r.p.category)} · ${APP[r.app]}` : esc(r.a.team || '')}</small></span><span class="jd-chip jd-chip--${r.state[1]}">${r.state[0]}</span></button>`;
     const keys = [...new Set(rows.map(r => r.key))], nowRows = rows.filter(r => r.now), todo = (k) => rows.filter(r => r.key === k && r.state[1] === 'todo').length;
     const cur = keys.includes(view.key) ? view.key : (nowRows[0]?.key || keys[0]);
     const list = rows.filter(r => r.key === cur), p = list[0]?.p;
@@ -429,6 +461,7 @@ async function sendEdit() {
 }
 const bare = ({ counts, ticks, execution, originality, difficulty, combination, total }) => ({ counts, ticks, execution, originality, difficulty, combination, total });
 function beforeAfter(a, b, s) {
+    a = J.safeMark(a); b = J.safeMark(b);
     const abc = (m) => J.CLASSES.map(k => m.counts[k]).join('/'), rows = [['A/B/C', abc(a), abc(b)], ['Difficulty', pts(a.difficulty), pts(b.difficulty)], ['Combination', pts(a.combination), pts(b.combination)], ['Execution', pts(a.execution), pts(b.execution)], ...(hasOrig(s) ? [['Originality', pts(a.originality ? 20 : 0), pts(b.originality ? 20 : 0)]] : []), ['Total', pts(a.total), pts(b.total)]];
     const items = [...b.ticks.filter(t => !a.ticks.includes(t)).map(t => `+ ${J.itemLabel(t)}`), ...a.ticks.filter(t => !b.ticks.includes(t)).map(t => `− ${J.itemLabel(t)}`)];
     return `<table class="jd-table"><thead><tr><th></th><th>Before</th><th>After</th></tr></thead><tbody>${rows.map(([t, x, y]) => `<tr><td>${t}</td><td>${x}</td><td>${x === y ? y : `<b>${y}</b>`}</td></tr>`).join('')}</tbody></table>${items.length ? note(esc(items.join(', '))) : ''}`;
@@ -440,7 +473,9 @@ const failed = (e, msg) => { console.error(e); say(e.say || `${msg} ${e.code ===
 // ---------------------------------------------------------------------
 function readPanel(s) {
     const c = s.competitionId, at = `${c}/${s.id}`, flagsToo = canFlag(s);
-    const marks = watch(`all:${at}`, collection(ctx.db, base(), 'competitions', c, 'judging', s.id, 'marks'), d => Object.fromEntries(d.docs.map(x => [x.id, x.data()]))) || {};
+    const all = watch(`all:${at}`, collection(ctx.db, base(), 'competitions', c, 'judging', s.id, 'marks'), d => Object.fromEntries(d.docs.map(x => [x.id, cleanDeep(x.data())]))) || {};
+    // This judge's own mark is in once the server took it, also when the list has not caught up.
+    const own = live[`mark:${at}`], marks = own && !all[uid()] && seatOf(s) ? { ...all, [uid()]: own } : all;
     const changes = flagsToo ? watch(`changes:${at}`, collection(ctx.db, base(), 'competitions', c, 'judging', s.id, 'changes'), docs) || [] : [];
     const stored = flagsToo ? watch(`flags:${at}`, collection(ctx.db, base(), 'competitions', c, 'judging', s.id, 'flags'), docs) : [];
     const reviews = flagsToo ? watch(`reviews:${at}`, collection(ctx.db, base(), 'competitions', c, 'judging', s.id, 'reviews'), docs) || [] : [];
@@ -473,7 +508,12 @@ function calcCards(s, marks, changes, { base: showBase = false, other = 0 } = {}
 function flagCard(s, p) {
     const found = J.computeFlags(s.seats, p.marks, p.changes, s.names), all = [...found, ...(p.stored || []).filter(f => !found.some(x => x.id === f.id))];
     if (p.stored && !isStoreOnly() && (isAdmin() || isOwner(s.competitionId) || s.superiorUid === uid())) found.filter(f => !p.stored.some(x => x.id === f.id)).forEach(f => storeFlag(s, f));
-    return card(all.length ? all.map(f => `<div class="jd-flag jd-flag--${f.level}"><b>${esc(f.title)}</b><p>${esc(f.text)}</p>${p.reviews.filter(r => r.flagId === f.id).map(r => `<p class="jd-rev">Reviewed by ${esc(r.byName)}${r.note ? `: ${esc(r.note)}` : ''}</p>`).join('')}<button class="om-link" data-review="${esc(f.id)}">Add a "Reviewed" note</button></div>`).join('') : note('Nothing to review.'), 'Flags', "<i>Judges can't see these</i>");
+    return card(all.length ? all.map(f => `<div class="jd-flag jd-flag--${['quiet', 'strong', 'red'].includes(f.level) ? f.level : 'quiet'}"><b>${esc(f.title)}</b><p>${esc(f.text)}</p>${p.reviews.filter(r => r.flagId === f.id).map(r => `<p class="jd-rev">Reviewed by ${esc(whoIs(s, r))}${r.note ? `: ${esc(r.note)}` : ''}</p>`).join('')}<button class="om-link" data-review="${esc(f.id)}">Add a "Reviewed" note</button></div>`).join('') : note('Nothing to review.'), 'Flags', "<i>Judges can't see these</i>");
+}
+/** Who wrote a note: worked out from the account, because the name on it was typed by its writer. */
+function whoIs(s, r) {
+    const seat = seatOf(s, r.by), owner = (live[`comp:${s.competitionId}`] || {}).ownerId === r.by;
+    return seat ? `${seat}${s.names?.[seat] ? `, ${s.names[seat]}` : ''}` : owner ? 'the organiser' : 'a supervisor or the admin';
 }
 const isStoreOnly = () => !navigator.onLine;
 const storing = new Set();
@@ -483,8 +523,8 @@ function storeFlag(s, f) {
     const { id, ...rest } = f;
     setDoc(scoreRef(s.competitionId, s.id, 'flags', id), { ...rest, competitionId: s.competitionId, scoreId: s.id, by: uid(), at: serverTimestamp() }).catch(e => { console.warn('flag', e.code); });
 }
-const requestCards = (s, changes, decide) => changes.filter(x => x.kind === 'request' && x.status === 'pending').map(x => card(`${beforeAfter(x.old, x.mark)}${note(`Reason: "${esc(x.reason)}"`)}${decide ? `<div class="jd-two"><button class="om-btn om-btn--ghost" data-decide="rejected" data-id="${x.id}">Reject</button><button class="om-btn om-btn--primary" data-decide="approved" data-id="${x.id}">Approve</button></div>` : note('The Superior Judge decides.')}`, `Change request from ${seatOf(s, x.judgeUid) || 'a judge'}`)).join('');
-const history = (s, changes) => { const done = changes.filter(x => x.status !== 'pending').sort((a, b) => ms(a.at) - ms(b.at)); return done.length ? card(done.map(x => `<p class="jd-hist"><b>${seatOf(s, x.judgeUid) || 'A replaced judge'}</b> ${pts(x.old.total)} → ${pts(x.mark.total)} · ${x.kind === 'superior' ? `own change, ${x.afterSeen ? 'after' : 'before'} seeing the other marks` : x.status}${x.reason ? `<br><small>"${esc(x.reason)}"</small>` : ''}</p>`).join(''), 'Changes on record') : ''; };
+const requestCards = (s, changes, decide, marks) => changes.filter(x => x.kind === 'request' && x.status === 'pending').map(x => card(`${beforeAfter(J.markBefore(marks[x.judgeUid], changes, x), x.mark, s)}${note(`Reason: "${esc(x.reason)}"`)}${decide ? `<div class="jd-two"><button class="om-btn om-btn--ghost" data-decide="rejected" data-id="${esc(x.id)}">Reject</button><button class="om-btn om-btn--primary" data-decide="approved" data-id="${esc(x.id)}">Approve</button></div>` : note('The Superior Judge decides.')}`, `Change request from ${seatOf(s, x.judgeUid) || 'a judge'}`)).join('');
+const history = (s, changes, marks) => { const done = changes.filter(x => x.status !== 'pending').sort((a, b) => ms(a.at) - ms(b.at)); return done.length ? card(done.map(x => `<p class="jd-hist"><b>${seatOf(s, x.judgeUid) || 'A replaced judge'}</b> ${pts(J.markBefore(marks[x.judgeUid], changes, x).total)} → ${pts(J.safeMark(x.mark).total)} · ${x.kind === 'superior' ? `own change, ${x.afterSeen ? 'after' : 'before'} seeing the other marks` : x.status}${x.reason ? `<br><small>"${esc(x.reason)}"</small>` : ''}</p>`).join(''), 'Changes on record') : ''; };
 
 function panelView(comp, s, mine) {
     const c = s.competitionId;
@@ -498,10 +538,10 @@ function panelView(comp, s, mine) {
     const why = locked ? 'This category is locked.' : !all ? `Waiting for ${J.SEATS(s.size).filter(x => !p.marks[s.seats[x]]).join(', ')}. If a judge is missing, the organiser can replace them or change the panel size.` : s.time === null ? 'Waiting for the time from the scorer.' : '';
     keep(`${head(s.athleteName, `${scoreSub(s)} · ${inn} of ${s.size} marks in`, 'Superior', '')}
         ${s.status === 'confirmed' ? '<p class="jd-msg jd-msg--ok" role="status">Confirmed and public.</p>' : s.status === 'recheck' ? '<p class="jd-msg" role="status">The scorer changed the time. Confirm the score again. The earlier score stays public until you do.</p>' : ''}
-        ${requestCards(s, p.changes, true)}
+        ${requestCards(s, p.changes, true, p.marks)}
         ${card(`${marksTable(s, p.marks, p.changes, true)}<button class="om-btn om-btn--ghost om-btn--block jd-gap" data-act="edit">Edit my marks (will be noted)</button>`)}
         ${html}${all ? card(`<label class="jd-field jd-field--row">Other deductions<input class="om-input" data-f="other" data-other inputmode="decimal" value="${pts(other)}" ${locked ? 'disabled' : ''}></label><label class="jd-field">Reason for it<input class="om-input" data-f="oreason" data-oreason maxlength="200" value="${esc(view.oreason ?? s.deductionReason ?? '')}" ${locked ? 'disabled' : ''}></label>`) : ''}
-        ${why ? note(why) : ''}${all ? flagCard(s, p) : ''}${history(s, p.changes)}`,
+        ${why ? note(why) : ''}${all ? flagCard(s, p) : ''}${history(s, p.changes, p.marks)}`,
         `<div class="jd-tot"><div>${f ? f.score.toFixed(3) : '–'}</div><small>${f ? 'Final score' : `${inn} of ${s.size} marks in`}</small></div><button class="om-btn om-btn--primary jd-go" data-act="confirm" ${!all || s.time === null || locked || view.busy ? 'disabled' : ''}>${s.status === 'confirmed' ? 'Confirm again' : 'Confirm score'}</button>`);
 }
 
@@ -509,11 +549,12 @@ function panelView(comp, s, mine) {
  * Confirm, or save a change to a confirmed score. In one transaction: read the competition again,
  * work the score out from the stored marks, and change only this athlete's one score.
  */
-async function publish(c, id, { newChange = null, decide = null, other = null, reason = null, confirm = false } = {}) {
-    const known = (live[`changes:${c}/${id}`] || []).map(x => x.id);
-    const out = await timed(runTransaction(ctx.db, async tx => {
+async function publish(c, id, { newChange = null, decide = null, other = null, reason = null, confirm = false, seen = null } = {}) {
+    // The newest list of changes: one that arrived a moment ago must count too.
+    const known = await timed(getDocs(collection(ctx.db, base(), 'competitions', c, 'judging', id, 'changes'))).then(d => d.docs.map(x => x.id), () => (live[`changes:${c}/${id}`] || []).map(x => x.id));
+    const out = await timed(J.retrying(() => runTransaction(ctx.db, async tx => {
         const s = (await tx.get(scoreRef(c, id))).data(), changes = [];
-        for (const k of known) changes.push({ id: k, ...(await tx.get(scoreRef(c, id, 'changes', k))).data() });
+        for (const k of known) changes.push({ ...(await tx.get(scoreRef(c, id, 'changes', k))).data(), id: k });
         const writeScore = confirm || (s.status === 'confirmed' && (newChange || decide?.status === 'approved'));
         let result = null;
         if (writeScore) {
@@ -526,15 +567,14 @@ async function publish(c, id, { newChange = null, decide = null, other = null, r
             if (newChange) list.push({ ...newChange, at, decidedAt: at });
             const now = effective(s, marks, list), extra = other ?? s.otherDeduction ?? 0, i = comp.allAthletes.findIndex(a => String(a.id) === s.athleteId);
             if (i < 0) throw { say: 'This athlete is no longer in the competition.' };
-            const athlete = JSON.parse(JSON.stringify(comp.allAthletes[i]));
-            athlete.scores ||= {}; athlete.scores[s.stage] ||= {};
-            const old = athlete.scores[s.stage][s.apparatus], score = { ...J.toSiteScore(now.map(m => m.total), s.time, extra), timestamp: old?.digital ? old.timestamp : at, digital: true };
-            athlete.scores[s.stage][s.apparatus] = score;
-            ctx.totals(athlete, comp.competitionSettings || {});
+            const was = comp.allAthletes[i], old = was.scores?.[s.stage]?.[s.apparatus], score = { ...J.toSiteScore(now.map(m => m.total), s.time, extra), timestamp: old?.digital ? old.timestamp : at, digital: true };
+            // What goes public is what the Superior just read on the screen.
+            if (seen && (s.time !== seen.time || Math.abs(score.averageScore - seen.score) > 0.0005)) throw { say: 'The time or a mark has just changed. Look at the new score, then confirm it.' };
             // The public list gets the final score only. The marks go to the private document.
-            const all = [...comp.allAthletes]; all[i] = athlete;
-            const { athletes: allAthletes, marks: hidden } = J.splitMarks(all);
-            tx.update(compRef(c), { allAthletes });
+            const { athlete, marks: hidden } = J.withScore(was, s.stage, s.apparatus, score);
+            if (isAdmin() || comp.ownerId === uid()) ctx.totals(athlete, comp.competitionSettings || {}); // the rules take nothing but the score from a judge
+            const allAthletes = [...comp.allAthletes]; allAthletes[i] = athlete;
+            tx.update(compRef(c), { allAthletes, lastEdit: J.editOf(uid(), serverTimestamp(), i, athlete, s.category, s.stage, s.apparatus, { scoreId: id }) });
             tx.set(ref('competitions', c, 'private', 'scores'), { marks: hidden }, { merge: true });
             tx.update(scoreRef(c, id), { status: 'confirmed', confirmedAt: serverTimestamp(), confirmedBy: uid(), otherDeduction: extra, deductionReason: reason ?? s.deductionReason ?? '' });
             result = { old, score, s, name: comp.name };
@@ -542,7 +582,7 @@ async function publish(c, id, { newChange = null, decide = null, other = null, r
         if (decide) tx.update(scoreRef(c, id, 'changes', decide.id), { status: decide.status, decidedBy: uid(), decidedAt: serverTimestamp() });
         if (newChange) { const { ...ch } = newChange; tx.set(doc(collection(ctx.db, base(), 'competitions', c, 'judging', id, 'changes')), ch); }
         return result;
-    }), 25000);
+    })), 25000);
     if (out) Accounts.audit(out.old ? 'SCORE_MODIFIED' : 'SCORE_SAVED', `${confirm ? 'Confirmed by the Superior Judge' : 'Recalculated after a mark change'}: ${out.score.jScores.join(' / ')}`, {
         competitionId: c, competitionName: out.name || '', category: `${out.s.category} · ${STAGE[out.s.stage]} · ${APP[out.s.apparatus]}`, athleteId: out.s.athleteId, athleteName: out.s.athleteName,
         oldValue: out.old ? String(out.old.averageScore) : '', newValue: String(out.score.averageScore)
@@ -557,7 +597,7 @@ async function confirmScore() {
     const ok = await sheet(`Confirm ${s.athleteName}?`, `<div class="jd-parts">${line('Final score', f.score.toFixed(3), 'jd-line--big')}</div>${f.over ? '<p class="jd-over">Over the tolerance limit.</p>' : ''}${asks ? note('A change request is still open. You can decide it after confirming too.') : ''}${hand ? note(`This replaces ${Number(had.averageScore).toFixed(3)}, which was entered by hand.`) : ''}${note('The score goes public.')}`, [['cancel', 'Go back'], ['ok', 'Confirm score', 'primary']]);
     if (!ok) return;
     view.busy = true; render();
-    try { await publish(c, id, { confirm: true, other, reason: reason.trim() }); } catch (e) { failed(e, 'The score was not confirmed.'); }
+    try { await publish(c, id, { confirm: true, other, reason: reason.trim(), seen: { time: s.time, score: f.score } }); } catch (e) { failed(e, 'The score was not confirmed.'); }
     view.busy = false; view.other = view.oreason = undefined; render();
 }
 const athleteScore = (comp, s) => (comp?.allAthletes || []).find(a => String(a.id) === s.athleteId)?.scores?.[s.stage]?.[s.apparatus];
@@ -599,9 +639,9 @@ function desk(c, id) {
         ${locked ? '' : timerSlot(`${c}/${id}`, s.athleteName)}
         <form class="jd-card jd-time jd-gap" data-form="time"><label for="jd-time">Time<small>Minutes:seconds (1:32) or seconds (92)</small></label><input id="jd-time" data-f="time" class="om-input" inputmode="text" autocomplete="off" placeholder="1:30" value="${t === null ? '' : mmss(t)}" ${locked ? 'disabled' : ''}><button class="om-btn om-btn--primary" ${locked ? 'disabled' : ''}>Save time</button>${t !== null ? note(J.timeDeduction(t) ? `Time deduction ${pts(J.timeDeduction(t))}.` : 'No time deduction.') : ''}</form>` : ''}
         ${s.status === 'confirmed' ? `<p class="jd-msg jd-msg--ok">Confirmed by the Superior Judge: ${sc ? Number(sc.averageScore).toFixed(3) : ''}</p>` : s.status === 'recheck' ? '<p class="jd-msg">The time changed after the score was confirmed. The Superior Judge has to confirm again.</p>' : ''}
-        ${blind ? card(note('You are on this panel. Submit your own mark first, then the others show here.') + `<button class="om-btn om-btn--primary om-btn--block" data-go="slip/${c}/${encodeURIComponent(id)}">Open my slip</button>`)
+        ${blind ? card(note('You are on this panel. Submit your own mark first, then the others show here.') + `<button class="om-btn om-btn--primary om-btn--block" data-go="slip/${link(c, id)}">Open my slip</button>`)
         : card(marksTable(s, p.marks, p.changes, showBase), 'Marks', `${inn} of ${s.size} in`)}
-        ${p && showBase ? `${requestCards(s, p.changes, isAdmin())}${calcCards(s, p.marks, p.changes, { base: true, other: s.otherDeduction || 0 }).html}${inn === s.size ? flagCard(s, p) : ''}${history(s, p.changes)}` : ''}
+        ${p && showBase ? `${requestCards(s, p.changes, isAdmin(), p.marks)}${calcCards(s, p.marks, p.changes, { base: true, other: s.otherDeduction || 0 }).html}${inn === s.size ? flagCard(s, p) : ''}${history(s, p.changes, p.marks)}` : ''}
         ${isAdmin() && p && inn === s.size && t !== null && !locked && s.status !== 'confirmed' ? '<button class="om-btn om-btn--ghost om-btn--block" data-act="confirm">Confirm as admin (if the Superior cannot)</button>' : ''}
         ${boss && !locked ? '<button class="om-btn om-btn--ghost om-btn--block jd-gap" data-act="hand">Enter this score by hand</button>' : ''}`);
     paintTimer();
@@ -664,10 +704,17 @@ function assign(c) {
         ${card(J.SEATS(P.size).map(seat => {
             const j = by[P.seats[seat]], q = (view.find[seat] || '').toLowerCase(), taken = J.SEATS(P.size).map(x => P.seats[x]);
             const hits = q.length < 2 ? [] : judges.filter(x => !taken.includes(x.uid) && [x.name, x.club, x.district, x.state].some(v => String(v || '').toLowerCase().includes(q))).slice(0, 6);
-            return `<div class="jd-place"><b>${seat}${seat === 'J1' ? '<small>Superior</small>' : ''}</b>${j ? `<div>${person(j)}</div><button class="om-btn om-btn--ghost om-btn--sm" data-clear="${seat}" aria-label="Remove ${esc(j.name)} from ${seat}">Change</button>` : `<div class="jd-find"><input class="om-input" data-f="find-${seat}" data-find="${seat}" placeholder="Search name, club or district" aria-label="Search a judge for ${seat}" autocomplete="off" value="${esc(view.find[seat] || '')}">${hits.map(x => `<button class="jd-hit" data-seat="${seat}" data-uid="${x.uid}">${person(x)}</button>`).join('')}${q.length >= 2 && !hits.length ? note('Nobody found.') : ''}</div>`}</div>`;
+            return `<div class="jd-place"><b>${seat}${seat === 'J1' ? '<small>Superior</small>' : ''}</b>${j ? `<div>${person(j)}</div><button class="om-btn om-btn--ghost om-btn--sm" data-clear="${seat}" aria-label="Remove ${esc(j.name)} from ${seat}">Change</button>` : `<div class="jd-find"><input class="om-input" data-f="find-${seat}" data-find="${seat}" placeholder="Search name, club or district" aria-label="Search a judge for ${seat}" autocomplete="off" value="${esc(view.find[seat] || '')}">${hits.map(x => `<button class="jd-hit" data-seat="${seat}" data-uid="${esc(x.uid)}">${person(x)}</button>`).join('')}${q.length >= 2 && !hits.length ? note('Nobody found.') : ''}</div>`}</div>`;
         }).join(''))}
         ${card(`<div class="jd-req">${J.CLASSES.map(k => `<label class="jd-field">${k.toUpperCase()} (${pts(J.VALUE[k])})<input class="om-input" type="number" min="0" max="19" data-f="r-${k}" data-req="${k}" value="${P.required[k]}" ${have?.marked ? 'disabled' : ''}></label>`).join('')}</div>${note(have?.marked ? 'Fixed, because a judge has already submitted a mark.' : full ? `These add up to ${most}. Fixed after the first mark.` : `<span class="jd-bad">These must add up to ${most}.</span>`)}`, 'Required elements')}`,
         `<div class="jd-tot"><small>${have ? 'A replacement counts only for athletes that judge has not marked yet.' : 'Not saved yet'}</small></div><button class="om-btn om-btn--primary jd-go" data-act="save-panel" ${J.SEATS(P.size).every(x => by[P.seats[x]]) && full && !view.busy ? '' : 'disabled'}>Save panel</button>`);
+}
+/** Who may publish scores: the Superiors on a panel, or on a score that is still open. Somebody who was replaced is off the list, for scores they confirmed too. */
+async function saveSuperiors(c) {
+    const now = (await Promise.all(['panels', 'judging'].map(x => getDocs(col('competitions', c, x))))).flatMap(docs);
+    const uids = [...new Set(now.filter(x => x.status !== 'confirmed').map(x => x.superiorUid).filter(Boolean))];
+    await setDoc(ref('competitions', c, 'private', 'judging'), { superiorUids: uids });
+    return now.filter(x => x.status === 'confirmed' && !uids.includes(x.superiorUid)).length;
 }
 async function savePanel() {
     const [, c] = route, comp = live[`comp:${c}`], panels = live[`panelsOf:${c}`], by = Object.fromEntries(live.judges.map(j => [j.uid, j])), [category, stage, apparatus] = view.key.split('|'), P = view.p;
@@ -680,7 +727,6 @@ async function savePanel() {
         // Comp 2 and Comp 3 start with a copy of the Comp 1 panel.
         if (stage === 'comp1') for (const st of stagesOf(comp, category).slice(1)) if (!panels.some(p => p.category === category && p.stage === st && (p.apparatus === apparatus || p.apparatus === 'ALL'))) await put(st, J.requiredFor(st, codeOf(comp)));
         const scores = docs(await getDocs(col('competitions', c, 'judging')));
-        const superiors = new Set([...panels.filter(p => !saved.some(s => s.id === p.id)), ...saved, ...scores].map(x => x.superiorUid));
         let moved = 0, left = 0;
         for (const s of scores.filter(x => x.panelId === saved[0].id && x.status !== 'confirmed')) {
             try {
@@ -689,12 +735,12 @@ async function savePanel() {
                 if (!next && JSON.stringify(required) === JSON.stringify(s.required)) { if (J.SEATS(5).some(x => s.seats[x] !== seats[x])) left++; continue; }
                 const n = next || s.seats, info = (f, field) => Object.fromEntries(Object.entries(n).map(([k, u]) => [k, by[u]?.[field] || Object.entries(s.seats).filter(([, v]) => v === u).map(([o]) => s[f]?.[o])[0] || '']));
                 await updateDoc(scoreRef(c, s.id), { seats: n, names: info('names', 'name'), clubs: info('clubs', 'club'), judgeUids: Object.values(n), superiorUid: n.J1, size: Object.keys(n).length, required });
-                superiors.add(n.J1); moved++;
+                moved++;
             } catch (e) { console.warn('replace', s.id, e.code); left++; }
         }
-        await setDoc(ref('competitions', c, 'private', 'judging'), { superiorUids: [...superiors] });
+        const closed = await saveSuperiors(c);
         Accounts.audit('PANEL_SET', J.SEATS(P.size).map(s => `${s} ${by[seats[s]].name}`).join(', '), { competitionId: c, competitionName: comp.name || '', category: `${category} · ${STAGE[stage]}${apparatus === 'ALL' ? '' : ` · ${APP[apparatus]}`}`, oldValue: '', newValue: `${P.size} judges` });
-        say(`Panel saved${moved ? `, and ${moved} open score${moved === 1 ? '' : 's'} updated` : ''}.${left ? ` ${left} already marked by a judge you removed: kept as they were.` : ''}`);
+        say(`Panel saved${moved ? `, and ${moved} open score${moved === 1 ? '' : 's'} updated` : ''}.${left ? ` ${left} kept as they were, because a judge you removed has already marked.` : ''}${closed ? ` ${closed} confirmed score${closed === 1 ? '' : 's'} of a replaced Superior can now be changed only by the admin.` : ''}`);
         view.key = null;
     } catch (e) { failed(e, 'The panel was not saved.'); }
     view.busy = false; render();
@@ -702,7 +748,7 @@ async function savePanel() {
 async function dropPerApp() {
     const [, c] = route, [category, stage] = view.key.split('|'), mine = live[`panelsOf:${c}`].filter(p => p.category === category && p.stage === stage && p.apparatus !== 'ALL');
     if (mine.some(p => p.marked)) { say('A separate panel has already marked athletes, so it stays.', 'error'); view.perApp = true; }
-    else { view.perApp = false; for (const p of mine) await deleteDoc(ref('competitions', c, 'panels', p.id)).catch(e => failed(e, 'The separate panel was not removed.')); }
+    else { view.perApp = false; for (const p of mine) await deleteDoc(ref('competitions', c, 'panels', p.id)).catch(e => failed(e, 'The separate panel was not removed.')); await saveSuperiors(c).catch(e => failed(e, 'The list of Superior Judges was not updated.')); }
     lastHtml = ''; render();
 }
 
@@ -725,8 +771,8 @@ function check(c) {
     rows.sort((x, y) => (y.t?.over && !y.copy ? 1 : 0) - (x.t?.over && !x.copy ? 1 : 0) || (y.s.timestamp || 0) - (x.s.timestamp || 0));
     keep(`<button class="jd-back" data-act="to-comp">← ${esc(comp.name)}</button>${head('Score details', `${rows.length} scores · ${over} over the tolerance limit`, '', null)}
         ${note('Only the organiser, the admin and Judge Supervisors see this page. Being over the limit never changes a score. The average here is the rulebook one: the middle two judges.')}
-        ${open.length ? card(open.map(s => `<button class="jd-row" data-go="desk/${c}/${encodeURIComponent(s.id)}"><span><strong>${esc(s.athleteName)}</strong><small>${scoreSub(s)}</small></span><span class="jd-chip jd-chip--todo">Not confirmed</span></button>`).join(''), 'Waiting for the Superior', String(open.length)) : ''}
-        ${rows.length ? card(`<div class="jd-scroll"><table class="jd-table jd-table--wide"><thead><tr><th>Athlete</th><th>Score</th><th>Superior</th><th>Average</th><th>Apart</th><th>Limit</th><th>Base Score</th></tr></thead><tbody>${rows.map(r => `<tr><td>${r.j ? `<button class="om-link" data-go="desk/${c}/${encodeURIComponent(r.j.id)}">${esc(r.a.name)}</button>` : esc(r.a.name)}<small>${catTitle(categoryOf(comp, r.a, r.st))} · ${APP[r.app]} · ${STAGE[r.st]}${r.copy ? ' · <b>Copied from Comp 1</b>' : ''}${r.s.byHand ? ' · <b>Entered by hand</b>' : ''}</small></td><td>${Number(r.s.averageScore).toFixed(3)}</td>${r.t ? `<td>${pts(J.seatMarks(r.s)[0])}</td><td>${pts(r.t.average, 3)}</td><td>${r.t.over ? `<span class="jd-mk">${pts(r.t.gap, 3)}</span>` : pts(r.t.gap, 3)}</td><td>${pts(r.t.limit)}</td><td>${pts(r.t.base, 4).replace(/0$/, '')}</td>` : '<td colspan="5" class="jd-wait">3 judges: no check</td>'}</tr>`).join('')}</tbody></table></div>`) : note('No scores yet.')}`);
+        ${open.length ? card(open.map(s => `<button class="jd-row" data-go="desk/${link(c, s.id)}"><span><strong>${esc(s.athleteName)}</strong><small>${scoreSub(s)}</small></span><span class="jd-chip jd-chip--todo">Not confirmed</span></button>`).join(''), 'Waiting for the Superior', String(open.length)) : ''}
+        ${rows.length ? card(`<div class="jd-scroll"><table class="jd-table jd-table--wide"><thead><tr><th>Athlete</th><th>Score</th><th>Superior</th><th>Average</th><th>Apart</th><th>Limit</th><th>Base Score</th></tr></thead><tbody>${rows.map(r => `<tr><td>${r.j ? `<button class="om-link" data-go="desk/${link(c, r.j.id)}">${esc(r.a.name)}</button>` : esc(r.a.name)}<small>${catTitle(categoryOf(comp, r.a, r.st))} · ${APP[r.app]} · ${STAGE[r.st]}${r.copy ? ' · <b>Copied from Comp 1</b>' : ''}${r.s.byHand ? ' · <b>Entered by hand</b>' : ''}</small></td><td>${Number(r.s.averageScore).toFixed(3)}</td>${r.t ? `<td>${pts(J.seatMarks(r.s)[0])}</td><td>${pts(r.t.average, 3)}</td><td>${r.t.over ? `<span class="jd-mk">${pts(r.t.gap, 3)}</span>` : pts(r.t.gap, 3)}</td><td>${pts(r.t.limit)}</td><td>${pts(r.t.base, 4).replace(/0$/, '')}</td>` : '<td colspan="5" class="jd-wait">3 judges: no check</td>'}</tr>`).join('')}</tbody></table></div>`) : note('No scores yet.')}`);
 }
 
 /** The check under the scorer's form. marks: J1 (Superior) first, in points. Returns HTML. */
@@ -754,6 +800,11 @@ async function onClick(e) {
     const d = b.dataset, [, c, id] = route;
     if (Stats.click(b)) return;
     if (d.go !== undefined) return go(d.go);
+    if (d.hide) {
+        const l = hiddenComps(), next = l.includes(d.hide) ? l.filter(x => x !== d.hide) : [...l, d.hide];
+        try { localStorage.setItem(hideKey(), JSON.stringify(next)); } catch (err) { say('This device could not save that.', 'error'); }
+        view.comp = undefined; return render();
+    }
     if (d.count) { const n = view.d.counts; n[d.count] = Math.min(J.MAX_COUNT, Math.max(0, n[d.count] + Number(d.by))); return edited(); }
     if (d.tick) { if (pressed) { pressed = false; return; } const t = view.d.ticks; view.d.ticks = t.includes(d.tick) ? t.filter(x => x !== d.tick) : [...t, d.tick]; return edited(); }
     if (d.cat !== undefined) { view = { find: {}, cat: d.cat || null }; window.scrollTo(0, 0); return render(); }
@@ -764,7 +815,7 @@ async function onClick(e) {
     if (d.seat) { view.p.seats[d.seat] = d.uid; view.find[d.seat] = ''; return render(); }
     if (d.decide) {
         const s = curScore(), x = (live[`changes:${c}/${id}`] || []).find(y => y.id === d.id);
-        const ok = await sheet(d.decide === 'approved' ? 'Approve this change?' : 'Reject this change?', beforeAfter(x.old, x.mark, s) + (d.decide === 'approved' && s.status === 'confirmed' ? note('The public score is worked out again at once.') : ''), [['cancel', 'Go back'], ['ok', d.decide === 'approved' ? 'Approve' : 'Reject', 'primary']]);
+        const ok = await sheet(d.decide === 'approved' ? 'Approve this change?' : 'Reject this change?', beforeAfter(J.markBefore(live[`all:${c}/${id}`]?.[x.judgeUid], live[`changes:${c}/${id}`], x), x.mark, s) + (d.decide === 'approved' && s.status === 'confirmed' ? note('The public score is worked out again at once.') : ''), [['cancel', 'Go back'], ['ok', d.decide === 'approved' ? 'Approve' : 'Reject', 'primary']]);
         if (!ok) return;
         try { await publish(c, id, { decide: { id: d.id, status: d.decide } }); say(d.decide === 'approved' ? 'Approved.' : 'Rejected.'); } catch (err) { failed(err, 'Your decision was not saved.'); }
         return;
@@ -777,6 +828,7 @@ async function onClick(e) {
     }
     switch (d.act) {
         case 'exit': return ctx.leave();
+        case 'show-hidden': view.all = true; return render();
         case 'to-comp': return ctx.openComp(c);
         case 'orig': view.d.originality = !view.d.originality; return edited();
         case 'rules': return void sheet('Combination rules', J.rulesOf(curScore().code).COMBINATION[curScore().apparatus].map(i => `<p><b>${esc(i.label)}</b> (${pts(i.points)})<br>${esc(i.rule)}</p>`).join(''));
@@ -822,15 +874,22 @@ export async function renderAdmin(el) {
     try {
         const [sup, list] = await Promise.all([getDocs(col('judge_supervisors')), getDocs(col('judges'))]);
         const contact = Object.fromEntries(await Promise.all(list.docs.map(async d => [d.id, (await getDoc(ref('judges', d.id, 'private', 'contact')).catch(() => null))?.data() || {}])));
+        const typed = el.querySelector('input')?.value || '', typing = el.contains(document.activeElement) && document.activeElement.matches('input'); // a redraw keeps an address being typed
         el.innerHTML = `<h2>Judge Supervisors</h2><p class="jd-note">They can read flags and statistics for every competition. It sits beside any other role they have.</p>
             <form class="jd-acts"><input class="om-input" type="email" required placeholder="Email" aria-label="Supervisor's email"><button class="om-btn om-btn--primary om-btn--sm">Add supervisor</button></form>
             ${sup.docs.map(d => `<div class="jd-row jd-row--static"><span><strong>${esc(d.id)}</strong></span><button class="om-link" data-revoke="${esc(d.id)}">Remove</button></div>`).join('') || note('None yet.')}
-            <h2 class="jd-gap">Registered judges</h2>${docs(list).sort((a, b) => a.name.localeCompare(b.name)).map(j => `<div class="jd-row jd-row--static"><span><strong>${esc(j.name)}</strong><small>${esc([j.club, j.district, j.state].filter(Boolean).join(' · '))}<br>${esc([contact[j.id].phone, contact[j.id].email, contact[j.id].certificate && `Certificate ${contact[j.id].certificate}`].filter(Boolean).join(' · '))}</small></span><button class="om-btn om-btn--${j.verified ? 'ghost' : 'primary'} om-btn--sm" data-verify="${j.id}" data-on="${j.verified ? '' : '1'}">${j.verified ? 'Remove Verified' : 'Mark as Verified'}</button></div>`).join('') || note('None yet.')}`;
-        el.onsubmit = async e => { e.preventDefault(); const email = el.querySelector('input').value.trim().toLowerCase(); await setDoc(ref('judge_supervisors', email), { email, assignedAt: Date.now() }).then(() => say('Supervisor added.'), err => failed(err, 'Not added.')); renderAdmin(el); };
+            <h2 class="jd-gap">Registered judges</h2>${docs(list).sort((a, b) => String(a.name).localeCompare(String(b.name))).map(j => `<div class="jd-row jd-row--static"><span><strong>${esc(j.name)}</strong><small>${esc([j.club, j.district, j.state].filter(Boolean).join(' · '))}<br>${esc([contact[j.id].phone, contact[j.id].email, contact[j.id].certificate && `Certificate ${contact[j.id].certificate}`].filter(Boolean).join(' · '))}</small></span><button class="om-btn om-btn--${j.verified ? 'ghost' : 'primary'} om-btn--sm" data-verify="${esc(j.id)}" data-on="${j.verified ? '' : '1'}">${j.verified ? 'Remove Verified' : 'Mark as Verified'}</button></div>`).join('') || note('None yet.')}`;
+        const field = el.querySelector('input'); field.value = typed; if (typing) field.focus({ preventScroll: true });
+        el.onsubmit = async e => { e.preventDefault(); const box = el.querySelector('input'), email = box.value.trim().toLowerCase(); box.value = ''; await setDoc(ref('judge_supervisors', email), { email, assignedAt: Date.now() }).then(() => say('Supervisor added.'), err => { failed(err, 'Not added.'); const now = el.querySelector('input'); if (now && !now.value) now.value = email; }); renderAdmin(el); };
         el.onclick = async e => {
             const b = e.target.closest('button'); if (!b) return;
             if (b.dataset.revoke && confirm(`Remove ${b.dataset.revoke} as Judge Supervisor?`)) await deleteDoc(ref('judge_supervisors', b.dataset.revoke)).catch(err => failed(err, 'Not removed.'));
-            else if (b.dataset.verify) await updateDoc(ref('judges', b.dataset.verify), { verified: !!b.dataset.on }).catch(err => failed(err, 'Not saved.'));
+            else if (b.dataset.verify) await runTransaction(ctx.db, async tx => {
+                // The badge is for the details on the screen, not for ones changed a second ago.
+                const now = read(await tx.get(ref('judges', b.dataset.verify))), seen = docs(list).find(j => j.id === b.dataset.verify);
+                if (b.dataset.on && ['name', 'club', 'district', 'state'].some(k => now[k] !== seen[k])) throw { say: 'This judge has just changed their details. Check them again.' };
+                tx.update(ref('judges', b.dataset.verify), { verified: !!b.dataset.on });
+            }).catch(err => failed(err, 'Not saved.'));
             else return;
             renderAdmin(el);
         };

@@ -23,8 +23,9 @@ const esc = (t) => String(t ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<
 const CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I
 const random = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => CHARS[b % CHARS.length]).join('');
 const place = (s, n) => (String(s || '').toUpperCase().replace(/[^A-Z]/g, '') + 'XXX').slice(0, n);
-export const newOmId = (state, district) => `OM-${place(state, 2)}-${place(district, 3)}-${random(6)}`;
-const newPid = () => `p_${random(16)}`;
+export const newOmId = (state, district) => `OM-${place(state, 2)}-${place(district, 3)}-${random(10)}`; // long enough that nobody can guess one
+// The maker's account is part of the mark (the rules check it), so nobody can copy the mark of another athlete's ID.
+const newPid = () => `p_${ctx?.getUser()?.uid || 'x'}_${random(16)}`;
 
 const words = (s) => personName(s).toLowerCase().split(' ').filter(Boolean);
 const sorted = (s) => words(s).sort().join(' ');
@@ -75,7 +76,7 @@ export function planIds(roster, existing, club, makeId = () => newOmId(club.stat
 /** Every ID of one club. */
 export async function clubIds(clubUid) {
     const snap = await getDocs(query(col('player_ids'), where('clubUid', '==', clubUid)));
-    return snap.docs.map(d => ({ omId: d.id, ...d.data() }));
+    return snap.docs.map(d => ({ ...d.data(), omId: d.id }));
 }
 
 const running = new Map();
@@ -116,18 +117,18 @@ export async function createLooseId({ name, dob, gender, team }) {
 
 // ---------- A coach links a player's own ID ----------
 const sameName = (a, b) => { const x = nameEnds(a), y = nameEnds(b); return !!x && !!y && x.first === y.first && x.last === y.last; };
-export const NOT_LINKED = (club) => `This ID was not found, or the player is in another club. Check the ID. If they are changing clubs, ask them to choose ${club} in their profile first.`;
+export const NOT_LINKED = (club) => `This ID was not found, or the player is in another club. Check the ID. If the ID is a short one, or they are changing clubs, ask them to choose ${club} in their profile first.`;
 /** The ID behind a player's request to join a club, or null (they have none, or signed up before IDs). */
 export async function askedId(clubUid, pid) {
     if (!pid) return null;
     const snap = await getDocs(query(col('player_ids'), where('askedClub', '==', clubUid)));
     const d = snap.docs.find(x => x.data().pid === pid);
-    return d ? { omId: d.id, ...d.data() } : null;
+    return d ? { ...d.data(), omId: d.id } : null;
 }
 /** Links a signed-up player's ID to a club. Returns the ID's document. */
 export async function linkToClub(rawId, club) {
     const omId = cleanId(rawId), ref = doc(col('player_ids'), omId || 'none'), team = clubCaps(club.name);
-    if (!omId) throw new Error('Enter an ID like OM-MH-PUN-X7K9QP.');
+    if (!omId) throw new Error('Enter an ID like OM-MH-PUN-X7K9QP2ABC.');
     // Readable only when it is in this club already, or the player asked for this club.
     const seen = await getDoc(ref).then(s => (s.exists() ? s.data() : null)).catch(e => { if (e.code === 'permission-denied') return null; throw new Error('Not added. Check your connection and try again.'); });
     if (seen?.clubUid === club.uid) return { omId, ...seen };
@@ -139,7 +140,7 @@ export async function linkToClub(rawId, club) {
     return { omId, ...(await getDoc(ref)).data() };
 }
 /** The roster place of the person an ID belongs to, or -1. */
-export const rosterPlace = (roster, d) => { const i = roster.findIndex(a => a.pid === d.pid); return i > -1 ? i : roster.findIndex(a => a.dob === d.dob && sameName(a.name, d.name)); };
+export const rosterPlace = (roster, d) => { const i = roster.findIndex(a => a.pid === d.pid && (a.dob === d.dob || sameName(a.name, d.name))); return i > -1 ? i : roster.findIndex(a => a.dob === d.dob && sameName(a.name, d.name)); };
 /** The roster with this player on it once, under the ID on their account. */
 export function withPlayer(roster, d, email = '') {
     const i = rosterPlace(roster, d), extra = email ? { email } : {};
@@ -177,7 +178,7 @@ async function makeOwnId(profile) {
     }
     for (let tries = 0; tries < 2; tries++) {
         // IDs from before were shorter, so they could be guessed. The old one stays on the account.
-        const fits = !tries && /^OM-[A-Z]{2}-[A-Z]{3}-[A-Z0-9]{6}$/.test(profile.omId || ''), omId = fits ? profile.omId : newOmId(profile.state, profile.district);
+        const fits = !tries && /^OM-[A-Z]{2}-[A-Z]{3}-[A-Z0-9]{10}$/.test(profile.omId || ''), omId = fits ? profile.omId : newOmId(profile.state, profile.district);
         if (!fits) {
             const linkedOmIds = [...new Set([...(profile.linkedOmIds || []), profile.omId].filter(Boolean))];
             await setDoc(doc(col('users'), user.uid), { omId, linkedOmIds }, { merge: true });
@@ -208,13 +209,13 @@ export async function loadMine(force = false) {
     const turn = ++asked, snap = await getDocs(query(col('player_ids'), where('claimedBy', '==', uid)));
     if (turn < answered && mine.uid === uid) return mine.list; // a slower, older answer: keep the newer one
     answered = turn;
-    mine = { uid, list: snap.docs.map(d => ({ omId: d.id, ...d.data() })) };
+    mine = { uid, list: snap.docs.map(d => ({ ...d.data(), omId: d.id })) };
     return mine.list;
 }
 
 export const cleanId = (raw) => {
     const t = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    const m = /^OM([A-Z]{2})([A-Z]{3})([A-Z0-9]{4,6})$/.exec(t);
+    const m = /^OM([A-Z]{2})([A-Z]{3})([A-Z0-9]{4,12})$/.exec(t);
     return m ? `OM-${m[1]}-${m[2]}-${m[3]}` : '';
 };
 export const NO_MATCH = "This ID doesn't match your profile, or it has already been used. Check the ID, and check that your first name, last name and date of birth are the same as your club wrote them.";
@@ -224,7 +225,7 @@ export async function claim(rawId, profile) {
     const user = ctx.getUser();
     if (!user || !profile) throw new Error('Sign in and save your profile first.');
     const omId = cleanId(rawId);
-    if (!omId) throw new Error('Enter an ID like OM-MH-PUN-X7K9QP.');
+    if (!omId) throw new Error('Enter an ID like OM-MH-PUN-X7K9QP2ABC.');
     if (claimedIds().some(d => d.omId === omId) || omId === profile.omId) throw new Error('This ID is already on your account.');
     try {
         await updateDoc(doc(col('player_ids'), omId), { claimedBy: user.uid, claimedAt: serverTimestamp() });

@@ -4,6 +4,7 @@ import * as T from "./team-stats.js";
 import { CODES } from "./player-stats.js";
 import { rangeChart, timeChart, rangeKey, table, tile, signed, clock, nth, day } from "./player-stats-page.js";
 import { esc } from "./hub.js";
+import * as Clubs from "./clubs.js";
 
 let app = '', who = '', last = null, all = false; // chosen apparatus ('' is all of them) and athlete
 const s = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -28,13 +29,23 @@ function insights(t, whole) {
 
 export function teamStatsHtml(competitions, club) {
     if (last?.club.uid !== club.uid) { app = ''; who = ''; all = false; }
-    last = { club, record: T.teamRecord(competitions, club) };
+    last = { club, record: T.teamRecord(competitions, club), competitions };
     return `<section class="om-panel ps" id="team-stats">${inner()}</section>`;
+}
+
+/** Any organiser can type a club's name into a competition, so the club decides which ones count. */
+function countedHtml(record) {
+    const gone = last.club.hiddenComps || [], here = [...new Map(record.people.flatMap(p => p.list.map(x => [x.compId, x.comp])))];
+    const name = (id) => last.competitions.find(c => c.id === id)?.name;
+    const row = (id, label, out) => `<li class="om-list__row"><span>${esc(label)}</span><button type="button" class="om-btn om-btn--ghost om-btn--sm" data-ts-comp="${esc(id)}">${out ? 'Count again' : 'Leave out'}</button></li>`;
+    const outs = gone.filter(name);
+    return here.length || outs.length ? `<details class="om-panel" id="ts-comps"><summary>Competitions that count${outs.length ? ` (${outs.length} left out)` : ''}</summary><p class="om-fine">Is one of these not your club's? Leave it out of these statistics. Nothing changes in the competition itself.</p>
+        <ul class="om-list">${here.map(([id, n]) => row(id, n, false)).join('')}${outs.map(id => row(id, name(id), true)).join('')}</ul></details>` : '';
 }
 
 function inner() {
     const { record } = last, whole = T.teamSummary(record), codes = Object.keys(CODES).filter(c => whole.byApp.some(a => a.code === c));
-    if (!record.people.length) return `<header class="om-panel__head"><h4>Team statistics</h4></header><p class="om-panel__sub">Once your athletes have scores in a published competition, their results are compared here.</p>`;
+    if (!record.people.length) return `<header class="om-panel__head"><h4>Team statistics</h4></header><p class="om-panel__sub">Once your athletes have scores in a published competition, their results are compared here.</p>${countedHtml(record)}`;
     if (app && !codes.includes(app)) app = '';
     const t = app ? T.teamSummary(record, app) : whole, one = record.people.find(p => p.id === who), list = one ? one.list.filter(p => !app || p.code === app) : [];
     const pick = [['', 'All'], ...codes.map(c => [c, CODES[c]])], label = (p) => (app || codes.length < 2 ? p : { ...p, comp: `${p.comp} (${CODES[p.code]})` });
@@ -62,11 +73,23 @@ function inner() {
         ${t.people.length > people.length ? `<button type="button" class="om-btn om-btn--ghost om-btn--sm ts-more" data-ts-all>Show all ${t.people.length} athletes</button>` : ''}
         <p class="om-fine">Press a name to see that athlete's scores. "Latest change" compares the last competition with the one before.</p>
         ${one && list.length ? `<div class="ts-one" id="ts-one" tabindex="-1"><h5 class="ps-h">${esc(one.name)}</h5>${rangeKey('Athlete')}${rangeChart(list.slice(0, 8).map(label), 'Athlete')}
-            ${list.some(p => p.time) ? `<h5 class="ps-h">Set time</h5>${timeChart(list.filter(p => p.time).slice(0, 8).map(label))}` : ''}</div>` : ''}`;
+            ${list.some(p => p.time) ? `<h5 class="ps-h">Set time</h5>${timeChart(list.filter(p => p.time).slice(0, 8).map(label))}` : ''}</div>` : ''}${countedHtml(record)}`;
 }
 
 export function bindTeamStats() {
-    document.addEventListener('click', (e) => {
+    document.addEventListener('click', async (e) => {
+        const pick = last && e.target.closest('#team-stats [data-ts-comp]');
+        if (pick) {
+            const id = pick.dataset.tsComp, { club, competitions } = last;
+            pick.disabled = true;
+            try {
+                await Clubs.change(club.uid, c => ({ hiddenComps: (c.hiddenComps || []).includes(id) ? c.hiddenComps.filter(x => x !== id) : [...(c.hiddenComps || []), id].slice(-200) }));
+                const now = Clubs.all().find(c => c.uid === club.uid) || club, open = document.getElementById('team-stats');
+                last = { club: now, competitions, record: T.teamRecord(competitions, now) };
+                if (open) { open.innerHTML = inner(); const d = document.getElementById('ts-comps'); if (d) d.open = true; }
+            } catch (err) { console.error(err); pick.disabled = false; window.omToast?.('Not saved. Check your connection and try again.', 'error'); }
+            return;
+        }
         const box = document.getElementById('team-stats'), b = box && last && e.target.closest('[data-ts-app], [data-ts-who], [data-ts-all]');
         if (!b) return;
         const again = b.dataset.tsApp !== undefined ? `[data-ts-app="${b.dataset.tsApp}"]` : '';

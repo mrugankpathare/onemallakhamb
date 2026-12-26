@@ -1,5 +1,28 @@
 # Changelog
 
+## Security and reliability pass (version `20270103a`)
+Deploy the rules first, then the site right after. Pages that are already open must be reloaded. No new indexes.
+
+After deploying, the admin should do two things:
+- Open **Teams**. New clubs show "Confirm club" there. Until then players can't send that club a date of birth, and it can't approve results. Clubs that already exist count as confirmed.
+- Run **Clean up old data** once. It also takes emails out of older public competitions.
+
+What people will notice:
+- **A coach who is added to a club has to press "Join" once.** This also applies to coaches who were added before. Head coaches notice nothing.
+- **Judges**: changing name, club, district or state removes the Verified badge. A competition that was hidden is not opened any more.
+- **Superior Judge**: "Confirm score" is refused if the time or a mark changed after the page was drawn. A replaced Superior can no longer change scores they had confirmed. Only the admin can.
+- **Team statistics**: a club can leave out a competition that isn't its own.
+- **Link requests**: the admin sees whose account is asking. A result with another person's email address can't be approved.
+
+Behind the screens:
+- Text that anyone typed is cleaned wherever it is read, and can no longer run as code or stop a page. Banners are only pictures stored in the document.
+- Scorers and judges can write scores only. Totals are worked out again by every page and by the PDF.
+- A player ID's mark holds the account that made it, so it can't be copied to take over another athlete's results.
+- Two people saving at the same time no longer lose each other's changes.
+- Pages keep up on a slow connection: live updates restart after an error, a submitted slip never looks unsent, team statistics fill in when the competitions arrive late, and a redraw keeps what is being typed.
+- Tailwind is a built stylesheet, `vendor/tailwind.css`. The site no longer runs a script from cdn.tailwindcss.com. After changing classes: `npm run build:css` in `tests/`. `npm run test:unit` fails while it is out of date.
+- **Tests**: `npm run test:unit`, `test:rules` and `test:browser`.
+
 ## Competition modes, Old Code of Points, scorebook tools, team statistics (version `20270102a`)
 Deploy the rules first, then the site. No new indexes.
 

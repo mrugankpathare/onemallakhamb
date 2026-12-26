@@ -3,15 +3,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:rules": "firebase emulators:exec --only firestore --project demo-mallakkhamb --config ../firebase.json \"node --test --test-concurrency=1 rules.test.mjs judging-rules.test.mjs player-rules.test.mjs\"",
-    "test:stage1": "firebase emulators:exec --only firestore --project demo-s1 --config ../firebase.stage1.json \"node --test stage1.test.mjs\"",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-mallakkhamb --config ../firebase.json \"node --test --test-concurrency=1 rules.test.mjs judging-rules.test.mjs player-rules.test.mjs rules-limit.test.mjs\"",
     "test:browser": "firebase emulators:exec --only firestore,auth --project demo-mallakkhamb --config ../firebase.json \"node judging-browser.mjs\"",
-    "test:unit": "node --test ranking.test.mjs judging.test.mjs judge-stats.test.mjs player-tools.test.mjs"
+    "build:css": "tailwindcss -c tailwind.config.cjs -i tailwind.in.css -o ../vendor/tailwind.css --minify",
+    "test:unit": "node --test ranking.test.mjs judging.test.mjs judge-stats.test.mjs player-tools.test.mjs site.test.mjs"
   },
   "devDependencies": {
-    "@firebase/rules-unit-testing": "^3.0.4",
-    "firebase": "^10.12.2",
-    "firebase-admin": "^12.7.0",
-    "firebase-tools": "^13.29.0"
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.5.1",
+    "firebase-admin": "^14.7.0",
+    "firebase-tools": "^15.40.0",
+    "tailwindcss": "3.4.17"
   }
 }

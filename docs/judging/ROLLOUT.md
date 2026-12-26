@@ -30,7 +30,7 @@ Use it for one category first. Keep paper slips. If phones or the network fail, 
 - **The rules:** only if they cause a problem, deploy the `firestore.rules` from the commit noted in step 1. The marks stay stored but nobody can open them until the new rules are back.
 
 ## What the rules cannot guarantee without Cloud Functions
-- The app works out the score on the Superior's phone and writes it. The rules check who writes and when, not that the number matches the marks, or that only one athlete changed. The marks stay on record, so any score can be worked out again.
+- The app works out the score on the Superior's phone and writes it. The rules check who writes and when, that only that one score of that one athlete changed, and that it is between 0 and 10. They can't check that the number matches the marks. The marks stay on record, so any score can be worked out again.
 - Flags are written by the same phones. The app works them out again whenever someone opens a score, so a missing one still shows.
 - The public competition document holds the final score, main points, time and penalties for the big screen, and the tie-break value, because every visitor's browser works out the ranks. The site never shows the tie-break value, but someone who reads the raw data can find it. With 3 judges it is the Superior's mark, and with 4 or 5 it lets them work that mark out.
 - Scores saved by the older site still have their marks in the public document until someone next saves a score or athlete in that competition.
