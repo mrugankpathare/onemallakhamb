@@ -28,11 +28,13 @@ function made(mode) {
     for (const limit of [14, 16]) for (const gender of ['Boys', 'Girls']) settings.groups.push({ prefix: 'U', limit, gender, custom: '', p: true, r: rnd() < 0.7, h: rnd() < 0.4 });
     const state = {}, athletes = [], truth = [];
     settings.groups.forEach(g => {
-        const key = `U-${g.limit} / ${g.gender}`, own = APPS.filter(c => g[c.toLowerCase()]);
+        const people = [], key = `U-${g.limit} / ${g.gender}`, own = APPS.filter(c => g[c.toLowerCase()]);
         for (const app of mode === 'invitational' ? own : [null]) {
             state[app ? `${key} / ${LONG[app]}` : key] = { phase: 'comp1_scoring' };
+            const free = [...people]; // who may also do this apparatus
             for (let i = int(0, 9); i > 0; i--) {
-                const id = athletes.length + 1, a = { id, name: `Kid ${id}`, team: pick(CLUBS), agegroup: `U-${g.limit}`, gender: g.gender, scores: { comp1: {} } }; let score = 0, tie = 0;
+                const id = athletes.length + 1, who = app && free.length && rnd() < 0.6 ? free.splice(int(0, free.length - 1), 1)[0] : { name: `Kid ${id}`, team: pick(CLUBS) }; if (!people.includes(who)) people.push(who);
+                const a = { id, ...who, agegroup: `U-${g.limit}`, gender: g.gender, scores: { comp1: {} } }; let score = 0, tie = 0;
                 if (app) a.apparatus = LONG[app];
                 for (const c of app ? [app] : own) { const m = mark(rnd()); if (m) { a.scores.comp1[c] = { averageScore: m.score / 1000, tieBreakerScore: m.tie / 1000 }; score += m.score; tie += mode === 'book' ? 0 : m.tie; } }
                 athletes.push(a); truth.push({ name: a.name, team: a.team, group: key, cat: app ? `${key} / ${LONG[app]}` : key, score, tie });
@@ -61,11 +63,27 @@ for (const mode of ['federation', 'invitational', 'book']) test(`${mode}: 700 ra
             const clubs = new Map();
             for (const g of new Set(truth.map(r => r.group).filter(wanted))) {
                 const top = new Map();
-                best(truth.filter(r => r.group === g), count).forEach(([t, s]) => { const c = parent[t] || t; top.set(c, Math.max(top.get(c) || 0, s)); });
+                const each = new Map(); // a player's apparatus together are one place
+                truth.filter(r => r.group === g).forEach(r => { const x = each.get(r.name) || { ...r, score: 0 }; x.score += r.score; each.set(r.name, x); });
+                best([...each.values()], count).forEach(([t, s]) => { const c = parent[t] || t; top.set(c, Math.max(top.get(c) || 0, s)); });
                 top.forEach((s, c) => clubs.set(c, (clubs.get(c) || 0) + s));
             }
             assert.deepEqual(sorted(got[k].rows.map(r => [r.rank, r.a.club, r.score.toFixed(3)])), sorted(places([...clubs].map(([c, s]) => [c, s, 0]))), `championship ${k}, ${say()}`);
         });
         assert.equal(JSON.stringify(comp), before, 'working out results changes nothing');
     }
+});
+
+test('one player, one place: apparatus are added up, namesakes and other teams stay apart, the old rule is unchanged', () => {
+    const a = (name, team, apparatus, score, pid) => ({ id: `${name}${team}${apparatus}${score}`, name, team, apparatus, agegroup: 'U-14', gender: 'Boys', ...(pid && { pid }), scores: { comp1: { [apparatus[0]]: { averageScore: score } } } });
+    const total = (list, more = {}) => Object.fromEntries(A.championshipStandings({ competitionSettings: { type: 'invitational', teamCount: 2, championships: [{ name: 'x', all: true }], ...more }, competitionState: {}, allAthletes: list })[0].rows.map(r => [r.a.club, r.score]));
+    const om = [a('Om Rao', 'AKHADA', 'Pole', 8), a('Rao Om', 'AKHADA', 'Rope', 7), a('Dev Joshi', 'AKHADA', 'Pole', 6), a('Yash Kale', 'AKHADA', 'Pole', 5)];
+    assert.deepEqual(total(om), { AKHADA: 21 });                                       // (8 + 7) + 6
+    assert.deepEqual(total([a('Om Rao', 'AKHADA', 'Pole', 8), a('Om Rao', 'AKHADA', 'Pole', 7), a('Dev Joshi', 'AKHADA', 'Rope', 6)]), { AKHADA: 15 }); // two children with one name
+    assert.deepEqual(total([a('Om Rao', 'AKHADA', 'Pole', 8, 'p1'), a('Om Rao', 'AKHADA', 'Rope', 7, 'p2'), a('Dev Joshi', 'AKHADA', 'Rope', 6)]), { AKHADA: 15 }); // told apart by their mark
+    assert.deepEqual(total(om, { championships: undefined, overallChampionship: true }), { AKHADA: 15 });
+});
+test('the organiser decides whether a sent entry can be changed', () => {
+    const on = (d) => new Date(`${d}T12:00:00`), open = (c, d) => A.entryChangesOpen(c, on(d)), cut = { editCutoffDate: '2027-03-10' };
+    assert.deepEqual([open(cut, '2027-03-10'), open(cut, '2027-03-11'), open({}, '2027-03-11'), open({ ...cut, entryChanges: 'always' }, '2027-03-11'), open({ ...cut, entryChanges: 'never' }, '2027-03-01')], [true, false, true, true, false]);
 });

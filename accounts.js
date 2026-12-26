@@ -216,6 +216,21 @@ export function teamStandings(members, settings) {
         return { id: team, team, count: top.length, sum: top.reduce((t, x) => t + x.n, 0), tie: top.reduce((t, x) => t + x.tie, 0) };
     }), t => t.sum, t => t.tie);
 }
+/**
+ * An invitational has one entry for each apparatus. In a championship a player is one place in the team:
+ * their pole, rope and hanging scores are added up first. Two players with the same name stay two.
+ */
+function onePerPlayer(list) {
+    const people = [];
+    list.forEach(x => {
+        const same = people.find(p => p.team === x.team && !p.apps.has(x.app) && (p.pid && x.pid ? p.pid === x.pid : p.name === x.name));
+        if (same) { same.score += x.score; same.apps.add(x.app); same.pid ||= x.pid; } else people.push({ ...x, apps: new Set([x.app]) });
+    });
+    return people;
+}
+/** Whether a club may still change an entry it has sent. The organiser chooses: 'always', 'never' or, by default, until the cutoff date. */
+export const entryChangesOpen = (config, at = new Date()) => config?.entryChanges === 'always'
+    || (config?.entryChanges !== 'never' && !(config?.editCutoffDate && at.toLocaleDateString('en-CA') > config.editCutoffDate));
 /** "SHIVNERI B" and "SHIVNERI" are two teams of one club. */
 const parentClub = (team) => (/^(.*?)(?:\s+(?:[-–]\s*)?[A-Z])?$/.exec(team || '')?.[1] || team || '').trim();
 
@@ -265,9 +280,9 @@ export function championshipStandings(comp) {
     if (book) scorebookStandings(comp).filter(g => g.members.length).forEach(g => parts.set(g.key, { best: bestTeams(g.overall.map(r => ({ team: r.a.team, score: r.score }))), final: g.final }));
     else {
         const scores = new Map();
-        athletes.forEach(a => { const k = `${a.agegroup} / ${a.gender}`, score = phaseTotal(a, 'comp1', s); if (!scores.has(k)) scores.set(k, []); if (score > 0) scores.get(k).push({ team: a.team || '', score, age: a.agegroup }); });
+        athletes.forEach(a => { const k = `${a.agegroup} / ${a.gender}`, score = phaseTotal(a, 'comp1', s); if (!scores.has(k)) scores.set(k, []); if (score > 0) scores.get(k).push({ team: a.team || '', score, name: nameKey(a.name), pid: a.pid || '', app: titleCase(a.apparatus) }); });
         // An invitational has one state for each apparatus of the group.
-        scores.forEach((list, k) => { const own = Object.keys(st).filter(x => x === k || ['Pole', 'Rope', 'Hanging'].some(p => x === `${k} / ${p}`)); parts.set(k, { best: bestTeams(list), list, final: !!comp.isArchived || (own.length > 0 && own.every(x => st[x]?.phase && st[x].phase !== 'comp1_scoring')) }); });
+        scores.forEach((list, k) => { const own = Object.keys(st).filter(x => x === k || ['Pole', 'Rope', 'Hanging'].some(p => x === `${k} / ${p}`)); parts.set(k, { best: bestTeams(s.type === 'invitational' ? onePerPlayer(list) : list), list, final: !!comp.isArchived || (own.length > 0 && own.every(x => st[x]?.phase && st[x].phase !== 'comp1_scoring')) }); });
     }
     const known = [...new Set([...order, ...parts.keys()])];
     return wanted.map(c => {

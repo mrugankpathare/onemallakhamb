@@ -1179,10 +1179,20 @@
                                 year.</p>
                         </div>
                         <div>
-                            <label for="reg-edit-cutoff-date" class="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Edit Cutoff Date</label>
+                            <label for="reg-edit-cutoff-date" class="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Cutoff Date for Entries</label>
                             <input type="date" id="reg-edit-cutoff-date"
                                 class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-sm font-mono">
-                            <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">Teams can edit registrations until this date.</p>
+                            <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">Later entries still reach you, marked as late.</p>
+                        </div>
+                        <div class="md:col-span-2">
+                            <label for="reg-entry-changes" class="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Can clubs change an entry they have sent?</label>
+                            <select id="reg-entry-changes"
+                                class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-sm">
+                                <option value="cutoff">Yes, until the cutoff date</option>
+                                <option value="always">Yes, at any time while registration is open</option>
+                                <option value="never">No</option>
+                            </select>
+                            <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">If they can't, you can delete their entry when you import, and they can send a new one.</p>
                         </div>
                         <div class="flex flex-col justify-center md:col-span-2">
                             <label class="flex items-center space-x-3 cursor-pointer mt-2">

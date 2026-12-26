@@ -80,7 +80,7 @@ export function invitesHtml() {
         const start = day(comp.startDate || comp.date), end = day(comp.endDate), data = `data-comp="${esc(comp.id)}" data-uid="${esc(club.uid)}"`, last = day(comp.competitionSettings.registrationConfig.editCutoffDate);
         return `<li class="om-list__row"><div><strong>${esc(comp.name)}</strong>${status === 'entered' ? ' <span class="om-tag om-tag--final">Entry sent</span>' : ''}
             <span class="om-meta">${esc([several && `For ${club.name}`, start + (end && end !== start ? ` – ${end}` : ''), [comp.district, comp.state].filter(Boolean).join(', '), comp.level].filter(Boolean).join(' · '))}</span>
-            <span class="om-meta">${esc([comp.organizerName && `From ${comp.organizerName}`, last && `Entries can be changed until ${last}`].filter(Boolean).join(' · '))}</span></div>
+            <span class="om-meta">${esc([comp.organizerName && `From ${comp.organizerName}`, last && `Cutoff date ${last}`, comp.competitionSettings.registrationConfig.entryChanges === 'never' && "An entry can't be changed after it is sent"].filter(Boolean).join(' · '))}</span></div>
             <div class="om-actions">${status === 'entered' ? `<button type="button" class="om-btn om-btn--ghost om-btn--sm" data-invite="enter" ${data}>Open entry</button>`
                 : `<button type="button" class="om-btn om-btn--primary om-btn--sm" data-invite="enter" ${data}>Enter team</button><button type="button" class="om-btn om-btn--ghost om-btn--sm" data-invite="no" ${data}>Not going</button>`}</div></li>`;
     };

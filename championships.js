@@ -40,7 +40,7 @@ export function championshipEditor(host, { groups, list = [], watch = null, note
             ${ages.length ? '<button type="button" class="om-btn om-btn--ghost om-btn--sm" data-champ-add="age">+ One for each age group</button>' : ''}`);
     }
     function paint() {
-        host.innerHTML = `<p class="om-meta">Each championship adds up every club's best team in the age groups you tick. For example: all boys, all girls, or the boys and girls of one age group.</p>
+        host.innerHTML = `<p class="om-meta">Each championship adds up every club's best team in the age groups you tick. For example: all boys, all girls, or the boys and girls of one age group. In an invitational, a player's scores on pole, rope and hanging are added together and take one place in the team.</p>
             ${note ? `<p class="om-meta">${esc(note)}</p>` : ''}
             <div class="champ-list">${items.map((c, i) => `<div class="champ" role="group" aria-label="Championship ${i + 1}">
                 <div class="champ__head"><label class="om-label">Championship name<input type="text" class="om-input" name="champ-${i}" data-champ-name="${i}" maxlength="80" value="${esc(c.name)}" placeholder="e.g. Overall championship, Boys"></label>

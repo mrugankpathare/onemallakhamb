@@ -15,6 +15,8 @@ Found by playing whole competitions as every role:
 - **Equal teams**: the history and the big screen break or share places the same way as the results page.
 - **A corrected Competition 1 score** after a final was declared: the organiser is now offered "declare again". Before, the final kept the old score.
 - **Invitational**: the "Declare Best Player Finals" button is gone. It did nothing, because locking a category already sends its best to that final.
+- **Invitational, team championships**: a player who does pole and rope takes one place in the team, with both scores added together. Each score used to take a place of its own. Competitions still on the old overall championship keep their result.
+- **Changing entries**: in Registration Settings the organiser chooses whether clubs can change an entry they have sent: until the cutoff date, at any time, or not at all. New entries after the cutoff still arrive, marked as late.
 - **Invitations** follow the competition live. If the organiser deletes a club's entry, its invitation opens again.
 - **A player typing an ID** no longer loses it when a new score comes in somewhere.
 

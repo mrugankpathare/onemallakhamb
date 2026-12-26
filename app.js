@@ -2657,6 +2657,7 @@ function renderManageRegistrationModal() {
         document.getElementById('reg-academic-year').value = config.academicYear;
         document.getElementById('reg-allow-multi-team').checked = config.allowMultipleTeams || false;
         document.getElementById('reg-edit-cutoff-date').value = config.editCutoffDate || '';
+        document.getElementById('reg-entry-changes').value = ['always', 'never'].includes(config.entryChanges) ? config.entryChanges : 'cutoff';
         openInvites();
 
     } catch (e) {
@@ -2797,6 +2798,7 @@ regSaveBtn.addEventListener('click', async () => {
         academicYear: parseInt(document.getElementById('reg-academic-year').value) || new Date().getFullYear(),
         allowMultipleTeams: document.getElementById('reg-allow-multi-team').checked,
         editCutoffDate: document.getElementById('reg-edit-cutoff-date').value || '',
+        entryChanges: document.getElementById('reg-entry-changes').value,
         groups: competitionSettings?.groups || []
     });
     regSaveBtn.disabled = false; regSaveBtn.textContent = btnText;
@@ -2839,7 +2841,7 @@ window.checkRegistrationAccess = async function(compId) {
         return;
     }
 
-    entryCompId = compId;
+    entryCompId = compId; entrySentFor = '';
     await Clubs.ready();
     if (!currentUser || !userProfile) return; // signed out meanwhile
     if (['team', 'coach'].includes(userProfile.role) && !Clubs.current()) {
@@ -2987,16 +2989,8 @@ async function loadPublicRegistration(compId) {
                         populateRegistrationForm(latestReg.athletes.map(a => ({ ...a, name: personName(a.name), team: clubCaps(a.team) })), activeGroups, comp.competitionSettings.teamSize || 6, clubInput.value);
                     }
 
-                    if (config.editCutoffDate) {
-                        const cutoffTime = new Date(config.editCutoffDate).getTime();
-                        if (Date.now() > cutoffTime + 86400000) {
-                            document.querySelectorAll('.reg-public-group input, .reg-public-group select, .reg-public-group button').forEach(el => el.disabled = true);
-                            document.getElementById('reg-submit-error').textContent = "The editing cutoff date has passed. Your registration is locked and read-only.";
-                            document.getElementById('reg-submit-error').classList.remove('hidden');
-                            document.getElementById('reg-submit-btn').disabled = true;
-                            document.getElementById('reg-submit-btn').classList.add('opacity-50', 'cursor-not-allowed');
-                        }
-                    }
+                    entrySentFor = compId;
+                    if (!Accounts.entryChangesOpen(config)) lockSentEntry();
                 }
             } catch (e) {
                 console.warn("Failed to load existing registration:", e);
@@ -3012,6 +3006,19 @@ async function loadPublicRegistration(compId) {
         console.error("Load Error:", e);
         showRegError(`Failed to load registration. Check your connection. Error: ${e.message}`);
     }
+}
+
+let entrySentFor = ''; // the competition on the form, when this club has already sent an entry for it
+/** The entry stays readable, but the organiser takes no more changes to it. */
+function lockSentEntry() {
+    document.querySelectorAll('.reg-public-group input, .reg-public-group select, .reg-public-group button').forEach(el => el.disabled = true);
+    const err = document.getElementById('reg-submit-error'), btn = document.getElementById('reg-submit-btn');
+    err.textContent = 'This is the entry you sent. The organiser takes no more changes to entries. To correct something, contact the organiser.';
+    err.classList.remove('hidden');
+    document.getElementById('reg-comp-meta').textContent = 'Entry sent • Closed for changes';
+    btn.textContent = 'Submit entry';
+    btn.disabled = true;
+    btn.classList.add('opacity-50', 'cursor-not-allowed');
 }
 
 function showRegError(msg) {
@@ -3649,6 +3656,12 @@ async function submitRegistration(compId, config, groups) {
         btn.disabled = true;
         btn.textContent = "Sending…";
 
+        // The organiser may have closed changes while this form was open.
+        if (entrySentFor === compId) {
+            const now = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, compId));
+            if (now.exists() && !Accounts.entryChangesOpen(compFrom(now).competitionSettings?.registrationConfig)) { lockSentEntry(); return; }
+        }
+
         // A club's athletes go on its roster first, so each entry can carry the mark that links it to the
         // athlete's player ID. If this fails, the entry is still sent.
         const club = Clubs.current();
@@ -3721,6 +3734,8 @@ async function refreshPendingRegistrations(force = false) {
         const done = new Set(currentCompetitionData?.importedRegistrations || []);
         const regs = snap.docs.map(d => ({ ...cleanDeep(d.data()), id: d.id, clubUid: safeId(d.data().clubUid), submittedBy: safeId(d.data().submittedBy) }));
         regs.forEach(r => { r.athletes = (Array.isArray(r.athletes) ? r.athletes : []).filter(a => a && typeof a === 'object'); });
+        const sentAt = (r) => r.submittedAt?.toMillis?.() || 0;
+        regs.forEach(r => { r.again = regs.some(x => senderOf(x) === senderOf(r) && clubCaps(x.clubName) === clubCaps(r.clubName) && sentAt(x) < sentAt(r)); });
         regSender = new Map(regs.map(r => [r.id, senderOf(r)]));
         pendingRegistrations = regs
             .filter(r => !done.has(r.id))
@@ -3738,7 +3753,9 @@ async function refreshPendingRegistrations(force = false) {
 function registrationNotes(reg) {
     const cfg = competitionSettings.registrationConfig || {}, groups = competitionSettings.groups || [], notes = [];
     if (!reg.clubUid) notes.push('Not sent from a club account. Check who sent it.');
-    if (cfg.editCutoffDate && reg.submittedAt?.toMillis && reg.submittedAt.toMillis() > new Date(cfg.editCutoffDate).getTime() + 864e5) notes.push('Sent after the cutoff date.');
+    const sent = reg.submittedAt?.toDate?.();
+    if (cfg.editCutoffDate && sent && sent.toLocaleDateString('en-CA') > cfg.editCutoffDate) notes.push('Sent after the cutoff date.');
+    if (reg.again && sent && !Accounts.entryChangesOpen(cfg, sent)) notes.push('Changes an entry this club sent before, which you do not allow.');
     const old = reg.athletes.filter(a => { const g = groups.find(x => Accounts.ageLabel(x) === a.agegroup && x.gender === a.gender); return g && !validatePlayerAge(a.dob, cfg.academicYear || new Date().getFullYear(), g).valid; }).map(a => personName(a.name));
     if (old.length) notes.push(`Outside the age limit: ${[...new Set(old)].join(', ')}.`);
     return notes;
@@ -5862,7 +5879,7 @@ document.body.addEventListener('click', async (e) => {
             document.getElementById('edit-champ-box').hidden = book;
             editChampionships = book ? null : championshipEditor(document.getElementById('edit-championships'), {
                 groups: () => (competitionSettings.groups || []).map(g => choice(g)), list: now,
-                note: now.some(c => c.old) ? `Until now, the best ${Accounts.teamCountOf(competitionSettings)} scores of an age group counted, boys and girls together. If you change anything here, boys and girls count as separate age groups.` : ''
+                note: now.some(c => c.old) ? `Until now, the best ${Accounts.teamCountOf(competitionSettings)} scores of an age group counted, boys and girls together. If you change anything here, boys and girls count as separate age groups${competitionSettings.type === 'invitational' ? ', and a player\'s apparatus scores together take one place in the team' : ''}.` : ''
             });
 
             const preview = document.getElementById('edit-comp-image-preview');
