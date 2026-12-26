@@ -200,6 +200,13 @@ export function rankShared(list, scoreFn) {
     return rankRows(list, scoreFn);
 }
 
+/** How many scores of a team count. Scorebooks made before `teamCount` kept that number in `teamSize`. */
+export const teamCountOf = (s) => Math.max(1, Number(s?.teamCount) || (s?.mode === 'scorebook' && Number(s.teamSize)) || 5);
+/** The most players a scorebook team may have in one age group. 0: no limit. */
+export const teamLimitOf = (s) => (Number(s?.teamCount) && Number(s.teamSize)) || 0;
+/** "SHIVNERI B" and "SHIVNERI" are two teams of one club. */
+const parentClub = (team) => (/^(.*?)(?:\s+(?:[-–]\s*)?[A-Z])?$/.exec(team || '')?.[1] || team || '').trim();
+
 /** Single source of truth for scorebook rankings — used by the results screen AND the medal tally. */
 export function scorebookStandings(comp) {
     const s = comp.competitionSettings || {};
@@ -214,15 +221,24 @@ export function scorebookStandings(comp) {
         const total = (a) => apps.reduce((t, [c]) => t + appScore(a, 'comp1', c), 0);
         const overall = rankShared(members, total);
         const byApp = apps.map(([code, title]) => ({ code, title, rows: rankShared(members, a => appScore(a, 'comp1', code)) }));
-        let teams = [];
-        if (s.teamChampionship !== false) {
-            const size = Number(s.teamSize) || 5;
-            const map = {};
-            overall.forEach(r => (map[r.a.team] = map[r.a.team] || []).push(r.score));
-            teams = rankShared(Object.entries(map).map(([team, arr]) => ({ id: team, team, counted: Math.min(arr.length, size), sum: arr.sort((x, y) => y - x).slice(0, size).reduce((t, v) => t + v, 0) })), t => t.sum);
-        }
-        return { group: g, key, apps, members, final, rankBy, overall, byApp, teams, total };
+        const size = teamCountOf(s), map = Object.create(null);
+        overall.forEach(r => (map[r.a.team] ||= []).push(r.score));
+        const squads = rankShared(Object.entries(map).map(([team, arr]) => ({ id: team, team, counted: Math.min(arr.length, size), sum: arr.sort((x, y) => y - x).slice(0, size).reduce((t, v) => t + v, 0) })), t => t.sum);
+        return { group: g, key, apps, members, final, rankBy, overall, byApp, squads, teams: s.teamChampionship === false ? [] : squads, total };
     });
+}
+
+/** Overall championship of a scorebook: each club's best team in every group, added up. Null when it is off. */
+export function scorebookOverall(comp) {
+    if (!comp.competitionSettings?.overallChampionship) return null;
+    const clubs = new Map(), standings = scorebookStandings(comp);
+    standings.forEach(sg => {
+        const best = new Map();
+        sg.squads.forEach(({ a, score }) => { const c = parentClub(a.team); best.set(c, Math.max(best.get(c) || 0, score)); });
+        best.forEach((score, c) => { const x = clubs.get(c) || { id: c, club: c, groups: 0, sum: 0 }; x.groups++; x.sum += score; clubs.set(c, x); });
+    });
+    const used = standings.filter(sg => sg.members.length);
+    return { rows: rankShared([...clubs.values()], c => c.sum), final: used.length > 0 && used.every(sg => sg.final) };
 }
 
 function scorebookResults(comp) {

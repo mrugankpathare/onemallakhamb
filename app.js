@@ -37,6 +37,7 @@ import * as Judges from "./judges.js";
 import * as PlayerIds from "./player-ids.js";
 import * as Clubs from "./clubs.js";
 import * as Roster from "./club-roster.js";
+import * as Invites from "./invites.js";
 import { openResultsPdf } from "./results-pdf.js";
 import { timerSlot, paintTimer, stoppedTime, clearTimer } from "./set-timer.js";
 import * as Stats from "./player-stats-page.js";
@@ -259,6 +260,7 @@ function initPlayerTools() {
     const c = { db, appId: __app_id, getUser: () => currentUser, getProfile: () => userProfile, onChange: onClubsChanged, onSwitch: onClubSwitched };
     PlayerIds.initPlayerIds(c);
     Clubs.initClubs(c);
+    Invites.initInvites({ ...c, onInvites: onInvitesChanged, enterTeam: (id) => checkRegistrationAccess(id) });
     initCleanup(c);
     Stats.bindStats(() => paintPlayerStats());
     bindTeamStats();
@@ -272,11 +274,17 @@ let editingAthlete = null; // the roster athlete in the form, or null while addi
 
 // A coach's clubs loaded or changed: by this coach, another coach, or a player asking to join.
 function onClubsChanged() {
+    Invites.watchInvites();
     if (!currentUser || !userProfile) return;
     const onProfile = pages.profile.classList.contains('active');
     if (entryNeedsClub && onProfile && Clubs.current()) { const id = entryNeedsClub; entryNeedsClub = null; checkRegistrationAccess(id); return; }
     if (!registerCompId) updateAuthUI(currentUser);
     if (onProfile) renderUserDashboard().catch(console.error);
+}
+function onInvitesChanged() {
+    if (!registerCompId) Hub.renderHub();
+    const box = document.getElementById('club-invitations'); // its own place, so what the coach is typing stays
+    if (box) box.innerHTML = Invites.invitesHtml();
 }
 function onClubSwitched() {
     editingAthlete = null;
@@ -2371,7 +2379,7 @@ async function renderUserDashboard() {
         }
         const roster = club.roster || [];
 
-        let rosterHtml = `
+        let rosterHtml = `<div id="club-invitations">${Invites.invitesHtml()}</div>
             <div class="mb-8 bg-blue-50 border border-blue-200 p-5 rounded-2xl">
                 <h4 class="font-bold text-blue-900 mb-3">Manage Roster Player</h4>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
@@ -2669,6 +2677,7 @@ function validatePlayerAge(birthdateStr, academicYear, groupRule) {
     return { valid: false, error: "Invalid rule." };
 }
 
+const openInvites = () => Invites.openInvitePanel({ ...(currentCompetitionData || {}), id: currentCompetitionId, competitionSettings });
 function renderManageRegistrationModal() {
     try {
         const config = competitionSettings.registrationConfig || {
@@ -2685,6 +2694,7 @@ function renderManageRegistrationModal() {
         document.getElementById('reg-academic-year').value = config.academicYear;
         document.getElementById('reg-allow-multi-team').checked = config.allowMultipleTeams || false;
         document.getElementById('reg-edit-cutoff-date').value = config.editCutoffDate || '';
+        openInvites();
 
     } catch (e) {
         console.error("Error opening registration modal", e);
@@ -2828,6 +2838,7 @@ regSaveBtn.addEventListener('click', async () => {
     });
     regSaveBtn.disabled = false; regSaveBtn.textContent = btnText;
     if (!ok) return; // saveStateToFirestore has said why
+    openInvites();
     const status = document.getElementById('reg-save-status');
     status.classList.remove('hidden');
     setTimeout(() => status.classList.add('hidden'), 3000);
@@ -3049,7 +3060,7 @@ function showRegError(msg) {
 const histGroupOf = (comp, a) => `${a.agegroup} / ${a.gender || ''}` + (comp.competitionSettings?.type === 'invitational' && a.apparatus ? ` / ${a.apparatus}` : '');
 /** Places for the history screens, with the same ties, tie-breaks and finalists as the results page (accounts.js). */
 function computeCompetitionRanks(comp) {
-    const athletes = {}, teams = {}, teamSize = Number(comp.competitionSettings?.teamSize) || 6, of = (id) => (athletes[id] ||= {});
+    const athletes = {}, teams = {}, counted = Accounts.teamCountOf(comp.competitionSettings), of = (id) => (athletes[id] ||= {});
     const total = (a, stage) => totalOf(a, stage, comp.competitionSettings || {}), groups = {};
     (comp.allAthletes || []).forEach(a => (groups[histGroupOf(comp, a)] ||= []).push(a));
     Object.entries(groups).forEach(([gk, list]) => {
@@ -3057,7 +3068,7 @@ function computeCompetitionRanks(comp) {
         const byTeam = {};
         list.forEach(a => { const t = total(a, 'comp1'); if (t > 0) (byTeam[a.team] ||= []).push(t); });
         teams[gk] = {};
-        Accounts.rankRows(Object.entries(byTeam).map(([team, s]) => ({ id: team, team, score: s.sort((x, y) => y - x).slice(0, teamSize).reduce((x, y) => x + y, 0) })), t => t.score)
+        Accounts.rankRows(Object.entries(byTeam).map(([team, s]) => ({ id: team, team, score: s.sort((x, y) => y - x).slice(0, counted).reduce((x, y) => x + y, 0) })), t => t.score)
             .forEach(r => { teams[gk][r.a.team] = { rank: r.rank, score: r.score }; });
     });
     Accounts.competitionResults(comp).forEach((list, id) => list.forEach(r => {
@@ -3713,6 +3724,7 @@ async function submitRegistration(compId, config, groups) {
         document.getElementById('reg-form-container').classList.add('hidden');
         document.getElementById('reg-form-success').classList.remove('hidden');
         btn.textContent = 'Submit entry';
+        if (club) Invites.markEntered(compId, club.uid);
 
     } catch (error) {
         console.error(error);
@@ -4873,6 +4885,7 @@ function updateAuthUI(user) {
         }
     } else {
         Clubs.watch(); // stops following the last person's clubs
+        Invites.watchInvites();
         userEmailSpan.textContent = 'Guest';
         loginBtn.classList.remove('hidden');
         logoutBtn.classList.add('hidden');
@@ -5636,6 +5649,7 @@ document.body.addEventListener('click', async (e) => {
     }
     if (target.closest('#close-reg-setup-btn')) {
         regSetupModal.classList.remove('active');
+        Invites.closeInvitePanel();
         return;
     }
     if (target.closest('.remove-setup-row-btn')) {
@@ -6352,6 +6366,7 @@ document.body.addEventListener('click', async (e) => {
                 // Registrations first, so a competition is never deleted while its entries stay behind.
                 const regs = await getDocs(query(collection(db, `/artifacts/${__app_id}/public/data/registrations`), where('competitionId', '==', id)));
                 await Promise.all(regs.docs.map(d => deleteDoc(d.ref)));
+                await Invites.deleteInvites(id);
                 // Then who scored and judged it, and the marks. A panel with marks stays, as the record of who judged.
                 const compPath = `/artifacts/${__app_id}/public/data/competitions/${id}`;
                 const panels = await getDocs(query(collection(db, `${compPath}/panels`), where('marked', '==', false)));
@@ -7553,6 +7568,8 @@ function initHubContext() {
         getProfile: () => userProfile,
         getClub: () => Clubs.current(),
         isHead: Clubs.isHead,
+        getInvites: Invites.openInvites,
+        invitesHtml: Invites.invitesHtml,
         isAdmin: () => !!currentUser && currentUser.email === ADMIN_EMAIL,
         switchPage: (id) => switchPage(id),
         openComp: (id) => document.dispatchEvent(new CustomEvent('comp-card-click', { detail: id })),

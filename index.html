@@ -20,32 +20,33 @@
     <!-- Bump ?v= here, on style.css and on the main script whenever any file changes, so nobody gets a stale mix. -->
     <script type="importmap">
         { "imports": {
-            "./locations.js": "./locations.js?v=20270103a",
-            "./names.js": "./names.js?v=20270103a",
-            "./accounts.js": "./accounts.js?v=20270103a",
-            "./hub.js": "./hub.js?v=20270103a",
-            "./display.js": "./display.js?v=20270103a",
-            "./scorebook.js": "./scorebook.js?v=20270103a",
-            "./judging.js": "./judging.js?v=20270103a",
-            "./judges.js": "./judges.js?v=20270103a",
-            "./results-pdf.js": "./results-pdf.js?v=20270103a",
-            "./set-timer.js": "./set-timer.js?v=20270103a",
-            "./judge-stats.js": "./judge-stats.js?v=20270103a",
-            "./judge-stats-page.js": "./judge-stats-page.js?v=20270103a",
-            "./player-ids.js": "./player-ids.js?v=20270103a",
-            "./player-stats.js": "./player-stats.js?v=20270103a",
-            "./player-stats-page.js": "./player-stats-page.js?v=20270103a",
-            "./team-stats.js": "./team-stats.js?v=20270103a",
-            "./team-stats-page.js": "./team-stats-page.js?v=20270103a",
-            "./club-roster.js": "./club-roster.js?v=20270103a",
-            "./clubs.js": "./clubs.js?v=20270103a",
-            "./cleanup.js": "./cleanup.js?v=20270103a"
+            "./locations.js": "./locations.js?v=20270104a",
+            "./names.js": "./names.js?v=20270104a",
+            "./accounts.js": "./accounts.js?v=20270104a",
+            "./hub.js": "./hub.js?v=20270104a",
+            "./display.js": "./display.js?v=20270104a",
+            "./scorebook.js": "./scorebook.js?v=20270104a",
+            "./judging.js": "./judging.js?v=20270104a",
+            "./judges.js": "./judges.js?v=20270104a",
+            "./results-pdf.js": "./results-pdf.js?v=20270104a",
+            "./set-timer.js": "./set-timer.js?v=20270104a",
+            "./judge-stats.js": "./judge-stats.js?v=20270104a",
+            "./judge-stats-page.js": "./judge-stats-page.js?v=20270104a",
+            "./player-ids.js": "./player-ids.js?v=20270104a",
+            "./player-stats.js": "./player-stats.js?v=20270104a",
+            "./player-stats-page.js": "./player-stats-page.js?v=20270104a",
+            "./team-stats.js": "./team-stats.js?v=20270104a",
+            "./team-stats-page.js": "./team-stats-page.js?v=20270104a",
+            "./club-roster.js": "./club-roster.js?v=20270104a",
+            "./clubs.js": "./clubs.js?v=20270104a",
+            "./invites.js": "./invites.js?v=20270104a",
+            "./cleanup.js": "./cleanup.js?v=20270104a"
         } }
     </script>
-    <link rel="stylesheet" href="style.css?v=20270103a">
+    <link rel="stylesheet" href="style.css?v=20270104a">
     <!-- Built from the classes used here and in the scripts: npm run build:css in tests/. It comes after style.css. -->
-    <link rel="stylesheet" href="vendor/tailwind.css?v=20270103a">
-    <script src="site.js?v=20270103a" defer></script>
+    <link rel="stylesheet" href="vendor/tailwind.css?v=20270104a">
+    <script src="site.js?v=20270104a" defer></script>
 </head>
 
 <body class="flex flex-col min-h-screen">
@@ -1170,6 +1171,8 @@
                         </div>
                     </div>
 
+                    <section id="reg-invites" class="border border-slate-200 dark:border-slate-700 p-4 rounded-xl"></section>
+
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4 border border-slate-200 dark:border-slate-700 p-4 rounded-xl">
                         <div>
                             <label for="reg-academic-year" class="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Academic Year</label>
@@ -1787,7 +1790,7 @@
         </div>
     </footer>
 
-    <script type="module" src="app.js?v=20270103a"></script>
+    <script type="module" src="app.js?v=20270104a"></script>
 
     <datalist id="om-state-list"></datalist>
     <datalist id="om-district-list"></datalist>

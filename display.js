@@ -194,7 +194,7 @@ function panelPlan(cat) {
     const st = D.comp.competitionState?.[cat.key] || {};
     const live = liveOf(cat.key);
     const code = live?.code && cat.apps.includes(live.code) ? live.code : cat.apps[0];
-    const counted = Number(s.teamCount) || 0;
+    const counted = s.mode === 'scorebook' ? Accounts.teamCountOf(s) : Number(s.teamCount) || 0;
     const order = Array.isArray(st.teamOrder) ? st.teamOrder : [];
     const pos = (t) => { const i = order.indexOf(t); return i < 0 ? Infinity : i; };
     const blocks = new Map();

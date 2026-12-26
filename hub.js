@@ -130,8 +130,9 @@ function renderDesk() {
 
     const comps = visibleComps();
     const mine = comps.filter(c => c.ownerId === user.uid);
+    const invited = r === 'team' || r === 'coach' ? ctx.getInvites?.() || [] : [];
     const entries = openForEntries();
-    let head = '', stats = '', actions = '', extra = '';
+    let head = '', stats = '', actions = '', extra = '', invites = '';
 
     if (isOfficial(r)) {
         const j = jurisdictionOf(profile, r);
@@ -168,8 +169,10 @@ function renderDesk() {
         head = `<p class="om-label">Club / Team</p><h2 class="om-desk__title">${esc(club.name || 'Your club')}</h2><p class="om-desk__sub">${esc([club.district, club.state].filter(Boolean).join(', '))}</p>`;
         stats = stat(roster.length, 'Athletes on roster') + stat(pending, 'Join requests') + stat(mine.length, 'Your competitions') + stat(entries.length, 'Open for entries');
         actions = btn('new-comp', '+ Invitational competition', 'primary') + btn('lobby-dash:team-roster', 'Roster') + btn('lobby-dash:team-upcoming', 'Upcoming') + btn('lobby-dash:team-history', 'History');
-        if (entries.length) {
-            extra = `<div class="om-desk__entries"><p class="om-label">Taking entries</p>${entries.slice(0, 3).map(c => `
+        invites = ctx.invitesHtml?.() || '';
+        const others = entries.filter(c => !invited.some(i => i.comp.id === c.id)); // an invitation has its own card
+        if (others.length) {
+            extra = `<div class="om-desk__entries"><p class="om-label">Taking entries</p>${others.slice(0, 3).map(c => `
                 <div class="om-desk__entry"><div><strong>${esc(c.name)}</strong><span>${esc([c.level, fmtDate(c)].filter(Boolean).join(' · '))}</span></div>
                 ${btn('enter-team', 'Register →', 'dark', `data-id="${esc(c.id)}"`)}</div>`).join('')}</div>`;
         }
@@ -190,7 +193,7 @@ function renderDesk() {
         actions = btn('record', 'My record →', 'primary') + btn('lobby-dash:player-scores', 'Past scores');
     }
 
-    el.innerHTML = `<div class="om-desk__main"><div class="om-desk__id">${head}</div><div class="om-desk__stats">${stats}</div></div>
+    el.innerHTML = `<div class="om-desk__main"><div class="om-desk__id">${head}</div>${invites}<div class="om-desk__stats">${stats}</div></div>
         <div class="om-desk__foot"><div class="om-actions">${actions}</div>${extra}</div>`;
 }
 
