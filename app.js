@@ -1119,6 +1119,16 @@ const showConfirm = (title, text, onConfirm) => {
     confirmModal.classList.add('active');
 };
 
+/** A declared final holds copies of Comp 1 scores. True when Comp 1 was corrected, or a finalist added, after the copy. */
+const copyIsOld = (groupKey, n) => {
+    const q = competitionState[groupKey]?.qualifiers || {}, stage = `comp${n}`;
+    return Accounts.APPS.some(([code, title]) => (q[n === 2 ? 'comp2_all_round' : `comp3_${title.toLowerCase()}`] || []).some(id => {
+        const a = allAthletes.find(x => x.id === id), from = a?.scores?.comp1?.[code], to = a?.scores?.[stage]?.[code];
+        if (!from || (code === 'H' && !isHangingEligible(a))) return false;
+        return !to || (from.timestamp || 0) > (to.timestamp || 0) || (from.timestamp === to.timestamp && from.averageScore !== to.averageScore);
+    }));
+};
+
 const autoCreateComp2 = (groupKey) => {
     const state = competitionState[groupKey];
     if (!state || !state.qualifiers.comp2_all_round) return;
@@ -1254,29 +1264,13 @@ function getRankStyle(rank) {
     return 'bg-white text-slate-700 hover:bg-slate-50 border-b border-slate-100';
 }
 
-function getTeamStandingsHtml(athletesInGroup, scoreField, teamCount, tieFn = () => 0) {
-    const teamsMap = {};
-    athletesInGroup.forEach(a => {
-        if (a[scoreField] > 0) {
-            if (!teamsMap[a.team]) teamsMap[a.team] = { team: a.team, athletes: [] };
-            teamsMap[a.team].athletes.push(a);
-        }
-    });
-    const qualifiedTeams = Object.values(teamsMap);
+function getTeamStandingsHtml(athletesInGroup) {
+    const qualifiedTeams = Accounts.teamStandings(athletesInGroup, competitionSettings).map(r => ({ team: r.a.team, rank: r.rank, teamTotal: r.score }));
     if (qualifiedTeams.length === 0) return `<div class="text-slate-400 italic text-sm mt-4">No team scores yet.</div>`;
-
-    qualifiedTeams.forEach(t => {
-        t.athletes.sort((x, y) => y[scoreField] - x[scoreField]);
-        t.teamTotal = t.athletes.slice(0, teamCount).reduce((s, a) => s + a[scoreField], 0);
-        t.contributors = t.athletes.slice(0, teamCount).length;
-        t.teamTie = t.athletes.slice(0, teamCount).reduce((s, a) => s + tieFn(a), 0);
-    });
-    // Same rule as individuals: total, then summed tie-break of the counted athletes, else shared place.
-    Accounts.rankRows(qualifiedTeams, t => t.teamTotal, t => t.teamTie).forEach((r, i) => { r.a.rank = r.rank; qualifiedTeams[i] = r.a; });
 
     return `
         <div class="mt-6 border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
-            <div class="px-5 py-3 bg-indigo-50 border-b border-indigo-100"><h5 class="text-sm font-bold text-indigo-800">Team Championship (Best ${teamCount})</h5></div>
+            <div class="px-5 py-3 bg-indigo-50 border-b border-indigo-100"><h5 class="text-sm font-bold text-indigo-800">Team Championship (Best ${Accounts.teamCountOf(competitionSettings)})</h5></div>
             <div class="max-h-48 overflow-y-auto">
                 <table class="w-full text-sm text-left">
                     <thead class="text-[10px] font-bold uppercase bg-white text-slate-400 sticky top-0 border-b border-slate-100">
@@ -1366,27 +1360,17 @@ function displayFancyResults() {
         const state = competitionState[groupKey];
         if (!state) return;
 
-        let scoreField = 'comp1_totalScore';
-        let isLocked = state.phase !== 'comp1_scoring';
-        if (competitionSettings.type === 'invitational' && groupKey.startsWith('Best Player')) {
-            scoreField = 'comp2_totalScore';
-            isLocked = state.comp2_locked;
-        } else if (competitionSettings.type !== 'invitational' && competitionSettings.runComp2 && state.phase === 'finals_scoring') {
-            scoreField = state.comp2_declared ? 'comp2_totalScore' : 'comp1_totalScore';
-            if (state.comp2_locked) isLocked = true;
-        }
+        // Comp 1 is the team round and stays on the page. The all-round final has its own table below it.
+        const isBest = competitionSettings.type === 'invitational' && groupKey.startsWith('Best Player');
+        const scoreField = isBest ? 'comp2_totalScore' : 'comp1_totalScore';
+        const isLocked = isBest ? state.comp2_locked : state.phase !== 'comp1_scoring';
+        // Once Comp 2 is declared, the admin's edited ranks belong to it (the same rule as in accounts.js and the PDF).
+        const ranksAreComp2 = !isBest && competitionSettings.type !== 'invitational' && competitionSettings.runComp2 && state.comp2_declared;
 
         let scoredAthletes = athletes.filter(a => a[scoreField] > 0);
-
-        // Fallback: If we try to show Comp 2 but no one has scores (because of the earlier bug), just show Comp 1 instead so the screen isn't empty!
-        if (scoredAthletes.length === 0 && scoreField === 'comp2_totalScore') {
-            scoreField = 'comp1_totalScore';
-            scoredAthletes = athletes.filter(a => a[scoreField] > 0);
-        }
-
-        const rankPhase = scoreField === 'comp2_totalScore' ? 'comp2' : 'comp1';
+        const rankPhase = isBest ? 'comp2' : 'comp1';
         const rankTie = a => Accounts.phaseTieBreak(a, rankPhase, competitionSettings);
-        const rankedRows = Accounts.rankRows(scoredAthletes, a => a[scoreField], rankTie, state.manualRanks);
+        const rankedRows = Accounts.rankRows(scoredAthletes, a => a[scoreField], rankTie, ranksAreComp2 ? null : state.manualRanks);
         scoredAthletes = rankedRows.map(r => r.a);
         const rankOf = new Map(rankedRows.map(r => [r.a.id, r.rank]));
 
@@ -1456,21 +1440,21 @@ function displayFancyResults() {
                     ${scoredAthletes.length === 0 ? `<div class="p-6 text-center text-slate-400 text-sm">No scores yet: ${athletes.length} athlete${athletes.length === 1 ? '' : 's'} entered in this category.</div>` : ''}
                 </div>
                 
-                ${getTeamStandingsHtml(athletes, scoreField, competitionSettings.teamCount || 5, rankTie)}
+                ${isBest ? '' : getTeamStandingsHtml(athletes)}
 
                 ${(() => {
                 let extraHtml = '';
                 // Render Comp 2
                 const comp2Key = `${groupKey} (Comp 2)`;
                 const comp2State = competitionState[comp2Key];
-                if (comp2State) {
-                    const isLocked2 = comp2State.comp2_locked === true;
+                if (!isBest && (comp2State || ranksAreComp2)) {
+                    const isLocked2 = comp2State?.comp2_locked === true || state.comp2_locked === true;
                     const qualifiers2 = (state.qualifiers?.comp2_all_round || []).map(id => allAthletes.find(a => a.id === id)).filter(Boolean);
                     const scored2 = qualifiers2.filter(a => a.scores?.comp2 && (a.scores.comp2.P || a.scores.comp2.R || a.scores.comp2.H));
                     if (scored2.length > 0) {
                         const getVal2 = (x, k) => Number(x.scores.comp2?.[k]?.averageScore ?? x.scores.comp2?.[k] ?? 0) || 0;
                         const tie2 = (x) => Accounts.appTieBreak(x, 'comp2', 'P') + Accounts.appTieBreak(x, 'comp2', 'R') + Accounts.appTieBreak(x, 'comp2', 'H');
-                        const ranked2 = Accounts.rankRows(scored2, x => getVal2(x, 'P') + getVal2(x, 'R') + getVal2(x, 'H'), tie2);
+                        const ranked2 = Accounts.rankRows(scored2, x => getVal2(x, 'P') + getVal2(x, 'R') + getVal2(x, 'H'), tie2, ranksAreComp2 ? state.manualRanks : null);
                         const rank2 = new Map(ranked2.map(r => [r.a.id, r.rank]));
                         scored2.length = 0; ranked2.forEach(r => scored2.push(r.a));
                         const tagClass = isLocked2 ? 'text-green-700 bg-green-100 border-green-200' : 'text-amber-700 bg-amber-100 border-amber-200';
@@ -2592,7 +2576,11 @@ async function renderUserDashboard() {
         };
         let foundHtml = '';
         const paint = (myRequests = []) => {
+            // Every new score in any competition redraws this page: keep an ID that is being typed, and the answer to it.
+            const field = () => content.querySelector('[data-acc-claim] input'), note = () => content.querySelector('.om-claim__msg');
+            const typed = field()?.value || '', said = note()?.textContent || '', focused = !!field() && document.activeElement === field();
             content.innerHTML = activeBanner + idLine + '<div id="player-stats"></div>' + Accounts.renderRecordHtml(record, suggestions, { requests: myRequests });
+            if (field()) { field().value = typed; note().textContent = said; if (focused) field().focus({ preventScroll: true }); }
             paintPlayerStats();
             const slot = document.getElementById('om-found-placeholders');
             if (slot) slot.innerHTML = foundHtml;
@@ -3035,16 +3023,15 @@ function showRegError(msg) {
 const histGroupOf = (comp, a) => `${a.agegroup} / ${a.gender || ''}` + (comp.competitionSettings?.type === 'invitational' && a.apparatus ? ` / ${a.apparatus}` : '');
 /** Places for the history screens, with the same ties, tie-breaks and finalists as the results page (accounts.js). */
 function computeCompetitionRanks(comp) {
-    const athletes = {}, teams = {}, counted = Accounts.teamCountOf(comp.competitionSettings), of = (id) => (athletes[id] ||= {});
+    const athletes = {}, teams = {}, of = (id) => (athletes[id] ||= {});
     const total = (a, stage) => totalOf(a, stage, comp.competitionSettings || {}), groups = {};
     (comp.allAthletes || []).forEach(a => (groups[histGroupOf(comp, a)] ||= []).push(a));
     Object.entries(groups).forEach(([gk, list]) => {
-        Accounts.rankRows(list, a => total(a, 'comp1'), a => Accounts.phaseTieBreak(a, 'comp1', comp.competitionSettings)).forEach(r => { of(r.a.id).comp1Rank = r.rank; });
-        const byTeam = {};
-        list.forEach(a => { const t = total(a, 'comp1'); if (t > 0) (byTeam[a.team] ||= []).push(t); });
+        const s = comp.competitionSettings || {}, st = comp.competitionState?.[gk] || {}, tie = (a) => Accounts.phaseTieBreak(a, 'comp1', s);
+        // Once Comp 2 is declared, the admin's edited ranks belong to it.
+        Accounts.rankRows(list, a => total(a, 'comp1'), tie, s.type !== 'invitational' && s.runComp2 && st.comp2_declared ? null : st.manualRanks).forEach(r => { of(r.a.id).comp1Rank = r.rank; });
         teams[gk] = {};
-        Accounts.rankRows(Object.entries(byTeam).map(([team, s]) => ({ id: team, team, score: s.sort((x, y) => y - x).slice(0, counted).reduce((x, y) => x + y, 0) })), t => t.score)
-            .forEach(r => { teams[gk][r.a.team] = { rank: r.rank, score: r.score }; });
+        Accounts.teamStandings(list, s).forEach(r => { teams[gk][r.a.team] = { rank: r.rank, score: r.score }; });
     });
     Accounts.competitionResults(comp).forEach((list, id) => list.forEach(r => {
         const app = /^(Pole|Rope|Hanging) Final$/.exec(r.event);
@@ -3780,6 +3767,7 @@ function chooseRegistrations(summary) {
             const reg = pendingRegistrations[del.dataset.regDel];
             if (!confirm(`Delete the entry from ${reg.clubName}? The club can send a new one.`)) return;
             try { await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/registrations`, reg.id)); } catch (x) { saveFailed(x); return; }
+            Invites.entryDeleted(reg.competitionId, reg.clubUid);
             pendingRegKey = '';
             if (del.closest('ul').children.length === 1) { end(null); refreshPendingRegistrations(true); return; }
             del.closest('li').remove(); paint();
@@ -4324,12 +4312,13 @@ function buildGroupSelectionDashboard() {
                 } else {
                     // This is the Comp 1 card.
                     if (isAdmin || document.body.classList.contains('is-owner')) {
-                        if (competitionSettings.runComp2 && !state.comp2_declared && !(competitionState[`${groupKey} (Comp 2)`]?.comp2_locked)) {
-                            const btnText = competitionSettings.type === 'invitational' ? "Declare Best Player Finals" : "Declare Comp 2 based on Comp 1";
+                        // In an invitational, locking a category sends its best to the Best Player final: there is nothing to declare.
+                        if (competitionSettings.runComp2 && competitionSettings.type !== 'invitational' && (!state.comp2_declared || copyIsOld(groupKey, 2)) && !(competitionState[`${groupKey} (Comp 2)`]?.comp2_locked)) {
+                            const btnText = state.comp2_declared ? 'Comp 1 has changed: declare Comp 2 again' : 'Declare Comp 2 based on Comp 1';
                             scoreFinalsHtml += `<button data-group-key="${groupKey}" class="declare-comp2-btn w-full bg-indigo-100 hover:bg-indigo-200 text-indigo-700 font-bold py-2 px-4 rounded-xl shadow-sm text-sm transition-colors mt-2">${btnText}</button>`;
                         }
-                        if (competitionSettings.runComp3 && !state.comp3_declared && !(competitionState[`${groupKey} (Comp 3)`]?.comp3_locked)) {
-                            scoreFinalsHtml += `<button data-group-key="${groupKey}" class="declare-comp3-btn w-full bg-emerald-100 hover:bg-emerald-200 text-emerald-700 font-bold py-2 px-4 rounded-xl shadow-sm text-sm transition-colors mt-2">Declare Comp 3 based on Comp 1</button>`;
+                        if (competitionSettings.runComp3 && (!state.comp3_declared || copyIsOld(groupKey, 3)) && !(competitionState[`${groupKey} (Comp 3)`]?.comp3_locked)) {
+                            scoreFinalsHtml += `<button data-group-key="${groupKey}" class="declare-comp3-btn w-full bg-emerald-100 hover:bg-emerald-200 text-emerald-700 font-bold py-2 px-4 rounded-xl shadow-sm text-sm transition-colors mt-2">${state.comp3_declared ? 'Comp 1 has changed: declare Comp 3 again' : 'Declare Comp 3 based on Comp 1'}</button>`;
                         }
                     }
                 }
@@ -6707,8 +6696,7 @@ document.body.addEventListener('click', async (e) => {
     if (declareComp2Btn) {
         promptSecurityCode(() => {
             const groupKey = declareComp2Btn.dataset.groupKey;
-            const text = competitionSettings.type === 'invitational' ? 'Initialize Best Player Finalists?' : 'Declare Comp 2 Results?';
-            showConfirm(text, 'This will explicitly copy Comp 1 scores into Comp 2 for the finalists. This cannot be undone.', () => {
+            showConfirm('Declare Comp 2 Results?','This will explicitly copy Comp 1 scores into Comp 2 for the finalists. This cannot be undone.', () => {
                 const state = competitionState[groupKey];
                 const qualifiers2 = state.qualifiers?.comp2_all_round || [];
                 qualifiers2.forEach(id => {

@@ -61,10 +61,8 @@ export function categoryTables(comp, key, withMarks = false) {
     if (!best) {
         const has = new Set(comp1.map(r => r.a));
         out.push(scoreTable(isInv(comp) || !s.runComp2 ? 'Individual results' : 'Competition 1 (team round)', comp1, 'comp1', done1, members.filter(a => !has.has(a)), isInv(comp)));
-        const size = s.teamCount || 5, teams = Object.create(null);
-        comp1.forEach(r => (teams[r.a.team] ||= []).push(r));
-        const list = Object.entries(teams).map(([team, rs]) => { const top = [...rs].sort((x, y) => y.score - x.score).slice(0, size); return { team, count: top.length, sum: top.reduce((t, r) => t + r.score, 0), tie: top.reduce((t, r) => t + r.tie, 0) }; });
-        if (list.length) out.push({ title: `Team championship (best ${size})`, final: done1, head: ['Rank', 'Team', 'Scores counted', 'Total'], rows: Accounts.rankRows(list, t => t.sum, t => t.tie).map(r => [r.rank, r.a.team, r.a.count, n3(r.score)]) });
+        const teams = Accounts.teamStandings(members, s);
+        if (teams.length) out.push({ title: `Team championship (best ${Accounts.teamCountOf(s)})`, final: done1, head: ['Rank', 'Team', 'Scores counted', 'Total'], rows: teams.map(r => [r.rank, r.a.team, r.a.count, n3(r.score)]) });
     }
     const order = (e) => ['Best Player', 'All-Round', 'Pole Final', 'Rope Final', 'Hanging Final'].indexOf(e.event);
     events.filter(e => order(e) >= 0).sort((x, y) => order(x) - order(y)).forEach(e => {

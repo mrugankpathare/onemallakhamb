@@ -204,6 +204,18 @@ export function rankShared(list, scoreFn) {
 export const teamCountOf = (s) => Math.max(1, Number(s?.teamCount) || (s?.mode === 'scorebook' && Number(s.teamSize)) || 5);
 /** The most players a scorebook team may have in one age group. 0: no limit. */
 export const teamLimitOf = (s) => (Number(s?.teamCount) && Number(s.teamSize)) || 0;
+/**
+ * Team championship of one category: the best scores of each team in Competition 1, then their tie-breaks.
+ * The results page, the PDF and the history all use this. Rows: { a: { team, count, sum, tie }, rank, score }.
+ */
+export function teamStandings(members, settings) {
+    const count = teamCountOf(settings), teams = new Map();
+    members.forEach(a => { const n = phaseTotal(a, 'comp1', settings), tie = phaseTieBreak(a, 'comp1', settings), t = a.team || ''; if (n > 0) teams.set(t, [...(teams.get(t) || []), { n, tie }]); });
+    return rankRows([...teams].map(([team, l]) => {
+        const top = l.sort((x, y) => (milli(y.n) - milli(x.n)) || (milli(y.tie) - milli(x.tie))).slice(0, count);
+        return { id: team, team, count: top.length, sum: top.reduce((t, x) => t + x.n, 0), tie: top.reduce((t, x) => t + x.tie, 0) };
+    }), t => t.sum, t => t.tie);
+}
 /** "SHIVNERI B" and "SHIVNERI" are two teams of one club. */
 const parentClub = (team) => (/^(.*?)(?:\s+(?:[-–]\s*)?[A-Z])?$/.exec(team || '')?.[1] || team || '').trim();
 
@@ -931,14 +943,15 @@ const actions = {
         catch (e) { alert(e.message); unbusy(btn); }
     },
     async claimOmId(form) {
-        const msg = form.parentElement.querySelector('.om-claim__msg');
-        const btn = form.querySelector('button');
-        busy(btn, '…'); msg.textContent = '';
+        const btn = form.querySelector('button'), now = () => document.querySelector('[data-acc-claim]') || form; // the page may be redrawn meanwhile
+        const say = (t) => { const m = now().parentElement?.querySelector('.om-claim__msg'); if (m) m.textContent = t; };
+        busy(btn, '…'); say('');
         try {
             await ctx.claimId(form.omid.value);
+            now().reset();
             window.omToast?.('Player ID added. Your results are on your account.', 'ok');
             ctx.onChange?.();
-        } catch (e) { msg.textContent = e.message; }
+        } catch (e) { say(e.message); }
         unbusy(btn);
     },
     async claimFound(uid, btn) {

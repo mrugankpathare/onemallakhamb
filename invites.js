@@ -2,7 +2,7 @@
 //   invitations/{competitionId}_{clubUid}: { competitionId, clubUid, sentBy, sentAt, status: 'sent' | 'entered' | 'declined' }
 // The competition's name and dates are read from the competition itself, so an invitation never shows old details.
 // The club answers with the normal entry form. The site sends no emails: coaches see invitations when they open it.
-import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, where, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { doc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, where, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { esc, endOf, statusOf } from "./hub.js";
 import { compFrom, safeId, userFrom } from "./names.js";
 import * as Clubs from "./clubs.js";
@@ -22,27 +22,23 @@ const day = (s) => { const d = new Date(s); return s && !Number.isNaN(+d) ? d.to
 // The coach's side: invitations to the clubs they run
 // ---------------------------------------------------------------------
 const following = new Map(); // club → { stop, list }
-const comps = new Map();     // competition → its data, or null when it is gone
+const comps = new Map();     // competition → { stop, data }, followed live: dates change, and entries open and close
 let owner = '';
 
 /** Follow the invitations of every club this person runs. Safe to call often. */
 export function watchInvites() {
     const me = ctx.getUser()?.uid || '', clubs = new Map((me ? Clubs.all() : []).map(c => [c.uid, c]));
-    if (me !== owner) { following.forEach(f => f.stop()); following.clear(); comps.clear(); owner = me; }
+    if (me !== owner) { following.forEach(f => f.stop()); following.clear(); owner = me; }
     following.forEach((f, uid) => { if (!clubs.has(uid)) { f.stop(); following.delete(uid); } });
+    watchComps();
     clubs.forEach((c, uid) => {
         if (following.has(uid)) return;
         const f = { stop: () => { }, list: [] };
         following.set(uid, f);
         const listen = (tries) => {
-            f.stop = onSnapshot(query(invitations(), where('clubUid', '==', uid)), async snap => {
-                const list = snap.docs.map(read).filter(i => i.competitionId);
-                await Promise.all(list.filter(i => !comps.has(i.competitionId)).map(async i => {
-                    try { const s = await getDoc(doc(ctx.db, path('competitions'), i.competitionId)); comps.set(i.competitionId, s.exists() ? compFrom(s) : null); }
-                    catch (e) { console.warn('Invited competition', e.code); }
-                }));
-                if (following.get(uid) !== f) return;
-                f.list = list; ctx.onInvites();
+            f.stop = onSnapshot(query(invitations(), where('clubUid', '==', uid)), snap => {
+                f.list = snap.docs.map(read).filter(i => i.competitionId);
+                watchComps(); ctx.onInvites();
             }, e => {
                 console.warn('Invitations', e.code);
                 if (tries && following.get(uid) === f) setTimeout(() => { if (following.get(uid) === f) listen(tries - 1); }, 1500);
@@ -52,10 +48,27 @@ export function watchInvites() {
     });
 }
 
+function watchComps() {
+    const wanted = new Set([...following.values()].flatMap(f => f.list.map(i => i.competitionId)));
+    comps.forEach((c, id) => { if (!wanted.has(id)) { c.stop(); comps.delete(id); } });
+    wanted.forEach(id => {
+        if (comps.has(id)) return;
+        const c = { stop: () => { }, data: null };
+        comps.set(id, c);
+        const listen = (tries) => {
+            c.stop = onSnapshot(doc(ctx.db, path('competitions'), id), s => { c.data = s.exists() ? compFrom(s) : null; ctx.onInvites(); }, e => {
+                console.warn('Invited competition', e.code);
+                if (tries && comps.get(id) === c) setTimeout(() => { if (comps.get(id) === c) listen(tries - 1); }, 1500);
+            });
+        };
+        listen(3);
+    });
+}
+
 /** Invitations that can still be answered: [{ comp, club, status }], the next competition first. */
 export function openInvites() {
     const clubs = new Map(Clubs.all().map(c => [c.uid, c]));
-    return [...following].flatMap(([uid, f]) => f.list.map(i => ({ comp: comps.get(i.competitionId), club: clubs.get(uid), status: i.status })))
+    return [...following].flatMap(([uid, f]) => f.list.map(i => ({ comp: comps.get(i.competitionId)?.data, club: clubs.get(uid), status: i.status })))
         .filter(x => x.comp && x.club && x.status !== 'declined' && !x.comp.isArchived && x.comp.competitionSettings?.registrationConfig?.enabled && statusOf(x.comp) !== 'results')
         .sort((a, b) => endOf(a.comp).localeCompare(endOf(b.comp)));
 }
@@ -67,7 +80,7 @@ export function invitesHtml() {
         const start = day(comp.startDate || comp.date), end = day(comp.endDate), data = `data-comp="${esc(comp.id)}" data-uid="${esc(club.uid)}"`, last = day(comp.competitionSettings.registrationConfig.editCutoffDate);
         return `<li class="om-list__row"><div><strong>${esc(comp.name)}</strong>${status === 'entered' ? ' <span class="om-tag om-tag--final">Entry sent</span>' : ''}
             <span class="om-meta">${esc([several && `For ${club.name}`, start + (end && end !== start ? ` – ${end}` : ''), [comp.district, comp.state].filter(Boolean).join(', '), comp.level].filter(Boolean).join(' · '))}</span>
-            <span class="om-meta">${esc([comp.organizerName && `From ${comp.organizerName}`, last && `Enter by ${last}`].filter(Boolean).join(' · '))}</span></div>
+            <span class="om-meta">${esc([comp.organizerName && `From ${comp.organizerName}`, last && `Entries can be changed until ${last}`].filter(Boolean).join(' · '))}</span></div>
             <div class="om-actions">${status === 'entered' ? `<button type="button" class="om-btn om-btn--ghost om-btn--sm" data-invite="enter" ${data}>Open entry</button>`
                 : `<button type="button" class="om-btn om-btn--primary om-btn--sm" data-invite="enter" ${data}>Enter team</button><button type="button" class="om-btn om-btn--ghost om-btn--sm" data-invite="no" ${data}>Not going</button>`}</div></li>`;
     };
@@ -109,7 +122,8 @@ export async function openInvitePanel(comp) {
 }
 export function closeInvitePanel() { panel = null; }
 
-const stateOf = (p, c) => (p.entered.has(c.uid) ? 'entered' : p.sent.get(c.uid) || '');
+// "Entered" needs an entry that is there: the organiser may have deleted it.
+const stateOf = (p, c) => { const s = p.sent.get(c.uid) || ''; return p.entered.has(c.uid) ? 'entered' : s === 'entered' ? 'sent' : s; };
 const canInvite = (p, c) => !stateOf(p, c);
 const shown = (p) => { const q = low(p.search).trim(); return p.clubs.filter(c => !q || low(`${c.name} ${c.district} ${c.state}`).includes(q)); };
 
@@ -177,7 +191,7 @@ document.addEventListener('click', async (e) => {
     const { invite, comp, uid, inviteWithdraw, inviteAgain } = b.dataset, p = panel;
     if (invite === 'enter') { Clubs.pick(uid); ctx.enterTeam(comp); return; }
     if (invite === 'no') {
-        if (!confirm(`Tell the organiser that your team is not going to ${comps.get(comp)?.name || 'this competition'}? You can still enter with their link.`)) return;
+        if (!confirm(`Tell the organiser that your team is not going to ${comps.get(comp)?.data?.name || 'this competition'}? You can still enter with their link.`)) return;
         b.disabled = true;
         try { await answer(comp, uid, 'declined'); toast('The organiser can see that you are not going.'); }
         catch (err) { console.error('Invitation', err); b.disabled = false; toast('Not saved. Check your connection and try again.', 'error'); }
@@ -190,6 +204,17 @@ document.addEventListener('click', async (e) => {
     try { await deleteDoc(doc(ctx.db, path('invitations'), idOf(p.comp.id, inviteWithdraw))); p.sent.delete(inviteWithdraw); if (panel === p) paintList(); }
     catch (err) { console.error('Withdraw', err); b.disabled = false; toast('Not withdrawn. Check your connection and try again.', 'error'); }
 });
+
+/** The organiser deleted a club's entry. With no other entry, its invitation is open again, so the club can send a new one. */
+export async function entryDeleted(compId, clubUid) {
+    if (!clubUid) return;
+    try {
+        const left = await getDocs(query(collection(ctx.db, path('registrations')), where('competitionId', '==', compId)));
+        if (left.docs.some(d => d.data().clubUid === clubUid)) return;
+        const mine = (await getDocs(query(invitations(), where('competitionId', '==', compId)))).docs.find(d => d.data().clubUid === clubUid);
+        if (mine?.data().status === 'entered') await setDoc(mine.ref, { competitionId: compId, clubUid, sentBy: ctx.getUser().uid, sentAt: serverTimestamp(), status: 'sent' });
+    } catch (e) { console.warn('Invitation not reopened', e.code); } // entries may be closed by now
+}
 
 /** Before a competition is deleted for good. */
 export async function deleteInvites(compId) {
