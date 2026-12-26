@@ -24,7 +24,8 @@ const CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I
 const random = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => CHARS[b % CHARS.length]).join('');
 const place = (s, n) => (String(s || '').toUpperCase().replace(/[^A-Z]/g, '') + 'XXX').slice(0, n);
 export const newOmId = (state, district) => `OM-${place(state, 2)}-${place(district, 3)}-${random(10)}`; // long enough that nobody can guess one
-const newPid = () => `p_${random(16)}`;
+// The maker's account is part of the mark (the rules check it), so nobody can copy the mark of another athlete's ID.
+const newPid = () => `p_${ctx?.getUser()?.uid || 'x'}_${random(16)}`;
 
 const words = (s) => personName(s).toLowerCase().split(' ').filter(Boolean);
 const sorted = (s) => words(s).sort().join(' ');
@@ -139,7 +140,7 @@ export async function linkToClub(rawId, club) {
     return { omId, ...(await getDoc(ref)).data() };
 }
 /** The roster place of the person an ID belongs to, or -1. */
-export const rosterPlace = (roster, d) => { const i = roster.findIndex(a => a.pid === d.pid); return i > -1 ? i : roster.findIndex(a => a.dob === d.dob && sameName(a.name, d.name)); };
+export const rosterPlace = (roster, d) => { const i = roster.findIndex(a => a.pid === d.pid && (a.dob === d.dob || sameName(a.name, d.name))); return i > -1 ? i : roster.findIndex(a => a.dob === d.dob && sameName(a.name, d.name)); };
 /** The roster with this player on it once, under the ID on their account. */
 export function withPlayer(roster, d, email = '') {
     const i = rosterPlace(roster, d), extra = email ? { email } : {};

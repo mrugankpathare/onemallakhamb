@@ -2,7 +2,7 @@
 //   users/{club_NAME}: { role: 'team', name, headEmail, headCoachName, coachEmails[], athletes[], … }
 // Its athletes' dates of birth and its join requests are private: see club-roster.js.
 // Clubs made before this are a login's own profile, users/{uid}: that login is the head coach until it hands over.
-import { doc, getDoc, getDocs, setDoc, addDoc, deleteDoc, collection, query, where, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { doc, getDoc, getDocs, setDoc, deleteDoc, arrayUnion, collection, query, where, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import * as Ids from "./player-ids.js";
 import * as Roster from "./club-roster.js";
 import { esc, clubOf } from "./hub.js";
@@ -29,7 +29,7 @@ export function initClubs(c) {
 export function watch() {
     const role = ctx.getProfile()?.role, me = myEmail(), key = me && ['team', 'coach'].includes(role) ? `${me}|${role}` : '';
     if (key === watching) return waiting;
-    stops.forEach(f => f()); stops = []; found = {}; watching = key; details.forEach(d => d.stop()); details.clear();
+    stops.forEach(f => f()); stops = []; found = {}; asking = ''; watching = key; details.forEach(d => d.stop()); details.clear();
     if (!key) return (waiting = Promise.resolve());
     const wheres = { head: where('headEmail', '==', me), coach: where('coachEmails', 'array-contains', me), email: where('email', '==', me) };
     let settled = false;
@@ -44,7 +44,7 @@ export function watch() {
 }
 // The private half of each club this person runs.
 function follow() {
-    const clubs = new Map(Object.values(found).flat().filter(runs).map(c => [c.uid, c]));
+    const clubs = new Map(Object.values(found).flat().filter(c => runs(c) && joined(c)).map(c => [c.uid, c]));
     // Somebody who became head coach, or no longer is, starts again: only the head coach sees who asks.
     details.forEach((d, uid) => { if (!clubs.has(uid) || d.head !== isHead(clubs.get(uid))) { d.stop(); details.delete(uid); } });
     clubs.forEach((c, uid) => {
@@ -86,6 +86,15 @@ export const ready = () => watch();
 export const headEmail = (c) => low(c.headEmail) || (/@placeholder\.com$/.test(c.email || '') ? '' : low(c.email));
 export const isHead = (c) => !!c && headEmail(c) === myEmail();
 const runs = (c) => headEmail(c) === myEmail() || (c.coachEmails || []).includes(myEmail());
+// Any head coach can put any email on their list, so the person says yes before the club is theirs too.
+// Otherwise their athletes could end up in a stranger's club.
+const joined = (c) => isHead(c) || (ctx.getProfile()?.acceptedClubs || []).includes(c.uid);
+const invites = () => [...new Map(Object.values(found).flat().filter(c => runs(c) && !joined(c)).map(c => [c.uid, c])).values()];
+async function acceptClub(uid) {
+    const p = ctx.getProfile();
+    await setDoc(doc(users(), ctx.getUser().uid), { acceptedClubs: arrayUnion(uid) }, { merge: true });
+    if (p) p.acceptedClubs = [...new Set([...(p.acceptedClubs || []), uid])];
+}
 
 /** Every club this person may manage, by name. */
 export function all() {
@@ -99,7 +108,7 @@ export function all() {
     }
     const own = list.get(u.uid);
     // An older copy with the same name as the login's own club is the same club.
-    Object.values(found).flat().forEach(c => { if (c.uid !== u.uid && runs(c) && (c.headEmail || c.name !== own?.name)) list.set(c.uid, c); });
+    Object.values(found).flat().forEach(c => { if (c.uid !== u.uid && runs(c) && joined(c) && (c.headEmail || c.name !== own?.name)) list.set(c.uid, c); });
     return [...list.values()].map(whole).sort((a, b) => a.name.localeCompare(b.name));
 }
 /** The club being worked on, or null. */
@@ -117,11 +126,24 @@ export async function create(rawName, roster = []) {
     const name = clubCaps(rawName), p = ctx.getProfile() || {}, uid = clubId(name);
     await setDoc(doc(users(), uid), {
         role: 'team', name, headEmail: myEmail(), headCoachName: p.role === 'team' ? p.headCoachName || '' : p.name || '', coachEmails: [], coachRequests: [], athletes: [],
-        country: p.country || 'India', state: p.state || '', district: p.district || '', createdBy: ctx.getUser().uid, createdAt: serverTimestamp()
+        country: p.country || 'India', state: p.state || '', district: p.district || '', createdBy: ctx.getUser().uid, createdAt: serverTimestamp(), confirmed: false
     });
     if (roster.length) await change(uid, () => ({ roster }));
+    await tellAdmin(`New club: ${name}${p.district || p.state ? ` (${place(p)})` : ''}. Open Teams and confirm it if ${p.name || 'this person'} really runs this club.`).catch(e => console.warn('Admin not told', e.code));
     pick(uid);
     return uid;
+}
+
+/** A message for the site administrator. A person can have five unread ones. False when all five are taken. */
+export async function tellAdmin(message) {
+    const u = ctx.getUser(), name = ctx.getProfile()?.name || '';
+    for (let n = 1; n <= 5; n++) {
+        try {
+            await setDoc(doc(ctx.db, `/artifacts/${ctx.appId}/public/data/admin_inbox`, `${u.uid}_${n}`), { userId: u.uid, userName: String(name).slice(0, 300), userEmail: u.email, message: String(message).slice(0, 2000), createdAt: serverTimestamp() });
+            return true;
+        } catch (e) { if (e.code !== 'permission-denied') throw e; }
+    }
+    return false;
 }
 
 const squash = (s) => low(clubOf(clubCaps(s))).replace(/[^\p{L}\p{N}]/gu, '');
@@ -158,17 +180,23 @@ export function switcherHtml(id) {
 
 const setupForm = (value = '') => `<form class="club-find" data-club-find><label for="club-name">Club name</label>
     <div class="club-find__row"><input id="club-name" class="om-input" maxlength="100" autocomplete="off" value="${esc(value)}" required><button class="om-btn om-btn--primary">Continue</button></div></form>
-    <div data-club-found aria-live="polite"></div>`;
+    <div data-club-found aria-live="polite">${askingHtml()}</div>`;
+
+/** Clubs that put this person on their list of coaches, until they answer. */
+const invitesHtml = () => { const list = invites(); return !list.length ? '' : `<section class="om-panel om-panel--accent" id="club-invites"><header class="om-panel__head"><h4>Clubs that added you as a coach</h4><span class="om-count">${list.length}</span></header>
+    <p class="om-panel__sub">Join only a club you know. Its other coaches see the athletes you add.</p>
+    <ul class="om-list">${list.map(c => `<li class="om-list__row"><div><strong>${esc(c.name)}</strong><span class="om-meta">${esc([place(c), headEmail(c) && `Head coach ${headEmail(c)}`].filter(Boolean).join(' · '))}</span></div>
+        <div class="om-actions"><button type="button" class="om-btn om-btn--primary om-btn--sm" data-club-invite="join" data-uid="${esc(c.uid)}">Join</button><button type="button" class="om-btn om-btn--ghost om-btn--sm" data-club-invite="no" data-uid="${esc(c.uid)}">Decline</button></div></li>`).join('')}</ul></section>`; };
 
 /** For a coach without a club. */
 export function noClubHtml() {
     const team = ctx.getProfile()?.role === 'coach' ? ctx.getProfile().team : '';
-    return `<section class="om-panel om-panel--accent" id="club-setup"><header class="om-panel__head"><h4>Set up your club</h4></header>
+    return `${invitesHtml()}<section class="om-panel om-panel--accent" id="club-setup"><header class="om-panel__head"><h4>Set up your club</h4></header>
         <p class="om-panel__sub">Type the club's name. If it is already here, you can ask to join it. If not, you create it and become its head coach.</p>${setupForm(['No-Team-Selected', 'Other'].includes(team) ? '' : team || '')}</section>
         <p class="om-fine">Has another coach already set up the club? They can also add you with this email: <strong class="club-email">${esc(myEmail())}</strong></p>`;
 }
 
-export const headerHtml = (c) => `<header class="club-head"><div><h4>${esc(c.name)}</h4><p class="om-panel__sub">${esc([place(c), isHead(c) ? 'You are the head coach' : 'You are a coach'].filter(Boolean).join(' · '))}</p></div>${switcherHtml('club-switch')}</header>`;
+export const headerHtml = (c) => `<header class="club-head"><div><h4>${esc(c.name)}</h4><p class="om-panel__sub">${esc([place(c), isHead(c) ? 'You are the head coach' : 'You are a coach'].filter(Boolean).join(' · '))}</p></div>${switcherHtml('club-switch')}</header>${c.confirmed === false ? '<p class="club-note" id="club-waiting">The site administrator has not confirmed this club yet. You can already add athletes and send entries. Players can ask to join, and you can approve past results, once it is confirmed.</p>' : ''}${invitesHtml()}`;
 
 /** Who can open the club, its address, and another club. */
 export function accessHtml(c) {
@@ -212,6 +240,7 @@ export async function fillIds(root, clubUid, roster) {
 async function findClub(form) {
     const out = form.parentElement.querySelector('[data-club-found]'), name = clubCaps(form.querySelector('input').value), say = (t) => { out.innerHTML = `<p class="club-note">${t}</p>`; };
     if (squash(name).length < 3) return say('Type the full name of the club.');
+    asking = '';
     say('Looking for the club…');
     let clubs;
     try { clubs = (await getDocs(query(users(), where('role', '==', 'team')))).docs.map(d => userFrom(d)).filter(c => c.name); }
@@ -226,14 +255,17 @@ async function findClub(form) {
         + (same.length ? '' : `<p class="club-note">${near.length ? 'If not, create' : 'This club is not here yet. Create'} <strong>${esc(name)}</strong> and you become its head coach. Check the spelling: results are matched by this name.</p><button type="button" class="om-btn om-btn--${near.length ? 'ghost' : 'primary'}" data-club-create="${esc(name)}">Create this club</button>`);
 }
 
+let asking = ''; // the answer to the last request, kept while the page redraws
+const askingHtml = () => (asking ? `<p class="club-note" role="status">${esc(asking)}</p>` : '');
 async function askToJoin(uid) {
     const name = ctx.getProfile()?.name || '', u = ctx.getUser();
     const snap = await getDoc(doc(users(), uid));
     if (!snap.exists()) throw new Error('This club no longer exists.');
     const club = userFrom(snap);
     await setDoc(doc(Roster.coachAsksOf(uid), u.uid), { name: String(name).slice(0, 120), email: myEmail(), at: Date.now() });
+    await acceptClub(uid); // asking is saying yes: once let in, the club is theirs
     // Nobody can say yes in a club without a head coach, so the admin is told.
-    if (!headEmail(club)) await addDoc(collection(ctx.db, `/artifacts/${ctx.appId}/public/data/admin_inbox`), { userId: u.uid, userName: name, userEmail: myEmail(), message: `Asks to run ${club.name}, which has no head coach.`, createdAt: serverTimestamp() });
+    if (!headEmail(club) && !await tellAdmin(`Asks to run ${club.name}, which has no head coach.`)) return 'You asked to join. The site administrator still has five unread messages from you, so this one was not sent. Try again later.';
     return headEmail(club) ? 'You asked to join. The head coach has to say yes.' : 'This club has no head coach yet, so your request went to the site administrator.';
 }
 
@@ -276,18 +308,28 @@ document.addEventListener('submit', async (e) => {
     } catch (err) { msg.textContent = failed(err, 'Club'); } finally { btn.disabled = false; }
 });
 document.addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-club-do], [data-club-ask], [data-club-create]');
+    const b = e.target.closest('[data-club-do], [data-club-ask], [data-club-create], [data-club-invite]');
     if (!b) return;
-    const club = current(), { clubDo, clubAsk, clubCreate, email } = b.dataset, a = ACTIONS[clubDo];
+    const club = current(), { clubDo, clubAsk, clubCreate, clubInvite, uid, email } = b.dataset, a = ACTIONS[clubDo];
     if (a && (!club || (a.sure && !confirm(a.sure(email, club))))) return;
     b.disabled = true;
     try {
         if (a) {
+            if (clubDo === 'head') await acceptClub(club.uid); // stays on as a coach
             await change(club.uid, c => a.edit(c, email));
             for (const r of (club.coachRequests || []).filter(r => r.id && ['accept', 'decline'].includes(clubDo) && low(r.email) === email)) await deleteDoc(doc(Roster.coachAsksOf(club.uid), r.id));
             toast(a.done(email));
         }
-        else if (clubAsk) { const said = await askToJoin(clubAsk); b.closest('.om-actions').innerHTML = `<span class="om-meta">${said}</span>`; }
+        else if (clubInvite) {
+            if (clubInvite === 'join') { await acceptClub(uid); pick(uid); follow(); await Promise.all([...details.values()].map(d => d.ready)); toast('You joined the club.'); }
+            else { await change(uid, c => ({ coachEmails: c.coachEmails.filter(x => low(x) !== myEmail()) })); toast('Declined.'); }
+            ctx.onSwitch();
+        }
+        else if (clubAsk) {
+            asking = await askToJoin(clubAsk);
+            const box = b.isConnected ? b.closest('[data-club-found]') : document.querySelector('[data-club-found]'); // saving the profile may have redrawn the page
+            if (box) box.innerHTML = askingHtml();
+        }
         else { await create(clubCreate); toast(`${clubCreate} is ready. Add your athletes next.`); }
     } catch (err) {
         b.disabled = false;

@@ -8,7 +8,7 @@ import path from 'node:path';
 // The modules import Firebase from a CDN; swap those imports for stubs so Node can load them.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'om-'));
 fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-for (const f of ['accounts', 'names', 'player-ids', 'club-roster', 'player-stats', 'player-stats-page', 'cleanup', 'judging', 'hub', 'display', 'set-timer', 'results-pdf', 'team-stats', 'team-stats-page']) {
+for (const f of ['accounts', 'names', 'player-ids', 'club-roster', 'player-stats', 'player-stats-page', 'cleanup', 'judging', 'hub', 'display', 'set-timer', 'results-pdf', 'team-stats', 'team-stats-page', 'clubs']) {
     const src = fs.readFileSync(new URL(`../${f}.js`, import.meta.url), 'utf8')
         .replace(/import \{([^}]*)\} from "https:\/\/[^"]+";/gs, (_, n) => `const ${n.split(',').map(x => x.trim()).filter(Boolean).map(x => `${x}=()=>{}`).join(',')};`);
     fs.writeFileSync(path.join(dir, `${f}.js`), src);
@@ -190,4 +190,33 @@ test('results PDF of a scorebook: same lists as its results page', () => {
     assert.deepEqual(t.map(x => [x.title, x.final, x.rows.map(r => r[1]).join('')]), [['Individual results', true, 'BAC'], ['Pole', true, 'AB'], ['Rope', true, 'BA'], ['Team championship (best 1)', true, 'T']]);
     assert.deepEqual(t[0].rows[0], [1, 'B', 'T', '7.000', '9.000', '16.000']);
     assert.equal(Pdf.categoryTables(make('apparatus'), 'U-9 Mini / Girls').some(x => x.title === 'Individual results'), false);
+});
+test('team statistics leave out a competition the club does not count', () => {
+    const c = { id: 'x', name: 'x', startDate: '2026-01-01', published: true, competitionSettings: { mode: 'scorebook', groups: [] }, allAthletes: [{ id: 1, name: 'Om Rao', team: 'SAMARTH', agegroup: 'U-14', gender: 'Boys', scores: { comp1: { P: { averageScore: 7 } } } }] };
+    assert.equal(T.teamRecord([c], { name: 'Samarth' }).people.length, 1); assert.equal(T.teamRecord([c], { name: 'Samarth', hiddenComps: ['x'] }).people.length, 0);
+});
+
+// ---------- What strangers can write ----------
+const N = await load('names');
+test('made-up text and values are made harmless', () => {
+    const c = N.cleanDeep({ team: 'constructor', name: '__proto__', createdAt: { toMillis: 1, seconds: 2 }, ok: 'Pune' });
+    assert.deepEqual(c, { team: '', name: '', createdAt: { seconds: 2 }, ok: 'Pune' });
+    const img = (u) => N.tidyComp({ id: 'a', imageUrl: u }).imageUrl;
+    assert.equal(img('data:image/png;base64,AAAA'), 'data:image/png;base64,AAAA');
+    ['https://example.com/a.png', 'data:image/svg+xml;base64,AAAA', 'data:image/png;base64,AA"onerror="x'].forEach(u => assert.equal(img(u), ''));
+});
+test('a club speaks for its own name and squads, not for a club whose name is its own less a letter', () => {
+    assert.equal(A.teamOfClub('Shivaji Akhada - B', 'SHIVAJI AKHADA'), true); assert.equal(A.teamOfClub('SHIVAJI AKHADA', 'Shivaji Akhada'), true);
+    assert.equal(A.teamOfClub('SHIVAJI AKHADA', 'SHIVAJI AKHADA B'), false); assert.equal(A.teamOfClub('SHIVAJI AKHADA B', 'SHIVAJI AKHADA B'), true); assert.equal(A.teamOfClub('', ''), false);
+});
+test('a copied mark on an ID does not take over another athlete', () => {
+    const roster = [{ name: 'Om Rao', dob: '2013-01-01', pid: 'p1' }, { name: 'Dev Joshi', dob: '2012-01-01' }];
+    assert.equal(Ids.rosterPlace(roster, { pid: 'p1', name: 'Somebody Else', dob: '2010-01-01' }), -1);
+    assert.equal(Ids.rosterPlace(roster, { pid: 'p1', name: 'Om Rao', dob: '2013-01-01' }), 0); assert.equal(Ids.rosterPlace(roster, { pid: 'p9', name: 'Dev Joshi', dob: '2012-01-01' }), 1);
+});
+test('clean-up takes emails out of the public file, and links the result where one account has that email', () => {
+    const c = comp('m', field([8, 7.5, 7], 0)); c.allAthletes[0].email = 'A@example.com'; c.allAthletes[1].email = 'b@example.com'; Object.assign(c.allAthletes[2], { email: 'c@example.com', rejectedUids: ['uc'] });
+    const p = Clean.planClean(c, { marks: false, keys: true }, {}, {}, { 'a@example.com': 'ua', 'c@example.com': 'uc' });
+    assert.equal(JSON.stringify(p.athletes).includes('example.com'), false); assert.deepEqual(p.athletes.map(a => a.uid || ''), ['ua', '', '']);
+    assert.deepEqual(Object.values(p.emails), ['b@example.com', 'c@example.com']); assert.equal(p.nKeys, 3);
 });

@@ -17,75 +17,35 @@
     <meta name="twitter:card" content="summary">
     <meta property="og:type" content="website">
     <meta property="og:image" content="https://mrugankpathare.github.io/onemallakhamb/icon-512.png">
-    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-    <script>
-        // Palette. Tailwind's stock palettes are remapped so the
-        // thousands of class strings generated in app.js inherit the new look:
-        //   slate/gray/zinc/neutral/stone, Apple greys
-        //   blue/indigo/sky/violet/purple/teal/cyan, one blue accent
-        (function () {
-            const ink = { 50: '#f5f5f7', 100: '#ebebf0', 200: '#d2d2d7', 300: '#b0b0b5', 400: '#86868b', 500: '#6e6e73', 600: '#515154', 700: '#424245', 800: '#2c2c2e', 900: '#1d1d1f', 950: '#000000' };
-            const violet = { 50: '#eef5fe', 100: '#d9e9fc', 200: '#b3d3f9', 300: '#7fb6f4', 400: '#4596ec', 500: '#147ce5', 600: '#0071e3', 700: '#0066cc', 800: '#0051a2', 900: '#003f80', 950: '#002a57' };
-            const leaf = { 50: '#edfbf1', 100: '#d3f5dd', 200: '#a8eabb', 300: '#6fd98f', 400: '#3ccb67', 500: '#28b14f', 600: '#248a3d', 700: '#1b7535', 800: '#185d2d', 900: '#154d27', 950: '#072a13' };
-            const brass = { 50: '#fff8e6', 100: '#ffefc2', 200: '#ffe08a', 300: '#ffd060', 400: '#f5c542', 500: '#d9a000', 600: '#b07f00', 700: '#8a6300', 800: '#6b4d00', 900: '#563e00', 950: '#2e2100' };
-            const bronze = { 50: '#faf4ef', 100: '#f2e3d6', 200: '#e4c6ad', 300: '#d3a37f', 400: '#c98a5b', 500: '#a0653a', 600: '#85522f', 700: '#6b4227', 800: '#573622', 900: '#482e1e', 950: '#26170e' };
-            tailwind.config = {
-                darkMode: 'class',
-                theme: {
-                    extend: {
-                        colors: {
-                            slate: ink, gray: ink, zinc: ink, neutral: ink, stone: ink,
-                            blue: violet, indigo: violet, sky: violet, violet, purple: violet, teal: violet, cyan: violet,
-                            green: leaf, emerald: leaf, amber: brass, yellow: brass, orange: bronze,
-                            ink
-                        },
-                        fontFamily: {
-                            sans: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Text"', '"Segoe UI"', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif'],
-                            display: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Text"', '"Segoe UI"', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif'],
-                            mono: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Text"', '"Segoe UI"', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif']
-                        },
-                        borderRadius: { sm: '6px', DEFAULT: '8px', md: '10px', lg: '12px', xl: '14px', '2xl': '18px', '3xl': '22px' },
-                        boxShadow: {
-                            sm: '0 1px 0 rgba(0, 0, 0,0.05)',
-                            DEFAULT: '0 1px 2px rgba(0, 0, 0,0.08)',
-                            md: '0 6px 16px -8px rgba(0, 0, 0,0.25)',
-                            lg: '0 12px 28px -14px rgba(0, 0, 0,0.35)',
-                            xl: '0 18px 40px -18px rgba(0, 0, 0,0.45)',
-                            '2xl': '0 28px 60px -24px rgba(0, 0, 0,0.55)',
-                            inner: 'inset 0 1px 2px rgba(0, 0, 0,0.06)'
-                        }
-                    }
-                }
-            };
-        })();
-    </script>
     <!-- Bump ?v= here, on style.css and on the main script whenever any file changes, so nobody gets a stale mix. -->
     <script type="importmap">
         { "imports": {
-            "./locations.js": "./locations.js?v=20270102a",
-            "./names.js": "./names.js?v=20270102a",
-            "./accounts.js": "./accounts.js?v=20270102a",
-            "./hub.js": "./hub.js?v=20270102a",
-            "./display.js": "./display.js?v=20270102a",
-            "./scorebook.js": "./scorebook.js?v=20270102a",
-            "./judging.js": "./judging.js?v=20270102a",
-            "./judges.js": "./judges.js?v=20270102a",
-            "./results-pdf.js": "./results-pdf.js?v=20270102a",
-            "./set-timer.js": "./set-timer.js?v=20270102a",
-            "./judge-stats.js": "./judge-stats.js?v=20270102a",
-            "./judge-stats-page.js": "./judge-stats-page.js?v=20270102a",
-            "./player-ids.js": "./player-ids.js?v=20270102a",
-            "./player-stats.js": "./player-stats.js?v=20270102a",
-            "./player-stats-page.js": "./player-stats-page.js?v=20270102a",
-            "./team-stats.js": "./team-stats.js?v=20270102a",
-            "./team-stats-page.js": "./team-stats-page.js?v=20270102a",
-            "./club-roster.js": "./club-roster.js?v=20270102a",
-            "./clubs.js": "./clubs.js?v=20270102a",
-            "./cleanup.js": "./cleanup.js?v=20270102a"
+            "./locations.js": "./locations.js?v=20270103a",
+            "./names.js": "./names.js?v=20270103a",
+            "./accounts.js": "./accounts.js?v=20270103a",
+            "./hub.js": "./hub.js?v=20270103a",
+            "./display.js": "./display.js?v=20270103a",
+            "./scorebook.js": "./scorebook.js?v=20270103a",
+            "./judging.js": "./judging.js?v=20270103a",
+            "./judges.js": "./judges.js?v=20270103a",
+            "./results-pdf.js": "./results-pdf.js?v=20270103a",
+            "./set-timer.js": "./set-timer.js?v=20270103a",
+            "./judge-stats.js": "./judge-stats.js?v=20270103a",
+            "./judge-stats-page.js": "./judge-stats-page.js?v=20270103a",
+            "./player-ids.js": "./player-ids.js?v=20270103a",
+            "./player-stats.js": "./player-stats.js?v=20270103a",
+            "./player-stats-page.js": "./player-stats-page.js?v=20270103a",
+            "./team-stats.js": "./team-stats.js?v=20270103a",
+            "./team-stats-page.js": "./team-stats-page.js?v=20270103a",
+            "./club-roster.js": "./club-roster.js?v=20270103a",
+            "./clubs.js": "./clubs.js?v=20270103a",
+            "./cleanup.js": "./cleanup.js?v=20270103a"
         } }
     </script>
-    <link rel="stylesheet" href="style.css?v=20270102a">
-    <script src="site.js?v=20270102a" defer></script>
+    <link rel="stylesheet" href="style.css?v=20270103a">
+    <!-- Built from the classes used here and in the scripts: npm run build:css in tests/. It comes after style.css. -->
+    <link rel="stylesheet" href="vendor/tailwind.css?v=20270103a">
+    <script src="site.js?v=20270103a" defer></script>
 </head>
 
 <body class="flex flex-col min-h-screen">
@@ -1827,7 +1787,7 @@
         </div>
     </footer>
 
-    <script type="module" src="app.js?v=20270102a"></script>
+    <script type="module" src="app.js?v=20270103a"></script>
 
     <datalist id="om-state-list"></datalist>
     <datalist id="om-district-list"></datalist>

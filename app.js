@@ -450,7 +450,9 @@ async function syncPlayerProfileToRoster(profileData, userEmail) {
         return;
     }
 
-    const teamDocs = await teamDocsNamed(teamName);
+    // A club nobody has checked yet gets no player's date of birth.
+    const named = await teamDocsNamed(teamName), teamDocs = named.filter(d => d.data().confirmed !== false);
+    if (named.length && !teamDocs.length) window.omToast?.(`Your profile is saved. The site administrator has not confirmed ${clubCaps(teamName)} yet, so no request was sent. Save your profile again in a few days.`, 'error');
     const myId = PlayerIds.claimedIds().find(d => d.omId === userProfile?.omId);
 
     if (teamDocs.length) {
@@ -912,7 +914,7 @@ async function saveOneScore(athleteId, stage, code, score, group) {
             if (i < 0) throw { say: 'Not saved. This athlete is no longer in the competition.' };
             if (Judges.isStageLocked({ ...comp, id: compId }, group, stage)) throw { say: 'Not saved. This category was locked in the meantime.' };
             const { athlete, marks } = Judging.withScore(comp.allAthletes[i], stage, code, score);
-            totalsIn(athlete, comp.competitionSettings || {});
+            if (isBoss()) totalsIn(athlete, comp.competitionSettings || {}); // the rules take nothing but the score from a scorer
             let list = [...comp.allAthletes]; list[i] = athlete;
             // Scores from the older site still have their marks in the public list. The organiser's saves move them.
             if (isBoss()) { const rest = Judging.splitMarks(list); list = rest.athletes; Object.assign(marks, rest.marks); }
@@ -934,7 +936,7 @@ async function saveStage(stateKey, field, value, compId = currentCompetitionId) 
 }
 
 // --- Audit log: one entry per score, lock, rank or format change (written after the save succeeds) ---
-const auditVal = (v) => v === null || v === undefined ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v));
+const auditVal = (v) => (v === null || v === undefined ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v))).slice(0, 20000);
 const scoreSummary = (s) => s ? `${(s.jScores || []).join(' / ')}${s.time ? ` · time ${s.time}` : ''}${s.deductions ? ` · penalty ${s.deductions}` : ''}` : '';
 function logChange(action, { category = '', athlete = null, oldValue = null, newValue = null, details = '' } = {}) {
     return Accounts.audit(action, details, {
@@ -1407,7 +1409,8 @@ function displayFancyResults() {
 
         const tagClass = isLocked ? 'text-green-700 bg-green-100 border-green-200' : 'text-amber-700 bg-amber-100 border-amber-200';
         const tagText = isLocked ? 'Final Result' : 'Live Standings';
-        const cleanKey = groupKey.replace(/[\s/]/g, '_');
+        // Stands inside page code below, so nothing an organiser typed goes in: letters, numbers and _ only.
+        const cleanKey = `${sortedGroupKeys.indexOf(groupKey)}_${groupKey.replace(/[^\p{L}\p{N}]/gu, '_')}`;
 
         const overrideBtnHtml = (isAdmin && isLocked) ? `<button data-group="${groupKey}" class="edit-ranks-btn text-[10px] bg-slate-800 hover:bg-black text-white px-2 py-0.5 rounded shadow-sm transition-colors ml-2 uppercase font-bold tracking-wide">Edit Ranks</button>` : '';
 
@@ -2227,15 +2230,7 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
         if (team === 'Other') {
             team = 'No-Team-Selected';
             const inboxInfo = document.getElementById('prof-other-team-info').value.trim();
-            if (inboxInfo) {
-                addDoc(collection(db, `/artifacts/${__app_id}/public/data/admin_inbox`), {
-                    userId: currentUser.uid,
-                    userName: profileData.name,
-                    userEmail: currentUser.email,
-                    message: inboxInfo.slice(0, 2000),
-                    createdAt: serverTimestamp()
-                }).catch(console.error);
-            }
+            if (inboxInfo) Clubs.tellAdmin(`${profileData.name}: ${inboxInfo}`).catch(console.error);
         }
 
         profileData.team = team;
@@ -2258,6 +2253,8 @@ document.getElementById('save-profile-btn').addEventListener('click', async () =
     }
 
     if (role === 'team') {
+        // Under another name it could pass for another club, so the admin confirms it again.
+        if (userProfile?.name && clubCaps(userProfile.name) !== profileData.name) profileData.confirmed = false;
         profileData.headCoachName = personName(document.getElementById('prof-headcoach').value);
         profileData.address = document.getElementById('prof-address').value.trim();
         profileData.pinCode = document.getElementById('prof-pincode').value.trim();
@@ -2626,7 +2623,7 @@ async function renderUserDashboard() {
         }).catch(() => {});
 
         if (suggestions.length) {
-            Accounts.loadLinkRequests().then(reqs => paint(reqs.filter(r => r.requesterUid === currentUser.uid))).catch(() => {});
+            Accounts.loadLinkRequests({ mine: true }).then(paint).catch(() => {});
         }
         // Quietly convert email/OM-ID matches into permanent uid links, and cache the tally.
         Accounts.hardenLinks(record).catch(() => {});
@@ -3835,7 +3832,7 @@ async function importRegistrations() {
                 if (existing.has(key(a))) { skipped++; return; }
                 const entry = { id: newAthleteId(), name: a.name, team: a.team, agegroup: a.agegroup, gender: a.gender, scores: { comp1: {}, comp2: {}, comp3: {} }, fromRegistration: reg.id, fromClub: reg.clubName };
                 // Competition files are public, so no email, date of birth or player ID goes in. `pid` only links.
-                if (typeof a.pid === 'string') entry.pid = a.pid.slice(0, 40);
+                if (typeof a.pid === 'string') entry.pid = a.pid.slice(0, 200); // whole: it holds an account's id
                 if (isInv) { entry.apparatus = a.apparatus; entry['best-championship'] = 'No'; }
                 list.push(entry);
                 existing.add(key(a));
@@ -3921,13 +3918,18 @@ async function loadAdminTeams() {
 
 
 
-    const tbody = document.getElementById('admin-teams-tbody');
-    tbody.innerHTML = adminTeamsList.map(t => `
+    paintAdminTeams();
+}
+/** Clubs waiting for a check come first. Until then players can't send them a date of birth. */
+function paintAdminTeams() {
+    adminTeamsList.sort((a, b) => (a.confirmed === false ? 0 : 1) - (b.confirmed === false ? 0 : 1));
+    document.getElementById('admin-teams-tbody').innerHTML = adminTeamsList.map(t => `
         <tr>
-            <td class="px-4 py-3 font-bold">${Hub.esc(t.name)} ${t.isVirtual ? '<span class="ml-2 bg-slate-100 text-slate-500 text-[9px] px-1.5 py-0.5 rounded uppercase font-bold border border-slate-200">CSV Only</span>' : ''}</td>
+            <td class="px-4 py-3 font-bold">${Hub.esc(t.name)}${t.confirmed === false ? '<span class="om-meta">New. Does this coach really run it?</span>' : ''}</td>
             <td class="px-4 py-3 text-slate-500">${Hub.esc(Clubs.headEmail(t)) || '<span class="italic text-slate-400">None</span>'}</td>
-            <td class="px-4 py-3 text-center">${Roster.openRoster(t).length}</td>
+            <td class="px-4 py-3 text-center">${(t.roster || Roster.openRoster(t)).length}</td>
             <td class="px-4 py-3 text-right">
+                ${t.confirmed === false ? `<button class="om-btn om-btn--primary om-btn--sm" data-confirm-club="${Hub.esc(t.uid)}">Confirm club</button>` : ''}
                 <button class="edit-admin-team-btn text-indigo-600 font-bold mr-2" data-uid="${Hub.esc(t.uid)}">Edit</button>
                 <button class="delete-admin-team-btn text-red-500 hover:text-red-700 font-bold" data-uid="${Hub.esc(t.uid)}" data-name="${Hub.esc(t.name)}">&times;</button>
             </td>
@@ -6220,6 +6222,15 @@ document.body.addEventListener('click', async (e) => {
         deleteAdminTeam(deleteAdminTeamBtn.dataset.uid, deleteAdminTeamBtn.dataset.name);
     }
 
+    const confirmClubBtn = target.closest('[data-confirm-club]');
+    if (confirmClubBtn) {
+        const club = adminTeamsList.find(x => x.uid === confirmClubBtn.dataset.confirmClub);
+        if (club && confirm(`Confirm ${club.name}, run by ${Clubs.headEmail(club) || 'nobody yet'}? Players can then send this club their date of birth, and it can approve past results under its name.`)) try {
+            await updateDoc(doc(db, `/artifacts/${__app_id}/public/data/users`, club.uid), { confirmed: true });
+            club.confirmed = true; paintAdminTeams(); window.omToast?.(`${club.name} is confirmed.`, 'ok');
+        } catch (e) { saveFailed(e); }
+    }
+
     const adminEditTeamBtn = target.closest('.edit-admin-team-btn');
     if (adminEditTeamBtn) {
         const uid = adminEditTeamBtn.dataset.uid;
@@ -6306,17 +6317,7 @@ document.body.addEventListener('click', async (e) => {
                 adminTeamsList[tIndex].roster = updatedRoster;
             }
 
-            document.getElementById('admin-teams-tbody').innerHTML = adminTeamsList.map(team => `
-                <tr>
-                    <td class="px-4 py-3 font-bold">${team.name} ${team.isVirtual ? '<span class="ml-2 bg-slate-100 text-slate-500 text-[9px] px-1.5 py-0.5 rounded uppercase font-bold border border-slate-200">CSV Only</span>' : ''}</td>
-                    <td class="px-4 py-3 text-slate-500">${Clubs.headEmail(team) || '<span class="italic text-slate-400">None</span>'}</td>
-                    <td class="px-4 py-3 text-center">${(team.roster || Roster.openRoster(team)).length}</td>
-                    <td class="px-4 py-3 text-right">
-                         <button class="edit-admin-team-btn text-indigo-600 font-bold mr-2" data-uid="${team.uid}">Edit</button>
-                         <button class="delete-admin-team-btn text-red-500 hover:text-red-700 font-bold" data-uid="${team.uid}" data-name="${team.name}">&times;</button>
-                    </td>
-                </tr>
-            `).join('');
+            paintAdminTeams();
 
             // Automatically sync the newly defined emails to the actual global comp arrays
             for (let player of updatedRoster) {

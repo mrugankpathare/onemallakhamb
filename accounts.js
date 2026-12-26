@@ -22,7 +22,7 @@
 
 import { change, whole, openRoster } from "./club-roster.js";
 import {
-    doc, getDoc, setDoc, addDoc, collection, query, where, getDocs,
+    doc, getDoc, setDoc, addDoc, collection, query, where, limit, getDocs,
     serverTimestamp, runTransaction, arrayUnion
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -57,7 +57,7 @@ export function accountKeys(user, profile) {
     return {
         // IDs the player claimed from a club: `pids` are exact, `vouched` is the club's word for name + club.
         pids: new Set(claimed.map(d => d.pid).filter(Boolean)),
-        vouched: claimed.filter(d => d.team && !d.sharedName).flatMap(d => [d.team, ...(d.pastTeams || [])].map(t => ({ words: nameKey(d.name).split(' '), club: clubKey(t), girl: girlish(d.gender) }))),
+        vouched: claimed.filter(d => d.team && !d.sharedName).flatMap(d => [d.team, ...(d.pastTeams || [])].map(t => ({ words: nameKey(d.name).split(' '), club: t, girl: girlish(d.gender) }))),
         uid: user?.uid || null,
         email: (user?.email || profile?.email || '').toLowerCase() || null,
         omIds,
@@ -75,12 +75,15 @@ const clubKey = (team) => {
     for (let i = 0; i < 2; i++) t = t.replace(/\s*(?:[-–]\s*|\()?\b[A-Z]\)?$/, '').trim() || t;
     return t.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 };
+const plainTeam = (team) => String(team || '').toUpperCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** Is this team in a result the club itself, or one of its squads? The club's own name keeps its last letter: "SHIVAJI B" has no say over "SHIVAJI". */
+export const teamOfClub = (team, club) => !!plainTeam(club) && [plainTeam(team), clubKey(team)].includes(plainTeam(club));
 const girlish = (g) => /^(g|f|w)/i.test(g || '');
 // Same club, same gender, and one name contains the other ("Rohan Patil", "Rohan Suresh Patil").
 const vouchedFor = (entry, keys) => {
     if (!keys.vouched?.length || entry.pid || entry.email) return false;
     const w = nameKey(entry.name).split(' ').filter(Boolean);
-    return w.length > 1 && keys.vouched.some(v => v.club === clubKey(entry.team) && v.girl === girlish(entry.gender)
+    return w.length > 1 && keys.vouched.some(v => teamOfClub(entry.team, v.club) && v.girl === girlish(entry.gender)
         && (w.every(x => v.words.includes(x)) || v.words.every(x => w.includes(x))));
 };
 
@@ -128,7 +131,7 @@ function hangingEligible(a, settings) {
     return isMale && ['A-18', 'U-18', 'U-17', 'U-19'].includes((a.agegroup || '').toUpperCase());
 }
 
-const phaseTotal = (a, phase, settings) =>
+export const phaseTotal = (a, phase, settings) =>
     appScore(a, phase, 'P') + appScore(a, phase, 'R') + (hangingEligible(a, settings) ? appScore(a, phase, 'H') : 0);
 
 // Tie-break rule = the tieBreakerScore saved with each score by calculateScores() in app.js:
@@ -588,16 +591,23 @@ export async function claimPlaceholder(placeholderUid) {
     await mergePlaceholder(placeholderUid, ctx.getUser().uid);
 }
 
-export async function loadLinkRequests({ teamName = null } = {}) {
-    const base = collection(ctx.db, path('link_requests'));
-    const snap = await getDocs(query(base, where('status', '==', 'pending')));
+export async function loadLinkRequests({ teamName = null, mine = false } = {}) {
+    // Only what this person may decide or has asked: the club's name and its squads, as in the rules.
+    const only = mine ? [where('requesterUid', '==', ctx.getUser()?.uid || '')]
+        : teamName ? [where('teamKey', 'in', [norm(teamName), ...[...'abcdefghijklmnopqrstuvwxyz'].map(x => `${norm(teamName)} ${x}`)])] : [];
+    const snap = await getDocs(query(collection(ctx.db, path('link_requests')), where('status', '==', 'pending'), ...only, limit(300)));
     const text = (v) => (typeof v === 'string' ? safeText(v) : '');
     let reqs = snap.docs.map(d => { const r = d.data(); return {
         id: d.id, compId: text(r.compId), athleteId: r.athleteId, status: 'pending', createdAt: r.createdAt, requesterUid: text(r.requesterUid),
         requesterName: personName(text(r.requesterName)), requesterTeam: clubCaps(text(r.requesterTeam)), athleteName: personName(text(r.athleteName)),
         team: clubCaps(text(r.team)), agegroup: text(r.agegroup), compName: text(r.compName), ...(r.kind && { kind: 'placeholder' })
     }; });
-    if (teamName) reqs = reqs.filter(r => teamRelated(r.team, teamName));
+    if (teamName) reqs = reqs.filter(r => teamOfClub(r.team, teamName));
+    // The name on a request was typed by whoever sent it. The admin also sees whose account it is.
+    if (!teamName && !mine && ctx.isAdmin?.()) await Promise.all([...new Set(reqs.map(r => r.requesterUid))].filter(Boolean).slice(0, 100).map(async uid => {
+        const u = await getDoc(doc(ctx.db, path('users'), uid)).then(s => (s.exists() ? userFrom(s) : null), () => null);
+        reqs.filter(r => r.requesterUid === uid).forEach(r => { r.account = u ? `${u.name || 'No name'}, ${u.email || 'no email'}${u.dob ? `, born ${u.dob}` : ''}` : 'no profile'; });
+    }));
     return reqs.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
 }
 
@@ -609,9 +619,12 @@ export async function decideLinkRequest(reqId, approve) {
     if (r.status !== 'pending') throw new Error('This request was already decided.');
     if (approve && r.kind) throw new Error('This is an old kind of request. Reject it, and use “Merge a profile” in Roles and directory.');
     if (approve) {
+        const asker = ctx.isAdmin?.() ? await getDoc(doc(ctx.db, path('users'), r.requesterUid)).then(s => norm(s.data()?.email), () => '') : '';
         const n = await patchEntries(r.compId, (a, comp) => {
             if (String(a.id) !== String(r.athleteId)) return false;
             if (a.uid && a.uid !== r.requesterUid) throw new Error('Entry is already linked to a different account.');
+            if ((a.rejectedUids || []).includes(r.requesterUid)) throw new Error('This player said before that this result is not theirs. Reject the request.');
+            if (a.email && norm(a.email) !== asker) throw new Error(ctx.isAdmin?.() ? 'This result carries another person’s email address. Correct that in the competition first.' : 'This result carries an email address, so only the admin can approve this request.');
             // The words on the request were written by the person who asks: they must be the entry's own.
             const same = [[a.name, r.athleteName], [a.team, r.team], [comp.name, r.compName]].every(([x, y]) => norm(safeText(x)) === norm(safeText(y)));
             if (!same) throw new Error('This request does not describe the result it asks for. Reject it.');
@@ -654,12 +667,12 @@ export async function linkFromRoster({ email, name, teamName }) {
     for (const c of comps) {
         if (c.id === 'global_settings') continue;
         const list = c.allAthletes || [];
-        const hit = list.some(a => !a.uid && (!a.email || norm(a.email) === email) && nameKey(a.name) === nk && teamRelated(a.team, teamName));
+        const hit = list.some(a => !a.uid && (!a.email || norm(a.email) === email) && nameKey(a.name) === nk && teamOfClub(a.team, teamName));
         if (!hit) continue;
         try {
             total += await patchEntries(c.id, a => {
                 if (a.uid || (a.email && norm(a.email) !== email)) return false;
-                if (nameKey(a.name) !== nk || !teamRelated(a.team, teamName)) return false;
+                if (nameKey(a.name) !== nk || !teamOfClub(a.team, teamName)) return false;
                 if ((a.rejectedUids || []).includes(account.uid)) return false;
                 stampEntry(a, account.uid);
                 return true;
@@ -831,13 +844,14 @@ export function renderRequestsHtml(reqs, { title = 'Result link requests' } = {}
     return `
     <section class="om-panel om-panel--accent">
         <header class="om-panel__head"><h4>${esc(title)}</h4><span class="om-count">${reqs.length}</span></header>
-        <p class="om-panel__sub">Players asking to attach a past result to their account. Approve only if you know it's them.</p>
+        <p class="om-panel__sub">Players asking to attach a past result to their account. The name was typed by the person who asks. Approve only if you know it's them.</p>
         <ul class="om-list">
             ${reqs.map(r => `<li class="om-list__row">
                 <div>
                     <strong>${esc(r.requesterName)}</strong>${r.requesterTeam ? ` <span class="om-meta">${esc(r.requesterTeam)}</span>` : ''}
                     <span class="om-meta">${r.kind ? 'An old kind of request, which can only be rejected.'
                         : `wants “${esc(r.athleteName)}” — ${esc(r.team)} · ${esc(groupTitle(r.agegroup))} · ${esc(r.compName)}`}</span>
+                    ${r.account ? `<span class="om-meta">Account: ${esc(r.account)}</span>` : ''}
                 </div>
                 <div class="om-actions">
                     <button class="om-btn om-btn--primary om-btn--sm" data-acc="approve" data-id="${esc(r.id)}">Approve</button>

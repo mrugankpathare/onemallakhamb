@@ -38,7 +38,9 @@ function rankField(comp, a, stage, code, best) {
     const manual = inv(comp) && !best ? comp.competitionState?.[`${a.agegroup} / ${a.gender} / ${title(a.apparatus)}`]?.manualRanks : null;
     return rankRows(list, x => scoreOf(x, stage, code)?.final || 0, x => appTieBreak(x, stage, code), manual);
 }
-const shape = (rows) => {
+const shapes = new WeakMap();
+const shape = (rows) => shapes.get(rows) || shapes.set(rows, shapeOf(rows)).get(rows);
+const shapeOf = (rows) => {
     const s = rows.map(r => r.score).sort((x, y) => y - x);
     return { n: s.length, avg: mean(s), top: s[0], third: s[2] ?? null, low: s[s.length - 1] };
 };

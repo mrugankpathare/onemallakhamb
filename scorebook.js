@@ -478,7 +478,8 @@ async function submitAdd(btn) {
             if (g && genderOf(gender) !== g.gender) throw new Error(`${groupLabel(g)} is a ${g.gender.toLowerCase()} group.`);
             // Don't create a duplicate placeholder if this exact person already exists.
             const existing = (players || []).find(p => nameKey(p.name) === nameKey(`${fname} ${lname}`) && dob && p.dob === dob);
-            if (existing) person = existing;
+            // Somebody with an account wrote that name and date themselves, so the admin decides if it is the same person.
+            if (existing && (existing.placeholder || window.confirm(`${existing.name}, born ${existing.dob}, already has an account${existing.email ? ` (${existing.email})` : ''}${existing.team ? `, team ${existing.team}` : ''}. Is this the same person? OK links the result to that account. Cancel makes a new profile.`))) person = existing;
             else {
                 btn.disabled = true; btn.textContent = 'Creating…';
                 person = await createPlaceholderPlayer({ fname, lname, gender, dob, team });

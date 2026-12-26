@@ -4,7 +4,6 @@
 // OM_PART=4 (every screen at phone widths), OM_PART=5 (player IDs, player and team statistics, clean-up)
 // or OM_PART=6 (competition modes, Old Code of Points, scorebook tools, home page order).
 // The parts can run side by side when each has its own emulators: point --config at a copy of firebase.json with other ports.
-// Offline: point OM_TAILWIND_CSS at a built stylesheet to stand in for cdn.tailwindcss.com.
 import { createRequire } from 'node:module';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -35,7 +34,6 @@ const server = http.createServer((req, res) => {
 await new Promise(r => server.once('listening', r));
 const SITE = `http://localhost:${server.address().port}/index.html?emulator=1`;
 const lib = Object.fromEntries(['app', 'auth', 'firestore'].map(n => [n, fs.readFileSync(path.join(import.meta.dirname, `node_modules/firebase/firebase-${n}.js`), 'utf8').replace(/firebasejs\/[\d.]+\//g, 'firebasejs/10.12.2/')]));
-const css = process.env.OM_TAILWIND_CSS && fs.readFileSync(process.env.OM_TAILWIND_CSS, 'utf8');
 
 const browser = await chromium.launch({ env: { ...process.env, LC_ALL: 'C.UTF-8' } }); // so downloads keep Marathi file names
 const problems = [];
@@ -46,7 +44,6 @@ async function open(name, { width = 375, height = 667, hash = '', dark = false }
         if (['localhost', '127.0.0.1'].includes(u.hostname)) return r.continue();
         const m = /firebase-(app|auth|firestore)\.js$/.exec(u.pathname);
         if (m) return r.fulfill({ contentType: 'text/javascript', body: lib[m[1]] });
-        if (u.hostname === 'cdn.tailwindcss.com') return css ? r.fulfill({ contentType: 'text/javascript', body: `window.tailwind={};{const s=document.createElement('style');s.textContent=${JSON.stringify(css)};addEventListener('DOMContentLoaded',()=>document.head.append(s));document.head.append(s)}` }) : r.continue();
         return r.abort();
     });
     ctx.setDefaultTimeout(12000);
@@ -228,7 +225,7 @@ await check('the Superior opens the panel, sees flags and the calculation, and c
     const p = P.j1; await btn(p, 'Open the panel').click(); await see(p, 'Average of the middle two'); await see(p, 'Base Score'); await see(p, "Judges can't see these"); await see(p, 'Over the tolerance limit');
     await wide(p, 'Superior'); assert.ok(await p.evaluate(() => { const e = document.querySelector('.jd-scroll'); return e.scrollWidth <= e.clientWidth; }), 'the marks table fits'); await shot(p, '09-superior'); await btn(p, 'Confirm score').click(); await shot(p, '10-confirm'); await inSheet(p, 'Confirm score').click(); await see(p, 'Confirmed and public');
     const marks = await Promise.all([1, 2, 3, 4, 5].map(i => get(`competitions/dig/judging/comp1_P_101/marks/${uids[`j${i}`]}`))), f = J.finalScore(marks.map(m => m.total), 92, 0), a = (await get('competitions/dig')).allAthletes[0];
-    assert.equal(a.scores.comp1.P.averageScore, f.score); assert.equal(a.comp1_totalScore, f.score); assert.equal((await get('competitions/dig')).allAthletes.length, 5);
+    assert.equal(a.scores.comp1.P.averageScore, f.score); assert.equal((await get('competitions/dig')).allAthletes.length, 5);
     await until('flags stored', async () => (await db.collection(`${BASE}/competitions/dig/judging/comp1_P_101/flags`).get()).size >= 3);
 });
 
@@ -492,7 +489,10 @@ if (PART === 5 || !PART) {
     }, 5);
     const addAthlete = async (p, v) => { for (const [k, x] of Object.entries(v)) if (k === 'gender') await p.selectOption('#new-roster-gender', x); else await p.fill(`#new-roster-${k}`, x); await p.click('#add-to-roster-btn'); };
     await check('another coach adds, corrects and removes an athlete, but cannot change who has access', async () => {
-        const p = await user('coach5'); await p.locator('#lobby-page.active').waitFor(); await see(p, CLUB); await record(p); await p.locator('#club-coaches').waitFor();
+        const p = await user('coach5'); await p.locator('#lobby-page.active').waitFor(); await record(p);
+        // Anyone can type an email into their club: nothing happens until the coach says yes.
+        await p.locator('[data-club-invite=join]').waitFor(); assert.equal(await p.locator('#club-coaches').count(), 0); await fits(p, 'club invitation'); await p.locator('[data-club-invite=join]').click();
+        await p.locator('#club-coaches').waitFor(); await until('accepted', async () => (await get(`users/${uids.coach5}`)).acceptedClubs?.includes(uids.club5));
         await addAthlete(p, { fname: 'isha', lname: 'gore', dob: '2014-06-07', gender: 'Girls' });
         await until('27 IDs', async () => (await ids()).length === 27); const d = (await ids()).find(x => x.name === 'Isha Gore'); assert.equal(d.clubUid, uids.club5);
         await p.locator('#user-dash-content').getByText(d.omId).waitFor(); assert.equal((await clubDoc()).roster.length, 27);
@@ -529,6 +529,18 @@ if (PART === 5 || !PART) {
         const p = await user('pre5'); await p.locator('#profile-page.active').waitFor(); await until('club made', async () => (await get('users/club_ADVANCE CLUB'))?.headEmail === E.pre5); await until('coach chosen', () => p.evaluate(() => document.getElementById('profile-role').value === 'coach')); assert.equal(await get(`users/${uids.pre5}`), undefined);
         const a = await user('admin'); await a.locator('#lobby-page.active').waitFor(); await a.evaluate(() => document.getElementById('admin-teams-btn').click()); const b = a.locator('.edit-admin-team-btn[data-uid="club_ADVANCE CLUB"]'); await b.waitFor(); await b.click(); await a.locator('#admin-team-edit-modal.active').waitFor(); assert.equal(await a.inputValue('#admin-team-edit-email'), E.pre5); await fits(a, 'admin club');
         await a.fill('#admin-team-edit-email', E.lead5); await a.click('#admin-team-edit-save'); await until('new head', async () => (await get('users/club_ADVANCE CLUB')).headEmail === E.lead5);
+        // A club somebody created themselves waits for the admin, who was told about it.
+        const id = 'club_ST. JOHN-S MALLAKHAMB - YOGA'; assert.equal((await get(`users/${id}`)).confirmed, false); assert.match((await get(`admin_inbox/${uids.lead5}_1`)).message, /New club: ST\. JOHN/);
+        await a.goto(SITE); await a.locator('#lobby-page.active').waitFor(); await a.waitForTimeout(800); await a.evaluate(() => document.getElementById('admin-teams-btn').click()); const yes = a.locator(`[data-confirm-club="${id}"]`); await yes.waitFor(); await fits(a, 'club to confirm');
+        await yes.click(); await until('confirmed', async () => (await get(`users/${id}`)).confirmed === true); await yes.waitFor({ state: 'detached' });
+    }, 5);
+    await check("a category name from an organiser never runs as code on the results page", async () => {
+        const bad = "x'),window.__ran=1,('", key = `${bad} / Boys`;
+        await past('bad5', 'Odd Names Cup', '2026-01-05', [8, 7], 80);
+        await at('competitions/bad5').set({ ...(await get('competitions/bad5')), competitionSettings: { type: 'federation' }, competitionState: { [key]: st({ phase: 'finished' }), [G1]: st({ phase: 'finished' }) }, allAthletes: (await get('competitions/bad5')).allAthletes.map((x, i) => ({ ...x, agegroup: i ? 'U-14' : bad, name: i ? '<img src=x onerror=window.__ran=1>' : 'constructor' })), createdAt: { toMillis: 1, seconds: 1 } });
+        const g = await open('odd5'); await g.goto(`${SITE}&c=bad5`); await g.locator('[onclick^="toggleAccordion"]').first().waitFor();
+        for (const x of await g.locator('[onclick^="toggleAccordion"]').all()) await x.click(); await g.waitForTimeout(500);
+        assert.equal(await g.evaluate(() => window.__ran), undefined); await g.locator('[id^="acc-"]:not(.hidden)').first().waitFor(); await at('competitions/bad5').delete(); await g.close();
     }, 5);
     await check('a coach answers players who ask to join; an entry link leads a coach without a club to set one up, then opens the entry', async () => {
         const ask = (n, e) => ({ name: n, dob: '2014-04-04', gender: 'Boys', email: e, requestedAt: 1 }), p = P.coach5; await p.bringToFront(); await p.selectOption('#club-switch', uids.club5).catch(() => { });
@@ -612,6 +624,9 @@ if (PART === 5 || !PART) {
         if (SHOTS) for (const w of [390, 1100]) { await p.setViewportSize({ width: w, height: 900 }); await p.waitForTimeout(200); await box.screenshot({ path: path.join(SHOTS, `team-${w}.png`) }); }
         if (SHOTS) { await p.evaluate(() => document.documentElement.classList.add('dark')); await box.screenshot({ path: path.join(SHOTS, 'team-dark.png') }); await p.evaluate(() => document.documentElement.classList.remove('dark')); }
         await box.getByRole('button', { name: 'Rohan Patil' }).click(); await box.locator('#ts-one').waitFor({ state: 'detached' });
+        // Any organiser can type a club's name: the club leaves such a competition out, and can count it again.
+        await box.locator('#ts-comps summary').click(); await box.locator('[data-ts-comp=old1]').click(); await until('left out', async () => (await get(`users/${uids.club5}`)).hiddenComps?.[0] === 'old1'); await box.getByRole('button', { name: 'Count again' }).waitFor(); await fits(p, 'competitions that count');
+        await box.locator('[data-ts-comp=old1]').click(); await until('counted again', async () => (await get(`users/${uids.club5}`)).hiddenComps.length === 0);
     }, 5);
     await check('the admin clean-up moves marks and dates out of public data and changes no score', async () => {
         await at('users/oldclub').set({ role: 'team', name: 'OLD CLUB', email: 'oldclub@example.com', roster: [{ name: 'Ojas Bhat', dob: '2012-12-12', gender: 'Boys', email: 'ojas@example.com', pid: 'p_ojas' }, { name: 'Ojas Bhat', dob: '2014-01-02', gender: 'Boys' }], pendingRequests: [{ name: 'Nia Shah', dob: '2013-03-03', gender: 'Girls', email: 'nia@example.com', requestedAt: 1 }] }); await at('link_requests/oldlink').set({ requesterUid: 'x', requesterDob: '2011-11-11', status: 'approved' });

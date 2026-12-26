@@ -413,7 +413,7 @@ service cloud.firestore {
     // Another name on an older club has to be confirmed by the admin, like a new club.
     function keepsClubName() {
       return resource.data.get('role', '') != 'team'
-          || (request.resource.data.get('name', '').upper() == resource.data.get('name', '').upper()
+          || (sameClubName(request.resource.data.get('name', ''), resource.data.get('name', ''))
               ? !changed().hasAny(['confirmed']) : request.resource.data.get('confirmed', true) == false);
     }
     // Players' dates of birth and results are for clubs that the admin has seen, and clubs from before this.
@@ -497,6 +497,8 @@ service cloud.firestore {
                         'athleteId', 'athleteName', 'oldValue', 'newValue', 'previousData', 'newData'])
                     && text(request.resource.data.get('competitionId', ''), 200) && text(request.resource.data.get('competitionName', ''), 300) && text(request.resource.data.get('category', ''), 300)
                     && text(request.resource.data.get('athleteId', ''), 200) && text(request.resource.data.get('athleteName', ''), 300)
+                    && text(request.resource.data.get('oldValue', ''), 20000) && text(request.resource.data.get('newValue', ''), 20000)
+                    && request.resource.data.get('previousData', {}).keys().size() <= 20 && request.resource.data.get('newData', {}).keys().size() <= 20
                     // About now: an entry dated years ahead would stay on top of the list for ever.
                     && request.resource.data.timestamp is int
                     && request.resource.data.timestamp > request.time.toMillis() - 172800000 && request.resource.data.timestamp < request.time.toMillis() + 172800000;

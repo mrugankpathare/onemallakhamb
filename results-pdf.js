@@ -57,11 +57,11 @@ export function categoryTables(comp, key, withMarks = false) {
     const events = Accounts.groupStandings(comp).filter(g => g.group === key), out = [];
     const done1 = !!comp.isArchived || (!!st.phase && st.phase !== 'comp1_scoring');
     // Once Comp 2 is declared, the admin's edited ranks belong to Comp 2, not to these scores.
-    const comp1 = Accounts.rankRows(members, a => a.comp1_totalScore || 0, a => Accounts.phaseTieBreak(a, 'comp1', s), !isInv(comp) && s.runComp2 && st.comp2_declared ? null : st.manualRanks);
+    const comp1 = Accounts.rankRows(members, a => Accounts.phaseTotal(a, 'comp1', s), a => Accounts.phaseTieBreak(a, 'comp1', s), !isInv(comp) && s.runComp2 && st.comp2_declared ? null : st.manualRanks);
     if (!best) {
         const has = new Set(comp1.map(r => r.a));
         out.push(scoreTable(isInv(comp) || !s.runComp2 ? 'Individual results' : 'Competition 1 (team round)', comp1, 'comp1', done1, members.filter(a => !has.has(a)), isInv(comp)));
-        const size = s.teamCount || 5, teams = {};
+        const size = s.teamCount || 5, teams = Object.create(null);
         comp1.forEach(r => (teams[r.a.team] ||= []).push(r));
         const list = Object.entries(teams).map(([team, rs]) => { const top = [...rs].sort((x, y) => y.score - x.score).slice(0, size); return { team, count: top.length, sum: top.reduce((t, r) => t + r.score, 0), tie: top.reduce((t, r) => t + r.tie, 0) }; });
         if (list.length) out.push({ title: `Team championship (best ${size})`, final: done1, head: ['Rank', 'Team', 'Scores counted', 'Total'], rows: Accounts.rankRows(list, t => t.sum, t => t.tie).map(r => [r.rank, r.a.team, r.a.count, n3(r.score)]) });
@@ -87,11 +87,11 @@ export function categoryTables(comp, key, withMarks = false) {
 
 /** The overall championship: each club's best team in every age group, added up. */
 export function overallTable(comp) {
-    const s = comp.competitionSettings || {}, clubs = {};
+    const s = comp.competitionSettings || {}, clubs = Object.create(null);
     if (!s.overallChampionship) return null;
-    (comp.allAthletes || []).filter(a => a.comp1_totalScore > 0).forEach(a => {
+    (comp.allAthletes || []).map(a => ({ a, total: Accounts.phaseTotal(a, 'comp1', s) })).filter(x => x.total > 0).forEach(({ a, total }) => {
         const m = /^(.*?)(?:\s+([A-Z]))?$/.exec(a.team || ''), club = (m?.[1] || a.team || '').trim();
-        (((clubs[club] ||= {})[a.agegroup] ||= {})[m?.[2] || 'A'] ||= []).push(a.comp1_totalScore);
+        (((clubs[club] ||= Object.create(null))[a.agegroup] ||= {})[m?.[2] || 'A'] ||= []).push(total);
     });
     const list = Object.entries(clubs).map(([club, ages]) => ({ club, total: Object.values(ages).reduce((t, kids) => t + Math.max(...Object.values(kids).map(l => l.sort((x, y) => y - x).slice(0, s.teamCount || 5).reduce((p, v) => p + v, 0))), 0) }));
     return list.length ? { title: 'Overall championship', head: ['Rank', 'Club', 'Total'], rows: Accounts.rankRows(list, c => c.total).map(r => [r.rank, r.a.club, n3(r.score)]) } : null;

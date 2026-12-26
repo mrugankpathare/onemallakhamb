@@ -4,7 +4,7 @@
 // Addresses: #judge, #judge/register, #judge/slip/<comp>/<score>, #judge/desk/<comp>/<score>,
 //            #judge/assign/<comp>, #judge/check/<comp>, #judge/stats[/<judge>]
 import {
-    doc, collection, collectionGroup, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, runTransaction, serverTimestamp
+    doc, collection, collectionGroup, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, limit, runTransaction, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import * as J from "./judging.js";
 import * as Accounts from "./accounts.js";
@@ -55,6 +55,8 @@ export function initJudging(c) {
 export function setUser(user) {
     offMe.forEach(f => f()); offMe = [];
     stop(); me = null; supervisor = false;
+    // The last account's marks and statistics leave the screen with it.
+    Stats.resetStats(); page().innerHTML = ''; document.querySelectorAll('.jd-sheet').forEach(d => d.dispatchEvent(new Event('cancel', { cancelable: true })));
     meReady = new Promise(r => { resolveMe = r; });
     paintDesk();
     if (!user) { resolveMe(); return; }
@@ -176,7 +178,7 @@ function register() {
             ${f('club', 'Club (write "No club" if you have none)', v.club, 'required maxlength="120"')}
             ${f('certificate', 'Judge qualification or certificate number (optional)', view.contact?.certificate, 'maxlength="80"')}
             ${note('Only you and the admin can see your phone and certificate number. Organisers see your name, state, district and club. An organiser has to put you on a panel before you can mark anyone.')}
-            ${me?.verified ? note('Changing your name removes the Verified badge until the admin checks it again.') : ''}
+            ${me?.verified ? note('Changing your name, club, district or state removes the Verified badge until the admin checks it again.') : ''}
             <button class="om-btn om-btn--primary om-btn--block" ${view.saving ? 'disabled' : ''}>${me ? 'Save' : 'Register'}</button>
         </form>`);
 }
@@ -188,7 +190,7 @@ async function saveRegistration(form) {
     try {
         await setDoc(ref('judges', uid()), {
             uid: uid(), name, state: safeText(d.state).trim(), district: safeText(d.district).trim(), club,
-            verified: !!me?.verified && me.name === name, registeredAt: me?.registeredAt || serverTimestamp(), updatedAt: serverTimestamp()
+            verified: !!me?.verified && me.name === name && me.club === club && me.state === safeText(d.state).trim() && me.district === safeText(d.district).trim(), registeredAt: me?.registeredAt || serverTimestamp(), updatedAt: serverTimestamp()
         });
         await setDoc(ref('judges', uid(), 'private', 'contact'), { phone: safeText(d.phone).trim(), certificate: safeText(d.certificate).trim(), email: ctx.getUser().email || '', updatedAt: serverTimestamp() });
         say(isNew ? 'You are registered as a judge.' : 'Saved.');
@@ -311,12 +313,13 @@ function home() {
             ${supervisor || isAdmin() ? '<button class="om-btn om-btn--ghost om-btn--block jd-gap" data-go="stats">Judge statistics</button>' : ''}<button class="om-btn om-btn--ghost om-btn--block jd-gap" data-act="exit">Back to competitions</button>`);
         return;
     }
-    const panels = watch('panels', query(collectionGroup(ctx.db, 'panels'), where('judgeUids', 'array-contains', user)), docs);
+    const panels = watch('panels', query(collectionGroup(ctx.db, 'panels'), where('judgeUids', 'array-contains', user), limit(500)), docs);
     if (panels === undefined) return wait();
     const compIds = [...new Set((panels || []).map(p => p.competitionId))];
-    const away = hiddenComps(), loading = compIds.some(c => watchComp(c) === undefined);
-    const mineNow = compIds.map(watchComp).filter(Boolean).filter(c => isDigital(c.competitionSettings) && !c.isArchived);
-    const comps = view.all ? mineNow : mineNow.filter(c => !away.includes(c.id)), put = mineNow.length - comps.length;
+    // A competition that was put away is not opened, so whoever added this judge costs them nothing more.
+    const away = hiddenComps(), wanted = compIds.filter(c => view.all || !away.includes(c)), loading = wanted.some(c => watchComp(c) === undefined);
+    const mineNow = wanted.map(watchComp).filter(Boolean).filter(c => isDigital(c.competitionSettings) && !c.isArchived);
+    const comps = mineNow, put = compIds.length - wanted.length;
     const today = todayStr(), isToday = (c) => startOf(c) <= today && endOf(c) >= today;
     comps.sort((x, y) => isToday(y) - isToday(x) || endOf(y).localeCompare(endOf(x)));
     const open = comps.find(c => c.id === view.comp) || comps[0];
@@ -488,7 +491,12 @@ function calcCards(s, marks, changes, { base: showBase = false, other = 0 } = {}
 function flagCard(s, p) {
     const found = J.computeFlags(s.seats, p.marks, p.changes, s.names), all = [...found, ...(p.stored || []).filter(f => !found.some(x => x.id === f.id))];
     if (p.stored && !isStoreOnly() && (isAdmin() || isOwner(s.competitionId) || s.superiorUid === uid())) found.filter(f => !p.stored.some(x => x.id === f.id)).forEach(f => storeFlag(s, f));
-    return card(all.length ? all.map(f => `<div class="jd-flag jd-flag--${['quiet', 'strong', 'red'].includes(f.level) ? f.level : 'quiet'}"><b>${esc(f.title)}</b><p>${esc(f.text)}</p>${p.reviews.filter(r => r.flagId === f.id).map(r => `<p class="jd-rev">Reviewed by ${esc(r.byName)}${r.note ? `: ${esc(r.note)}` : ''}</p>`).join('')}<button class="om-link" data-review="${esc(f.id)}">Add a "Reviewed" note</button></div>`).join('') : note('Nothing to review.'), 'Flags', "<i>Judges can't see these</i>");
+    return card(all.length ? all.map(f => `<div class="jd-flag jd-flag--${['quiet', 'strong', 'red'].includes(f.level) ? f.level : 'quiet'}"><b>${esc(f.title)}</b><p>${esc(f.text)}</p>${p.reviews.filter(r => r.flagId === f.id).map(r => `<p class="jd-rev">Reviewed by ${esc(whoIs(s, r))}${r.note ? `: ${esc(r.note)}` : ''}</p>`).join('')}<button class="om-link" data-review="${esc(f.id)}">Add a "Reviewed" note</button></div>`).join('') : note('Nothing to review.'), 'Flags', "<i>Judges can't see these</i>");
+}
+/** Who wrote a note: worked out from the account, because the name on it was typed by its writer. */
+function whoIs(s, r) {
+    const seat = seatOf(s, r.by), owner = (live[`comp:${s.competitionId}`] || {}).ownerId === r.by;
+    return seat ? `${seat}${s.names?.[seat] ? `, ${s.names[seat]}` : ''}` : owner ? 'the organiser' : 'a supervisor or the admin';
 }
 const isStoreOnly = () => !navigator.onLine;
 const storing = new Set();
@@ -524,8 +532,9 @@ function panelView(comp, s, mine) {
  * Confirm, or save a change to a confirmed score. In one transaction: read the competition again,
  * work the score out from the stored marks, and change only this athlete's one score.
  */
-async function publish(c, id, { newChange = null, decide = null, other = null, reason = null, confirm = false } = {}) {
-    const known = (live[`changes:${c}/${id}`] || []).map(x => x.id);
+async function publish(c, id, { newChange = null, decide = null, other = null, reason = null, confirm = false, seen = null } = {}) {
+    // The newest list of changes: one that arrived a moment ago must count too.
+    const known = await timed(getDocs(collection(ctx.db, base(), 'competitions', c, 'judging', id, 'changes'))).then(d => d.docs.map(x => x.id), () => (live[`changes:${c}/${id}`] || []).map(x => x.id));
     const out = await timed(J.retrying(() => runTransaction(ctx.db, async tx => {
         const s = (await tx.get(scoreRef(c, id))).data(), changes = [];
         for (const k of known) changes.push({ ...(await tx.get(scoreRef(c, id, 'changes', k))).data(), id: k });
@@ -542,9 +551,11 @@ async function publish(c, id, { newChange = null, decide = null, other = null, r
             const now = effective(s, marks, list), extra = other ?? s.otherDeduction ?? 0, i = comp.allAthletes.findIndex(a => String(a.id) === s.athleteId);
             if (i < 0) throw { say: 'This athlete is no longer in the competition.' };
             const was = comp.allAthletes[i], old = was.scores?.[s.stage]?.[s.apparatus], score = { ...J.toSiteScore(now.map(m => m.total), s.time, extra), timestamp: old?.digital ? old.timestamp : at, digital: true };
+            // What goes public is what the Superior just read on the screen.
+            if (seen && (s.time !== seen.time || Math.abs(score.averageScore - seen.score) > 0.0005)) throw { say: 'The time or a mark has just changed. Look at the new score, then confirm it.' };
             // The public list gets the final score only. The marks go to the private document.
             const { athlete, marks: hidden } = J.withScore(was, s.stage, s.apparatus, score);
-            ctx.totals(athlete, comp.competitionSettings || {});
+            if (isAdmin() || comp.ownerId === uid()) ctx.totals(athlete, comp.competitionSettings || {}); // the rules take nothing but the score from a judge
             const allAthletes = [...comp.allAthletes]; allAthletes[i] = athlete;
             tx.update(compRef(c), { allAthletes, lastEdit: J.editOf(uid(), serverTimestamp(), i, athlete, s.category, s.stage, s.apparatus, { scoreId: id }) });
             tx.set(ref('competitions', c, 'private', 'scores'), { marks: hidden }, { merge: true });
@@ -569,7 +580,7 @@ async function confirmScore() {
     const ok = await sheet(`Confirm ${s.athleteName}?`, `<div class="jd-parts">${line('Final score', f.score.toFixed(3), 'jd-line--big')}</div>${f.over ? '<p class="jd-over">Over the tolerance limit.</p>' : ''}${asks ? note('A change request is still open. You can decide it after confirming too.') : ''}${hand ? note(`This replaces ${Number(had.averageScore).toFixed(3)}, which was entered by hand.`) : ''}${note('The score goes public.')}`, [['cancel', 'Go back'], ['ok', 'Confirm score', 'primary']]);
     if (!ok) return;
     view.busy = true; render();
-    try { await publish(c, id, { confirm: true, other, reason: reason.trim() }); } catch (e) { failed(e, 'The score was not confirmed.'); }
+    try { await publish(c, id, { confirm: true, other, reason: reason.trim(), seen: { time: s.time, score: f.score } }); } catch (e) { failed(e, 'The score was not confirmed.'); }
     view.busy = false; view.other = view.oreason = undefined; render();
 }
 const athleteScore = (comp, s) => (comp?.allAthletes || []).find(a => String(a.id) === s.athleteId)?.scores?.[s.stage]?.[s.apparatus];
@@ -681,10 +692,12 @@ function assign(c) {
         ${card(`<div class="jd-req">${J.CLASSES.map(k => `<label class="jd-field">${k.toUpperCase()} (${pts(J.VALUE[k])})<input class="om-input" type="number" min="0" max="19" data-f="r-${k}" data-req="${k}" value="${P.required[k]}" ${have?.marked ? 'disabled' : ''}></label>`).join('')}</div>${note(have?.marked ? 'Fixed, because a judge has already submitted a mark.' : full ? `These add up to ${most}. Fixed after the first mark.` : `<span class="jd-bad">These must add up to ${most}.</span>`)}`, 'Required elements')}`,
         `<div class="jd-tot"><small>${have ? 'A replacement counts only for athletes that judge has not marked yet.' : 'Not saved yet'}</small></div><button class="om-btn om-btn--primary jd-go" data-act="save-panel" ${J.SEATS(P.size).every(x => by[P.seats[x]]) && full && !view.busy ? '' : 'disabled'}>Save panel</button>`);
 }
-/** Who may publish scores: the Superiors on a panel or an athlete's score now. Somebody who was replaced everywhere is off the list. */
+/** Who may publish scores: the Superiors on a panel, or on a score that is still open. Somebody who was replaced is off the list, for scores they confirmed too. */
 async function saveSuperiors(c) {
     const now = (await Promise.all(['panels', 'judging'].map(x => getDocs(col('competitions', c, x))))).flatMap(docs);
-    await setDoc(ref('competitions', c, 'private', 'judging'), { superiorUids: [...new Set(now.map(x => x.superiorUid).filter(Boolean))] });
+    const uids = [...new Set(now.filter(x => x.status !== 'confirmed').map(x => x.superiorUid).filter(Boolean))];
+    await setDoc(ref('competitions', c, 'private', 'judging'), { superiorUids: uids });
+    return now.filter(x => x.status === 'confirmed' && !uids.includes(x.superiorUid)).length;
 }
 async function savePanel() {
     const [, c] = route, comp = live[`comp:${c}`], panels = live[`panelsOf:${c}`], by = Object.fromEntries(live.judges.map(j => [j.uid, j])), [category, stage, apparatus] = view.key.split('|'), P = view.p;
@@ -708,9 +721,9 @@ async function savePanel() {
                 moved++;
             } catch (e) { console.warn('replace', s.id, e.code); left++; }
         }
-        await saveSuperiors(c);
+        const closed = await saveSuperiors(c);
         Accounts.audit('PANEL_SET', J.SEATS(P.size).map(s => `${s} ${by[seats[s]].name}`).join(', '), { competitionId: c, competitionName: comp.name || '', category: `${category} · ${STAGE[stage]}${apparatus === 'ALL' ? '' : ` · ${APP[apparatus]}`}`, oldValue: '', newValue: `${P.size} judges` });
-        say(`Panel saved${moved ? `, and ${moved} open score${moved === 1 ? '' : 's'} updated` : ''}.${left ? ` ${left} already marked by a judge you removed: kept as they were.` : ''}`);
+        say(`Panel saved${moved ? `, and ${moved} open score${moved === 1 ? '' : 's'} updated` : ''}.${left ? ` ${left} kept as they were, because a judge you removed has already marked.` : ''}${closed ? ` ${closed} confirmed score${closed === 1 ? '' : 's'} of a replaced Superior can now be changed only by the admin.` : ''}`);
         view.key = null;
     } catch (e) { failed(e, 'The panel was not saved.'); }
     view.busy = false; render();
@@ -852,7 +865,12 @@ export async function renderAdmin(el) {
         el.onclick = async e => {
             const b = e.target.closest('button'); if (!b) return;
             if (b.dataset.revoke && confirm(`Remove ${b.dataset.revoke} as Judge Supervisor?`)) await deleteDoc(ref('judge_supervisors', b.dataset.revoke)).catch(err => failed(err, 'Not removed.'));
-            else if (b.dataset.verify) await updateDoc(ref('judges', b.dataset.verify), { verified: !!b.dataset.on }).catch(err => failed(err, 'Not saved.'));
+            else if (b.dataset.verify) await runTransaction(ctx.db, async tx => {
+                // The badge is for the details on the screen, not for ones changed a second ago.
+                const now = read(await tx.get(ref('judges', b.dataset.verify))), seen = docs(list).find(j => j.id === b.dataset.verify);
+                if (b.dataset.on && ['name', 'club', 'district', 'state'].some(k => now[k] !== seen[k])) throw { say: 'This judge has just changed their details. Check them again.' };
+                tx.update(ref('judges', b.dataset.verify), { verified: !!b.dataset.on });
+            }).catch(err => failed(err, 'Not saved.'));
             else return;
             renderAdmin(el);
         };

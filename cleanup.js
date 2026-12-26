@@ -17,18 +17,21 @@ const copy = (v) => JSON.parse(JSON.stringify(v ?? null));
 const finals = (athletes) => JSON.stringify((athletes || []).map(a => [a.id, Object.entries(a.scores || {}).map(([st, c]) => [st, Object.entries(c || {}).map(([k, v]) => [k, v && typeof v === 'object' ? [v.averageScore ?? null, v.tieBreakerScore ?? null] : v])])]));
 const places = (comp) => JSON.stringify(groupStandings(comp).map(g => [g.group, g.event, g.rows.map(r => [r.a.id, r.rank, r.score])]));
 
+const mail = (e) => String(e || '').trim().toLowerCase();
 /** What would change in one competition. Throws if any score, place or mark would not survive. */
-export function planClean(comp, { marks = true, dobs = false, keys = false } = {}, had = {}, pids = {}) {
+export function planClean(comp, { marks = true, dobs = false, keys = false } = {}, had = {}, pids = {}, accounts = {}) {
     const before = comp.allAthletes || [];
     const split = marks ? splitMarks(copy(before)) : { athletes: copy(before), marks: {} };
     const found = Object.fromEntries(Object.entries(split.marks).filter(([, m]) => m.jScores?.length || m.superior !== null));
-    const dates = {};
+    const dates = {}, mails = {};
     if (dobs) split.athletes.forEach(a => { if (a.dob) dates[a.id] = a.dob; delete a.dob; });
     let nKeys = 0;
     if (keys) split.athletes.forEach(a => {
-        const pid = a.pid || (a.omId && pids[a.omId]);
-        if (!a.uid && !(a.omId && pid)) return; // the ID is all that links this result: it stays until the player has an account
-        const gone = ['omId', 'legacyOmId', ...(a.uid ? ['email'] : [])].filter(k => a[k]);
+        const pid = a.pid || (a.omId && pids[a.omId]), owner = accounts[mail(a.email)];
+        if (owner && !a.uid && !(a.rejectedUids || []).includes(owner)) a.uid = owner; // the email linked this result: from now on the account does
+        // An ID that is all that links this result stays until the player has an account. An email never stays public.
+        const gone = ['email', ...(a.uid || (a.omId && pid) ? ['omId', 'legacyOmId'] : [])].filter(k => a[k]);
+        if (a.email && !a.uid) mails[a.id] = a.email;
         if (!gone.length) return;
         nKeys++;
         gone.forEach(k => delete a[k]);
@@ -39,22 +42,25 @@ export function planClean(comp, { marks = true, dobs = false, keys = false } = {
         const back = JSON.stringify((joinMarks(copy(split.athletes), found)).map(a => Object.values(a.scores || {}).map(c => Object.values(c || {}).map(v => [v?.jScores?.length ? v.jScores : null, v?.superior ?? null]))));
         if (back !== JSON.stringify(before.map(a => Object.values(a.scores || {}).map(c => Object.values(c || {}).map(v => [v?.jScores?.length ? v.jScores : null, v?.superior ?? null]))))) throw new Error('A mark would be lost');
     }
-    return { athletes: split.athletes, marks: { ...(had.marks || {}), ...found }, dobs: { ...(had.dobs || {}), ...dates }, nMarks: Object.keys(found).length, nDobs: before.filter(a => a.dob).length, nKeys };
+    return { athletes: split.athletes, marks: { ...(had.marks || {}), ...found }, dobs: { ...(had.dobs || {}), ...dates }, emails: { ...(had.emails || {}), ...mails }, nMails: Object.keys(mails).length, nMarks: Object.keys(found).length, nDobs: before.filter(a => a.dob).length, nKeys };
 }
 
-let list = [], clubs = [], links = [], pids = {};
+let list = [], clubs = [], links = [], pids = {}, accounts = {};
 const LINK_PRIVATE = ['requesterDob', 'requesterEmail', 'requesterOmId'];
 const col = (name) => collection(ctx.db, `/artifacts/${ctx.appId}/public/data/${name}`);
 const people = (c) => [...(c.roster || []), ...(c.pendingRequests || [])];
 async function check() {
     const [users, asked, ids] = await Promise.all([getDocs(col('users')), getDocs(col('link_requests')), getDocs(col('player_ids'))]);
     pids = Object.fromEntries(ids.docs.map(d => [d.id, d.data().pid]).filter(([, p]) => p));
+    // Two profiles with one email: link neither.
+    accounts = {};
+    users.docs.forEach(d => { const u = d.data(), k = mail(u.email); if (k && u.role === 'player' && !u.isPlaceholder) accounts[k] = k in accounts ? '' : d.id; });
     clubs = users.docs.map(d => ({ ...d.data(), uid: d.id })).filter(c => c.role === 'team' && isOld(c));
     links = asked.docs.filter(d => LINK_PRIVATE.some(k => k in d.data()));
     const snap = await getDocs(collection(ctx.db, `/artifacts/${ctx.appId}/public/data/competitions`));
     list = snap.docs.filter(d => d.id !== 'global_settings').map(d => {
         const comp = { ...d.data(), id: d.id };
-        try { const p = planClean(comp, { marks: true, dobs: true, keys: true }, {}, pids); return { comp, nMarks: p.nMarks, nDobs: p.nDobs, nKeys: p.nKeys }; }
+        try { const p = planClean(comp, { marks: true, dobs: true, keys: true }, {}, pids, accounts); return { comp, nMarks: p.nMarks, nDobs: p.nDobs, nKeys: p.nKeys }; }
         catch (e) { return { comp, nMarks: 0, nDobs: 0, nKeys: 0, error: e.message }; }
     }).filter(x => x.nMarks || x.nDobs || x.nKeys || x.error);
 }
@@ -70,12 +76,12 @@ export async function cleanOne(id, what) {
     let n = null;
     await runTransaction(ctx.db, async (tx) => {
         const [c, s, d] = await Promise.all([tx.get(compRef(id)), tx.get(priv(id, 'scores')), tx.get(priv(id, 'dobs'))]);
-        const p = planClean({ ...c.data(), id }, what, { marks: s.data()?.marks, dobs: d.data()?.dobs }, pids);
+        const p = planClean({ ...c.data(), id }, what, { marks: s.data()?.marks, dobs: d.data()?.dobs, emails: d.data()?.emails }, pids, accounts);
         n = { marks: what.marks ? p.nMarks : 0, dobs: what.dobs ? p.nDobs : 0, keys: what.keys ? p.nKeys : 0 };
         if (!n.marks && !n.dobs && !n.keys) return;
         tx.update(compRef(id), { allAthletes: p.athletes });
         if (n.marks) tx.set(priv(id, 'scores'), { marks: p.marks });
-        if (n.dobs) tx.set(priv(id, 'dobs'), { dobs: p.dobs });
+        if (n.dobs || p.nMails) tx.set(priv(id, 'dobs'), { dobs: p.dobs, emails: p.emails });
     });
     // Read back what the public now sees.
     const now = (await getDoc(compRef(id))).data(), left = planClean({ ...now, id }, { marks: true, dobs: true, keys: true }, {}, pids);

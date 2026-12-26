@@ -12,7 +12,8 @@ export function teamRecord(competitions, club) {
     const key = norm(clubOf(club?.name)), roster = club?.roster || [], people = new Map(), medals = [];
     if (!key) return { people: [], medals };
     const rosterPids = new Set(roster.map(r => r.pid).filter(Boolean)), pidsOf = new Map();
-    const mine = (competitions || []).filter(c => c.published !== false && !c.isArchived)
+    const hidden = new Set(club.hiddenComps || []); // any organiser can type a club's name: the club leaves out what isn't its own
+    const mine = (competitions || []).filter(c => c.published !== false && !c.isArchived && !hidden.has(c.id))
         .map(comp => ({ comp, list: (comp.allAthletes || []).filter(a => norm(clubOf(a.team)) === key || (a.pid && rosterPids.has(a.pid))) })).filter(x => x.list.length);
     const know = (name, pid) => { if (pid) { const k = nameKey(name); pidsOf.set(k, (pidsOf.get(k) || new Set()).add(pid)); } };
     roster.forEach(r => know(r.name, r.pid)); mine.forEach(x => x.list.forEach(a => know(a.name, a.pid)));
@@ -40,7 +41,7 @@ export const countMedals = (l) => Object.fromEntries(COLOURS.map(c => [c, l.filt
 export function teamSummary(record, code = '') {
     const people = record.people.map(p => ({ ...p, list: code ? p.list.filter(x => x.code === code) : p.list })).filter(p => p.list.length);
     const all = people.flatMap(p => p.list.map(x => ({ ...x, person: p.id }))), timed = all.filter(x => x.time);
-    const by = (keyOf) => { const m = new Map(); all.forEach(x => { const k = keyOf(x); m.set(k, [...(m.get(k) || []), x]); }); return [...m.entries()]; };
+    const by = (keyOf) => { const m = new Map(); all.forEach(x => { const k = keyOf(x); m.get(k)?.push(x) ?? m.set(k, [x]); }); return [...m.entries()]; };
     const row = (l) => ({ gap: gapOf(l), athletes: new Set(l.map(x => x.person)).size, scores: l.length });
     return {
         people: people.map(p => {
