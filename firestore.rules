@@ -464,6 +464,29 @@ service cloud.firestore {
     }
 
     // ==========================================
+    // 3b. INVITATIONS  (doc id = competition id + '_' + club id)
+    // The organiser invites a club, once per competition, while entries are open. They hold ids only,
+    // no text, so nobody can use one to send a message. Any coach of the club answers.
+    // ==========================================
+    function validInvitation(d, inviteId) {
+      let c = get(compPath(d.competitionId)).data;
+      return d.keys().hasOnly(['competitionId', 'clubUid', 'sentBy', 'sentAt', 'status'])
+          && d.competitionId is string && d.clubUid is string && inviteId == d.competitionId + '_' + d.clubUid
+          && d.sentBy == request.auth.uid && d.sentAt == request.time && d.status == 'sent'
+          && c.get(['competitionSettings', 'registrationConfig', 'enabled'], false) == true && c.get('isArchived', false) != true
+          && get(userPath(d.clubUid)).data.role == 'team';
+    }
+    match /artifacts/mallakkhamb/public/data/invitations/{inviteId} {
+      allow read: if isAdmin() || isOwnerOf(resource.data.competitionId) || managesClub(resource.data.clubUid);
+      // Update: inviting a club again after it said no.
+      allow create, update: if hasEmail() && (isAdmin() || isOwnerOf(request.resource.data.competitionId))
+                            && validInvitation(request.resource.data, inviteId);
+      allow update: if managesClub(resource.data.clubUid) && changed().hasOnly(['status'])
+                    && request.resource.data.status in ['entered', 'declined'];
+      allow delete: if isAdmin() || isOwnerOf(resource.data.competitionId);
+    }
+
+    // ==========================================
     // 4. PRE-REGISTERED TEAMS COLLECTION
     // The admin pre-registers a club's email; doc id is that email. The club
     // reads and clears its own doc the first time it signs in.

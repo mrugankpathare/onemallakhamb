@@ -37,6 +37,8 @@ import * as Judges from "./judges.js";
 import * as PlayerIds from "./player-ids.js";
 import * as Clubs from "./clubs.js";
 import * as Roster from "./club-roster.js";
+import * as Invites from "./invites.js";
+import { championshipEditor, choice, groupName, rowId } from "./championships.js";
 import { openResultsPdf } from "./results-pdf.js";
 import { timerSlot, paintTimer, stoppedTime, clearTimer } from "./set-timer.js";
 import * as Stats from "./player-stats-page.js";
@@ -259,6 +261,7 @@ function initPlayerTools() {
     const c = { db, appId: __app_id, getUser: () => currentUser, getProfile: () => userProfile, onChange: onClubsChanged, onSwitch: onClubSwitched };
     PlayerIds.initPlayerIds(c);
     Clubs.initClubs(c);
+    Invites.initInvites({ ...c, onInvites: onInvitesChanged, enterTeam: (id) => checkRegistrationAccess(id) });
     initCleanup(c);
     Stats.bindStats(() => paintPlayerStats());
     bindTeamStats();
@@ -272,11 +275,17 @@ let editingAthlete = null; // the roster athlete in the form, or null while addi
 
 // A coach's clubs loaded or changed: by this coach, another coach, or a player asking to join.
 function onClubsChanged() {
+    Invites.watchInvites();
     if (!currentUser || !userProfile) return;
     const onProfile = pages.profile.classList.contains('active');
     if (entryNeedsClub && onProfile && Clubs.current()) { const id = entryNeedsClub; entryNeedsClub = null; checkRegistrationAccess(id); return; }
     if (!registerCompId) updateAuthUI(currentUser);
     if (onProfile) renderUserDashboard().catch(console.error);
+}
+function onInvitesChanged() {
+    if (!registerCompId) Hub.renderHub();
+    const box = document.getElementById('club-invitations'); // its own place, so what the coach is typing stays
+    if (box) box.innerHTML = Invites.invitesHtml();
 }
 function onClubSwitched() {
     editingAthlete = null;
@@ -980,6 +989,15 @@ function checkSetupGroups() {
         && [...document.querySelectorAll('.setup-group-row .setup-h')].some(b => b.checked)) problem = OLD_CODE_HANGING;
     return problem;
 }
+// The age groups typed so far; one without an age is no choice yet.
+const setupChampionships = championshipEditor(document.getElementById('setup-championships'), {
+    watch: setupGroupsContainer,
+    groups: () => [...setupGroupsContainer.querySelectorAll('.setup-group-row')].flatMap(row => {
+        const v = (k) => row.querySelector(`.setup-${k}`).value.trim(), prefix = v('prefix');
+        return prefix === 'OPEN' || /^[1-9]\d?$/.test(v('limit')) ? [choice({ prefix, limit: v('limit'), gender: v('gender'), custom: v('custom') }, rowId(row))] : [];
+    })
+});
+let editChampionships = null; // the same editor in "Edit details"
 const OLD_CODE_HANGING = 'The Old Code has no combination rules for hanging, so judges cannot mark it on their phones. Untick hanging (H), or turn digital judging off.';
 
 competitionNameInput.addEventListener('input', validateSetup);
@@ -1099,6 +1117,16 @@ const showConfirm = (title, text, onConfirm) => {
     confirmModalText.textContent = text;
     confirmAction = onConfirm;
     confirmModal.classList.add('active');
+};
+
+/** A declared final holds copies of Comp 1 scores. True when Comp 1 was corrected, or a finalist added, after the copy. */
+const copyIsOld = (groupKey, n) => {
+    const q = competitionState[groupKey]?.qualifiers || {}, stage = `comp${n}`;
+    return Accounts.APPS.some(([code, title]) => (q[n === 2 ? 'comp2_all_round' : `comp3_${title.toLowerCase()}`] || []).some(id => {
+        const a = allAthletes.find(x => x.id === id), from = a?.scores?.comp1?.[code], to = a?.scores?.[stage]?.[code];
+        if (!from || (code === 'H' && !isHangingEligible(a))) return false;
+        return !to || (from.timestamp || 0) > (to.timestamp || 0) || (from.timestamp === to.timestamp && from.averageScore !== to.averageScore);
+    }));
 };
 
 const autoCreateComp2 = (groupKey) => {
@@ -1236,29 +1264,13 @@ function getRankStyle(rank) {
     return 'bg-white text-slate-700 hover:bg-slate-50 border-b border-slate-100';
 }
 
-function getTeamStandingsHtml(athletesInGroup, scoreField, teamCount, tieFn = () => 0) {
-    const teamsMap = {};
-    athletesInGroup.forEach(a => {
-        if (a[scoreField] > 0) {
-            if (!teamsMap[a.team]) teamsMap[a.team] = { team: a.team, athletes: [] };
-            teamsMap[a.team].athletes.push(a);
-        }
-    });
-    const qualifiedTeams = Object.values(teamsMap);
+function getTeamStandingsHtml(athletesInGroup) {
+    const qualifiedTeams = Accounts.teamStandings(athletesInGroup, competitionSettings).map(r => ({ team: r.a.team, rank: r.rank, teamTotal: r.score }));
     if (qualifiedTeams.length === 0) return `<div class="text-slate-400 italic text-sm mt-4">No team scores yet.</div>`;
-
-    qualifiedTeams.forEach(t => {
-        t.athletes.sort((x, y) => y[scoreField] - x[scoreField]);
-        t.teamTotal = t.athletes.slice(0, teamCount).reduce((s, a) => s + a[scoreField], 0);
-        t.contributors = t.athletes.slice(0, teamCount).length;
-        t.teamTie = t.athletes.slice(0, teamCount).reduce((s, a) => s + tieFn(a), 0);
-    });
-    // Same rule as individuals: total, then summed tie-break of the counted athletes, else shared place.
-    Accounts.rankRows(qualifiedTeams, t => t.teamTotal, t => t.teamTie).forEach((r, i) => { r.a.rank = r.rank; qualifiedTeams[i] = r.a; });
 
     return `
         <div class="mt-6 border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
-            <div class="px-5 py-3 bg-indigo-50 border-b border-indigo-100"><h5 class="text-sm font-bold text-indigo-800">Team Championship (Best ${teamCount})</h5></div>
+            <div class="px-5 py-3 bg-indigo-50 border-b border-indigo-100"><h5 class="text-sm font-bold text-indigo-800">Team Championship (Best ${Accounts.teamCountOf(competitionSettings)})</h5></div>
             <div class="max-h-48 overflow-y-auto">
                 <table class="w-full text-sm text-left">
                     <thead class="text-[10px] font-bold uppercase bg-white text-slate-400 sticky top-0 border-b border-slate-100">
@@ -1284,49 +1296,14 @@ function displayFancyResults() {
     if (!container) return;
 
     let overallChampHtml = '';
-    if (competitionSettings.overallChampionship) {
-        const clubs = {};
-        const ageGroups = [...new Set(allAthletes.map(a => a.agegroup))];
-
-        allAthletes.forEach(a => {
-            if (a.comp1_totalScore > 0) {
-                const match = a.team.match(/^(.*?)(?:\s+([A-Z]))?$/);
-                const baseTeam = match ? match[1].trim() : a.team.trim();
-                const childTeam = match && match[2] ? match[2] : 'A';
-
-                if (!clubs[baseTeam]) clubs[baseTeam] = {};
-                if (!clubs[baseTeam][a.agegroup]) clubs[baseTeam][a.agegroup] = {};
-                if (!clubs[baseTeam][a.agegroup][childTeam]) clubs[baseTeam][a.agegroup][childTeam] = [];
-
-                clubs[baseTeam][a.agegroup][childTeam].push(a);
-            }
-        });
-
-        const clubTotals = [];
-        for (const clubName in clubs) {
-            let totalPoints = 0;
-            for (const age in clubs[clubName]) {
-                let bestChildScore = 0;
-                for (const child in clubs[clubName][age]) {
-                    const aths = clubs[clubName][age][child].sort((x, y) => y.comp1_totalScore - x.comp1_totalScore);
-                    const teamCount = competitionSettings.teamCount || 5;
-                    const childTotal = aths.slice(0, teamCount).reduce((s, x) => s + x.comp1_totalScore, 0);
-                    if (childTotal > bestChildScore) bestChildScore = childTotal;
-                }
-                totalPoints += bestChildScore;
-            }
-            if (totalPoints > 0) {
-                clubTotals.push({ club: clubName, total: totalPoints });
-            }
-        }
-
-        Accounts.rankRows(clubTotals, c => c.total).forEach((r, i) => { r.a.rank = r.rank; clubTotals[i] = r.a; });
-
-        if (clubTotals.length > 0) {
-            overallChampHtml = `
-            <div class="bg-gradient-to-r from-amber-100 to-yellow-100 border border-amber-300 rounded-2xl shadow-md overflow-hidden mb-8">
+    {
+        const best = Accounts.teamCountOf(competitionSettings);
+        Accounts.championshipStandings({ ...(currentCompetitionData || {}), competitionSettings, competitionState, allAthletes }).filter(c => c.rows.length).forEach(champ => {
+            overallChampHtml += `
+            <div class="champ-result bg-gradient-to-r from-amber-100 to-yellow-100 border border-amber-300 rounded-2xl shadow-md overflow-hidden mb-8">
                 <div class="p-4 border-b border-amber-200 bg-amber-200/50">
-                    <h3 class="font-black text-amber-900 text-xl text-center uppercase tracking-widest">🏆 Overall Championship 🏆</h3>
+                    <h3 class="font-black text-amber-900 text-xl text-center uppercase tracking-widest">🏆 ${Hub.esc(champ.name)} 🏆</h3>
+                    <p class="text-sm text-amber-900 text-center mt-1">${Hub.esc(champ.all ? 'All age groups' : champ.groups.map(groupName).join(', '))}. ${champ.old ? `Best ${best} in each age group.` : `Each club's best team in each age group, best ${best} scores.`}${champ.final ? '' : ' Not final yet.'}</p>
                 </div>
                 <div class="p-0">
                     <table class="w-full text-sm text-left">
@@ -1334,11 +1311,11 @@ function displayFancyResults() {
                             <tr><th class="px-6 py-3 text-center w-16">Rank</th><th class="px-6 py-3">Club / Base Team</th><th class="px-6 py-3 text-right">Total Score</th></tr>
                         </thead>
                         <tbody class="divide-y divide-amber-200/50">
-                            ${clubTotals.map((c, i) => `
+                            ${champ.rows.map((r, i) => `
                                 <tr class="hover:bg-amber-50/50 transition-colors ${i === 0 ? 'bg-white/60' : ''}">
-                                    <td class="px-6 py-3 font-black text-center text-amber-900 text-lg">${c.rank}</td>
-                                    <td class="px-6 py-3 font-bold text-slate-800 text-lg">${c.club}</td>
-                                    <td class="px-6 py-3 text-right font-mono font-black text-lg text-amber-700">${c.total.toFixed(3)}</td>
+                                    <td class="px-6 py-3 font-black text-center text-amber-900 text-lg">${r.rank}</td>
+                                    <td class="px-6 py-3 font-bold text-slate-800 text-lg">${Hub.esc(r.a.club)}</td>
+                                    <td class="px-6 py-3 text-right font-mono font-black text-lg text-amber-700">${r.score.toFixed(3)}</td>
                                 </tr>
                             `).join('')}
                         </tbody>
@@ -1346,7 +1323,7 @@ function displayFancyResults() {
                 </div>
             </div>
             `;
-        }
+        });
     }
 
     const groupedAthletes = {};
@@ -1383,27 +1360,17 @@ function displayFancyResults() {
         const state = competitionState[groupKey];
         if (!state) return;
 
-        let scoreField = 'comp1_totalScore';
-        let isLocked = state.phase !== 'comp1_scoring';
-        if (competitionSettings.type === 'invitational' && groupKey.startsWith('Best Player')) {
-            scoreField = 'comp2_totalScore';
-            isLocked = state.comp2_locked;
-        } else if (competitionSettings.type !== 'invitational' && competitionSettings.runComp2 && state.phase === 'finals_scoring') {
-            scoreField = state.comp2_declared ? 'comp2_totalScore' : 'comp1_totalScore';
-            if (state.comp2_locked) isLocked = true;
-        }
+        // Comp 1 is the team round and stays on the page. The all-round final has its own table below it.
+        const isBest = competitionSettings.type === 'invitational' && groupKey.startsWith('Best Player');
+        const scoreField = isBest ? 'comp2_totalScore' : 'comp1_totalScore';
+        const isLocked = isBest ? state.comp2_locked : state.phase !== 'comp1_scoring';
+        // Once Comp 2 is declared, the admin's edited ranks belong to it (the same rule as in accounts.js and the PDF).
+        const ranksAreComp2 = !isBest && competitionSettings.type !== 'invitational' && competitionSettings.runComp2 && state.comp2_declared;
 
         let scoredAthletes = athletes.filter(a => a[scoreField] > 0);
-
-        // Fallback: If we try to show Comp 2 but no one has scores (because of the earlier bug), just show Comp 1 instead so the screen isn't empty!
-        if (scoredAthletes.length === 0 && scoreField === 'comp2_totalScore') {
-            scoreField = 'comp1_totalScore';
-            scoredAthletes = athletes.filter(a => a[scoreField] > 0);
-        }
-
-        const rankPhase = scoreField === 'comp2_totalScore' ? 'comp2' : 'comp1';
+        const rankPhase = isBest ? 'comp2' : 'comp1';
         const rankTie = a => Accounts.phaseTieBreak(a, rankPhase, competitionSettings);
-        const rankedRows = Accounts.rankRows(scoredAthletes, a => a[scoreField], rankTie, state.manualRanks);
+        const rankedRows = Accounts.rankRows(scoredAthletes, a => a[scoreField], rankTie, ranksAreComp2 ? null : state.manualRanks);
         scoredAthletes = rankedRows.map(r => r.a);
         const rankOf = new Map(rankedRows.map(r => [r.a.id, r.rank]));
 
@@ -1473,21 +1440,21 @@ function displayFancyResults() {
                     ${scoredAthletes.length === 0 ? `<div class="p-6 text-center text-slate-400 text-sm">No scores yet: ${athletes.length} athlete${athletes.length === 1 ? '' : 's'} entered in this category.</div>` : ''}
                 </div>
                 
-                ${getTeamStandingsHtml(athletes, scoreField, competitionSettings.teamCount || 5, rankTie)}
+                ${isBest ? '' : getTeamStandingsHtml(athletes)}
 
                 ${(() => {
                 let extraHtml = '';
                 // Render Comp 2
                 const comp2Key = `${groupKey} (Comp 2)`;
                 const comp2State = competitionState[comp2Key];
-                if (comp2State) {
-                    const isLocked2 = comp2State.comp2_locked === true;
+                if (!isBest && (comp2State || ranksAreComp2)) {
+                    const isLocked2 = comp2State?.comp2_locked === true || state.comp2_locked === true;
                     const qualifiers2 = (state.qualifiers?.comp2_all_round || []).map(id => allAthletes.find(a => a.id === id)).filter(Boolean);
                     const scored2 = qualifiers2.filter(a => a.scores?.comp2 && (a.scores.comp2.P || a.scores.comp2.R || a.scores.comp2.H));
                     if (scored2.length > 0) {
                         const getVal2 = (x, k) => Number(x.scores.comp2?.[k]?.averageScore ?? x.scores.comp2?.[k] ?? 0) || 0;
                         const tie2 = (x) => Accounts.appTieBreak(x, 'comp2', 'P') + Accounts.appTieBreak(x, 'comp2', 'R') + Accounts.appTieBreak(x, 'comp2', 'H');
-                        const ranked2 = Accounts.rankRows(scored2, x => getVal2(x, 'P') + getVal2(x, 'R') + getVal2(x, 'H'), tie2);
+                        const ranked2 = Accounts.rankRows(scored2, x => getVal2(x, 'P') + getVal2(x, 'R') + getVal2(x, 'H'), tie2, ranksAreComp2 ? state.manualRanks : null);
                         const rank2 = new Map(ranked2.map(r => [r.a.id, r.rank]));
                         scored2.length = 0; ranked2.forEach(r => scored2.push(r.a));
                         const tagClass = isLocked2 ? 'text-green-700 bg-green-100 border-green-200' : 'text-amber-700 bg-amber-100 border-amber-200';
@@ -2371,7 +2338,7 @@ async function renderUserDashboard() {
         }
         const roster = club.roster || [];
 
-        let rosterHtml = `
+        let rosterHtml = `<div id="club-invitations">${Invites.invitesHtml()}</div>
             <div class="mb-8 bg-blue-50 border border-blue-200 p-5 rounded-2xl">
                 <h4 class="font-bold text-blue-900 mb-3">Manage Roster Player</h4>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
@@ -2609,7 +2576,11 @@ async function renderUserDashboard() {
         };
         let foundHtml = '';
         const paint = (myRequests = []) => {
+            // Every new score in any competition redraws this page: keep an ID that is being typed, and the answer to it.
+            const field = () => content.querySelector('[data-acc-claim] input'), note = () => content.querySelector('.om-claim__msg');
+            const typed = field()?.value || '', said = note()?.textContent || '', focused = !!field() && document.activeElement === field();
             content.innerHTML = activeBanner + idLine + '<div id="player-stats"></div>' + Accounts.renderRecordHtml(record, suggestions, { requests: myRequests });
+            if (field()) { field().value = typed; note().textContent = said; if (focused) field().focus({ preventScroll: true }); }
             paintPlayerStats();
             const slot = document.getElementById('om-found-placeholders');
             if (slot) slot.innerHTML = foundHtml;
@@ -2669,6 +2640,7 @@ function validatePlayerAge(birthdateStr, academicYear, groupRule) {
     return { valid: false, error: "Invalid rule." };
 }
 
+const openInvites = () => Invites.openInvitePanel({ ...(currentCompetitionData || {}), id: currentCompetitionId, competitionSettings });
 function renderManageRegistrationModal() {
     try {
         const config = competitionSettings.registrationConfig || {
@@ -2685,6 +2657,8 @@ function renderManageRegistrationModal() {
         document.getElementById('reg-academic-year').value = config.academicYear;
         document.getElementById('reg-allow-multi-team').checked = config.allowMultipleTeams || false;
         document.getElementById('reg-edit-cutoff-date').value = config.editCutoffDate || '';
+        document.getElementById('reg-entry-changes').value = ['always', 'never'].includes(config.entryChanges) ? config.entryChanges : 'cutoff';
+        openInvites();
 
     } catch (e) {
         console.error("Error opening registration modal", e);
@@ -2824,10 +2798,12 @@ regSaveBtn.addEventListener('click', async () => {
         academicYear: parseInt(document.getElementById('reg-academic-year').value) || new Date().getFullYear(),
         allowMultipleTeams: document.getElementById('reg-allow-multi-team').checked,
         editCutoffDate: document.getElementById('reg-edit-cutoff-date').value || '',
+        entryChanges: document.getElementById('reg-entry-changes').value,
         groups: competitionSettings?.groups || []
     });
     regSaveBtn.disabled = false; regSaveBtn.textContent = btnText;
     if (!ok) return; // saveStateToFirestore has said why
+    openInvites();
     const status = document.getElementById('reg-save-status');
     status.classList.remove('hidden');
     setTimeout(() => status.classList.add('hidden'), 3000);
@@ -2865,7 +2841,7 @@ window.checkRegistrationAccess = async function(compId) {
         return;
     }
 
-    entryCompId = compId;
+    entryCompId = compId; entrySentFor = '';
     await Clubs.ready();
     if (!currentUser || !userProfile) return; // signed out meanwhile
     if (['team', 'coach'].includes(userProfile.role) && !Clubs.current()) {
@@ -3013,16 +2989,8 @@ async function loadPublicRegistration(compId) {
                         populateRegistrationForm(latestReg.athletes.map(a => ({ ...a, name: personName(a.name), team: clubCaps(a.team) })), activeGroups, comp.competitionSettings.teamSize || 6, clubInput.value);
                     }
 
-                    if (config.editCutoffDate) {
-                        const cutoffTime = new Date(config.editCutoffDate).getTime();
-                        if (Date.now() > cutoffTime + 86400000) {
-                            document.querySelectorAll('.reg-public-group input, .reg-public-group select, .reg-public-group button').forEach(el => el.disabled = true);
-                            document.getElementById('reg-submit-error').textContent = "The editing cutoff date has passed. Your registration is locked and read-only.";
-                            document.getElementById('reg-submit-error').classList.remove('hidden');
-                            document.getElementById('reg-submit-btn').disabled = true;
-                            document.getElementById('reg-submit-btn').classList.add('opacity-50', 'cursor-not-allowed');
-                        }
-                    }
+                    entrySentFor = compId;
+                    if (!Accounts.entryChangesOpen(config)) lockSentEntry();
                 }
             } catch (e) {
                 console.warn("Failed to load existing registration:", e);
@@ -3040,6 +3008,19 @@ async function loadPublicRegistration(compId) {
     }
 }
 
+let entrySentFor = ''; // the competition on the form, when this club has already sent an entry for it
+/** The entry stays readable, but the organiser takes no more changes to it. */
+function lockSentEntry() {
+    document.querySelectorAll('.reg-public-group input, .reg-public-group select, .reg-public-group button').forEach(el => el.disabled = true);
+    const err = document.getElementById('reg-submit-error'), btn = document.getElementById('reg-submit-btn');
+    err.textContent = 'This is the entry you sent. The organiser takes no more changes to entries. To correct something, contact the organiser.';
+    err.classList.remove('hidden');
+    document.getElementById('reg-comp-meta').textContent = 'Entry sent • Closed for changes';
+    btn.textContent = 'Submit entry';
+    btn.disabled = true;
+    btn.classList.add('opacity-50', 'cursor-not-allowed');
+}
+
 function showRegError(msg) {
     document.getElementById('reg-form-loading').classList.add('hidden');
     document.getElementById('reg-form-error').classList.remove('hidden');
@@ -3049,16 +3030,15 @@ function showRegError(msg) {
 const histGroupOf = (comp, a) => `${a.agegroup} / ${a.gender || ''}` + (comp.competitionSettings?.type === 'invitational' && a.apparatus ? ` / ${a.apparatus}` : '');
 /** Places for the history screens, with the same ties, tie-breaks and finalists as the results page (accounts.js). */
 function computeCompetitionRanks(comp) {
-    const athletes = {}, teams = {}, teamSize = Number(comp.competitionSettings?.teamSize) || 6, of = (id) => (athletes[id] ||= {});
+    const athletes = {}, teams = {}, of = (id) => (athletes[id] ||= {});
     const total = (a, stage) => totalOf(a, stage, comp.competitionSettings || {}), groups = {};
     (comp.allAthletes || []).forEach(a => (groups[histGroupOf(comp, a)] ||= []).push(a));
     Object.entries(groups).forEach(([gk, list]) => {
-        Accounts.rankRows(list, a => total(a, 'comp1'), a => Accounts.phaseTieBreak(a, 'comp1', comp.competitionSettings)).forEach(r => { of(r.a.id).comp1Rank = r.rank; });
-        const byTeam = {};
-        list.forEach(a => { const t = total(a, 'comp1'); if (t > 0) (byTeam[a.team] ||= []).push(t); });
+        const s = comp.competitionSettings || {}, st = comp.competitionState?.[gk] || {}, tie = (a) => Accounts.phaseTieBreak(a, 'comp1', s);
+        // Once Comp 2 is declared, the admin's edited ranks belong to it.
+        Accounts.rankRows(list, a => total(a, 'comp1'), tie, s.type !== 'invitational' && s.runComp2 && st.comp2_declared ? null : st.manualRanks).forEach(r => { of(r.a.id).comp1Rank = r.rank; });
         teams[gk] = {};
-        Accounts.rankRows(Object.entries(byTeam).map(([team, s]) => ({ id: team, team, score: s.sort((x, y) => y - x).slice(0, teamSize).reduce((x, y) => x + y, 0) })), t => t.score)
-            .forEach(r => { teams[gk][r.a.team] = { rank: r.rank, score: r.score }; });
+        Accounts.teamStandings(list, s).forEach(r => { teams[gk][r.a.team] = { rank: r.rank, score: r.score }; });
     });
     Accounts.competitionResults(comp).forEach((list, id) => list.forEach(r => {
         const app = /^(Pole|Rope|Hanging) Final$/.exec(r.event);
@@ -3676,6 +3656,12 @@ async function submitRegistration(compId, config, groups) {
         btn.disabled = true;
         btn.textContent = "Sending…";
 
+        // The organiser may have closed changes while this form was open.
+        if (entrySentFor === compId) {
+            const now = await getDoc(doc(db, `/artifacts/${__app_id}/public/data/competitions`, compId));
+            if (now.exists() && !Accounts.entryChangesOpen(compFrom(now).competitionSettings?.registrationConfig)) { lockSentEntry(); return; }
+        }
+
         // A club's athletes go on its roster first, so each entry can carry the mark that links it to the
         // athlete's player ID. If this fails, the entry is still sent.
         const club = Clubs.current();
@@ -3713,6 +3699,7 @@ async function submitRegistration(compId, config, groups) {
         document.getElementById('reg-form-container').classList.add('hidden');
         document.getElementById('reg-form-success').classList.remove('hidden');
         btn.textContent = 'Submit entry';
+        if (club) Invites.markEntered(compId, club.uid);
 
     } catch (error) {
         console.error(error);
@@ -3747,6 +3734,8 @@ async function refreshPendingRegistrations(force = false) {
         const done = new Set(currentCompetitionData?.importedRegistrations || []);
         const regs = snap.docs.map(d => ({ ...cleanDeep(d.data()), id: d.id, clubUid: safeId(d.data().clubUid), submittedBy: safeId(d.data().submittedBy) }));
         regs.forEach(r => { r.athletes = (Array.isArray(r.athletes) ? r.athletes : []).filter(a => a && typeof a === 'object'); });
+        const sentAt = (r) => r.submittedAt?.toMillis?.() || 0;
+        regs.forEach(r => { r.again = regs.some(x => senderOf(x) === senderOf(r) && clubCaps(x.clubName) === clubCaps(r.clubName) && sentAt(x) < sentAt(r)); });
         regSender = new Map(regs.map(r => [r.id, senderOf(r)]));
         pendingRegistrations = regs
             .filter(r => !done.has(r.id))
@@ -3764,7 +3753,9 @@ async function refreshPendingRegistrations(force = false) {
 function registrationNotes(reg) {
     const cfg = competitionSettings.registrationConfig || {}, groups = competitionSettings.groups || [], notes = [];
     if (!reg.clubUid) notes.push('Not sent from a club account. Check who sent it.');
-    if (cfg.editCutoffDate && reg.submittedAt?.toMillis && reg.submittedAt.toMillis() > new Date(cfg.editCutoffDate).getTime() + 864e5) notes.push('Sent after the cutoff date.');
+    const sent = reg.submittedAt?.toDate?.();
+    if (cfg.editCutoffDate && sent && sent.toLocaleDateString('en-CA') > cfg.editCutoffDate) notes.push('Sent after the cutoff date.');
+    if (reg.again && sent && !Accounts.entryChangesOpen(cfg, sent)) notes.push('Changes an entry this club sent before, which you do not allow.');
     const old = reg.athletes.filter(a => { const g = groups.find(x => Accounts.ageLabel(x) === a.agegroup && x.gender === a.gender); return g && !validatePlayerAge(a.dob, cfg.academicYear || new Date().getFullYear(), g).valid; }).map(a => personName(a.name));
     if (old.length) notes.push(`Outside the age limit: ${[...new Set(old)].join(', ')}.`);
     return notes;
@@ -3793,6 +3784,7 @@ function chooseRegistrations(summary) {
             const reg = pendingRegistrations[del.dataset.regDel];
             if (!confirm(`Delete the entry from ${reg.clubName}? The club can send a new one.`)) return;
             try { await deleteDoc(doc(db, `/artifacts/${__app_id}/public/data/registrations`, reg.id)); } catch (x) { saveFailed(x); return; }
+            Invites.entryDeleted(reg.competitionId, reg.clubUid);
             pendingRegKey = '';
             if (del.closest('ul').children.length === 1) { end(null); refreshPendingRegistrations(true); return; }
             del.closest('li').remove(); paint();
@@ -4337,12 +4329,13 @@ function buildGroupSelectionDashboard() {
                 } else {
                     // This is the Comp 1 card.
                     if (isAdmin || document.body.classList.contains('is-owner')) {
-                        if (competitionSettings.runComp2 && !state.comp2_declared && !(competitionState[`${groupKey} (Comp 2)`]?.comp2_locked)) {
-                            const btnText = competitionSettings.type === 'invitational' ? "Declare Best Player Finals" : "Declare Comp 2 based on Comp 1";
+                        // In an invitational, locking a category sends its best to the Best Player final: there is nothing to declare.
+                        if (competitionSettings.runComp2 && competitionSettings.type !== 'invitational' && (!state.comp2_declared || copyIsOld(groupKey, 2)) && !(competitionState[`${groupKey} (Comp 2)`]?.comp2_locked)) {
+                            const btnText = state.comp2_declared ? 'Comp 1 has changed: declare Comp 2 again' : 'Declare Comp 2 based on Comp 1';
                             scoreFinalsHtml += `<button data-group-key="${groupKey}" class="declare-comp2-btn w-full bg-indigo-100 hover:bg-indigo-200 text-indigo-700 font-bold py-2 px-4 rounded-xl shadow-sm text-sm transition-colors mt-2">${btnText}</button>`;
                         }
-                        if (competitionSettings.runComp3 && !state.comp3_declared && !(competitionState[`${groupKey} (Comp 3)`]?.comp3_locked)) {
-                            scoreFinalsHtml += `<button data-group-key="${groupKey}" class="declare-comp3-btn w-full bg-emerald-100 hover:bg-emerald-200 text-emerald-700 font-bold py-2 px-4 rounded-xl shadow-sm text-sm transition-colors mt-2">Declare Comp 3 based on Comp 1</button>`;
+                        if (competitionSettings.runComp3 && (!state.comp3_declared || copyIsOld(groupKey, 3)) && !(competitionState[`${groupKey} (Comp 3)`]?.comp3_locked)) {
+                            scoreFinalsHtml += `<button data-group-key="${groupKey}" class="declare-comp3-btn w-full bg-emerald-100 hover:bg-emerald-200 text-emerald-700 font-bold py-2 px-4 rounded-xl shadow-sm text-sm transition-colors mt-2">${state.comp3_declared ? 'Comp 1 has changed: declare Comp 3 again' : 'Declare Comp 3 based on Comp 1'}</button>`;
                         }
                     }
                 }
@@ -4873,6 +4866,7 @@ function updateAuthUI(user) {
         }
     } else {
         Clubs.watch(); // stops following the last person's clubs
+        Invites.watchInvites();
         userEmailSpan.textContent = 'Guest';
         loginBtn.classList.remove('hidden');
         logoutBtn.classList.add('hidden');
@@ -5540,6 +5534,7 @@ document.body.addEventListener('click', async (e) => {
         document.getElementById('competition-end-date').value = '';
         organizerPasscodeInput.value = '';
         setupError.classList.add('hidden');
+        setupChampionships.reset();
         if (setupGroupsContainer) setupGroupsContainer.innerHTML = '';
         addSetupGroupRow();
         configureSetupForRole();
@@ -5636,6 +5631,7 @@ document.body.addEventListener('click', async (e) => {
     }
     if (target.closest('#close-reg-setup-btn')) {
         regSetupModal.classList.remove('active');
+        Invites.closeInvitePanel();
         return;
     }
     if (target.closest('.remove-setup-row-btn')) {
@@ -5711,7 +5707,8 @@ document.body.addEventListener('click', async (e) => {
             const endDate = document.getElementById('competition-end-date').value;
             const passcode = organizerPasscodeInput.value.trim();
 
-            const problem = endDate < startDate ? 'The end date is before the start date.' : checkSetupGroups();
+            let problem = endDate < startDate ? 'The end date is before the start date.' : checkSetupGroups(), championships = [];
+            if (!problem) try { championships = setupChampionships.read(); } catch (e) { problem = e.message; }
             if (problem) {
                 setupError.textContent = problem;
                 setupError.classList.remove('hidden');
@@ -5764,7 +5761,7 @@ document.body.addEventListener('click', async (e) => {
             const commonSettings = {
                 teamSize: parseInt(teamMaxSizeInput.value) || 6,
                 teamCount: parseInt(teamCountScoresInput.value) || 5,
-                overallChampionship: document.getElementById('setup-overall-champ').checked,
+                championships,
                 groups: groupsToSave
             };
 
@@ -5878,6 +5875,13 @@ document.body.addEventListener('click', async (e) => {
             digitalBox.closest('label').style.display = Scorebook.isScorebook(comp) ? 'none' : ''; // a scorebook has no judges
             document.getElementById('edit-digital-note').textContent = Scorebook.isScorebook(comp) ? '' : started ? "Fixed, because this competition already has scores." : "Leave this off if a scorer enters the judges' marks.";
 
+            const book = Scorebook.isScorebook(comp), now = Accounts.championshipsOf(competitionSettings); // a scorebook has them in "Teams & groups"
+            document.getElementById('edit-champ-box').hidden = book;
+            editChampionships = book ? null : championshipEditor(document.getElementById('edit-championships'), {
+                groups: () => (competitionSettings.groups || []).map(g => choice(g)), list: now,
+                note: now.some(c => c.old) ? `Until now, the best ${Accounts.teamCountOf(competitionSettings)} scores of an age group counted, boys and girls together. If you change anything here, boys and girls count as separate age groups${competitionSettings.type === 'invitational' ? ', and a player\'s apparatus scores together take one place in the team' : ''}.` : ''
+            });
+
             const preview = document.getElementById('edit-comp-image-preview');
             if (comp.imageUrl) {
                 preview.src = comp.imageUrl;
@@ -5909,8 +5913,11 @@ document.body.addEventListener('click', async (e) => {
 
         const wantsDigital = document.getElementById('edit-digital-judging').checked, wasDigital = Judges.isDigital(competitionSettings);
         if (wantsDigital && !wasDigital && competitionSettings.code === 'old' && (competitionSettings.groups || []).some(g => g.h)) { alert('The Old Code has no combination rules for hanging, so this competition needs a scorer to enter the marks.'); return; }
+        const setting = wantsDigital !== wasDigital && !allAthletes.some(hasAnyScore) ? { judgingMode: wantsDigital ? 'judges' : 'manual' } : {};
+        // Only when something was changed: an older competition keeps its result otherwise.
+        if (editChampionships?.dirty) try { setting.championships = editChampionships.read(); } catch (e) { alert(e.message); return; }
         const saved = await saveStateToFirestore({
-            ...(wantsDigital !== wasDigital && !allAthletes.some(hasAnyScore) ? { competitionSettings: { judgingMode: wantsDigital ? 'judges' : 'manual' } } : {}),
+            ...(Object.keys(setting).length ? { competitionSettings: setting } : {}),
             name: name,
             startDate: startDate,
             endDate: endDate,
@@ -6352,6 +6359,7 @@ document.body.addEventListener('click', async (e) => {
                 // Registrations first, so a competition is never deleted while its entries stay behind.
                 const regs = await getDocs(query(collection(db, `/artifacts/${__app_id}/public/data/registrations`), where('competitionId', '==', id)));
                 await Promise.all(regs.docs.map(d => deleteDoc(d.ref)));
+                await Invites.deleteInvites(id);
                 // Then who scored and judged it, and the marks. A panel with marks stays, as the record of who judged.
                 const compPath = `/artifacts/${__app_id}/public/data/competitions/${id}`;
                 const panels = await getDocs(query(collection(db, `${compPath}/panels`), where('marked', '==', false)));
@@ -6705,8 +6713,7 @@ document.body.addEventListener('click', async (e) => {
     if (declareComp2Btn) {
         promptSecurityCode(() => {
             const groupKey = declareComp2Btn.dataset.groupKey;
-            const text = competitionSettings.type === 'invitational' ? 'Initialize Best Player Finalists?' : 'Declare Comp 2 Results?';
-            showConfirm(text, 'This will explicitly copy Comp 1 scores into Comp 2 for the finalists. This cannot be undone.', () => {
+            showConfirm('Declare Comp 2 Results?','This will explicitly copy Comp 1 scores into Comp 2 for the finalists. This cannot be undone.', () => {
                 const state = competitionState[groupKey];
                 const qualifiers2 = state.qualifiers?.comp2_all_round || [];
                 qualifiers2.forEach(id => {
@@ -7553,6 +7560,8 @@ function initHubContext() {
         getProfile: () => userProfile,
         getClub: () => Clubs.current(),
         isHead: Clubs.isHead,
+        getInvites: Invites.openInvites,
+        invitesHtml: Invites.invitesHtml,
         isAdmin: () => !!currentUser && currentUser.email === ADMIN_EMAIL,
         switchPage: (id) => switchPage(id),
         openComp: (id) => document.dispatchEvent(new CustomEvent('comp-card-click', { detail: id })),

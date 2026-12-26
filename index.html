@@ -20,32 +20,34 @@
     <!-- Bump ?v= here, on style.css and on the main script whenever any file changes, so nobody gets a stale mix. -->
     <script type="importmap">
         { "imports": {
-            "./locations.js": "./locations.js?v=20270103a",
-            "./names.js": "./names.js?v=20270103a",
-            "./accounts.js": "./accounts.js?v=20270103a",
-            "./hub.js": "./hub.js?v=20270103a",
-            "./display.js": "./display.js?v=20270103a",
-            "./scorebook.js": "./scorebook.js?v=20270103a",
-            "./judging.js": "./judging.js?v=20270103a",
-            "./judges.js": "./judges.js?v=20270103a",
-            "./results-pdf.js": "./results-pdf.js?v=20270103a",
-            "./set-timer.js": "./set-timer.js?v=20270103a",
-            "./judge-stats.js": "./judge-stats.js?v=20270103a",
-            "./judge-stats-page.js": "./judge-stats-page.js?v=20270103a",
-            "./player-ids.js": "./player-ids.js?v=20270103a",
-            "./player-stats.js": "./player-stats.js?v=20270103a",
-            "./player-stats-page.js": "./player-stats-page.js?v=20270103a",
-            "./team-stats.js": "./team-stats.js?v=20270103a",
-            "./team-stats-page.js": "./team-stats-page.js?v=20270103a",
-            "./club-roster.js": "./club-roster.js?v=20270103a",
-            "./clubs.js": "./clubs.js?v=20270103a",
-            "./cleanup.js": "./cleanup.js?v=20270103a"
+            "./locations.js": "./locations.js?v=20270104a",
+            "./names.js": "./names.js?v=20270104a",
+            "./accounts.js": "./accounts.js?v=20270104a",
+            "./hub.js": "./hub.js?v=20270104a",
+            "./display.js": "./display.js?v=20270104a",
+            "./scorebook.js": "./scorebook.js?v=20270104a",
+            "./judging.js": "./judging.js?v=20270104a",
+            "./judges.js": "./judges.js?v=20270104a",
+            "./results-pdf.js": "./results-pdf.js?v=20270104a",
+            "./set-timer.js": "./set-timer.js?v=20270104a",
+            "./judge-stats.js": "./judge-stats.js?v=20270104a",
+            "./judge-stats-page.js": "./judge-stats-page.js?v=20270104a",
+            "./player-ids.js": "./player-ids.js?v=20270104a",
+            "./player-stats.js": "./player-stats.js?v=20270104a",
+            "./player-stats-page.js": "./player-stats-page.js?v=20270104a",
+            "./team-stats.js": "./team-stats.js?v=20270104a",
+            "./team-stats-page.js": "./team-stats-page.js?v=20270104a",
+            "./club-roster.js": "./club-roster.js?v=20270104a",
+            "./clubs.js": "./clubs.js?v=20270104a",
+            "./championships.js": "./championships.js?v=20270104a",
+            "./invites.js": "./invites.js?v=20270104a",
+            "./cleanup.js": "./cleanup.js?v=20270104a"
         } }
     </script>
-    <link rel="stylesheet" href="style.css?v=20270103a">
+    <link rel="stylesheet" href="style.css?v=20270104a">
     <!-- Built from the classes used here and in the scripts: npm run build:css in tests/. It comes after style.css. -->
-    <link rel="stylesheet" href="vendor/tailwind.css?v=20270103a">
-    <script src="site.js?v=20270103a" defer></script>
+    <link rel="stylesheet" href="vendor/tailwind.css?v=20270104a">
+    <script src="site.js?v=20270104a" defer></script>
 </head>
 
 <body class="flex flex-col min-h-screen">
@@ -600,16 +602,6 @@
                                     </div>
                                 </div>
 
-                                <div class="p-4 bg-slate-50 dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 mt-4">
-                                    <h4 class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-3">Overall Championship
-                                    </h4>
-                                    <label class="flex items-center space-x-3 cursor-pointer">
-                                        <input type="checkbox" id="setup-overall-champ"
-                                            class="w-5 h-5 text-blue-600 border-slate-300 dark:border-slate-600 rounded focus:ring-blue-500">
-                                        <span class="text-sm font-semibold text-slate-700 dark:text-slate-200">Calculate Overall
-                                            Championship (Combines Best Child-Team per Age Group)</span>
-                                    </label>
-                                </div>
                             </div>
 
                             <div>
@@ -664,6 +656,11 @@
                             </div>
                             <div id="setup-groups-container" class="space-y-3"></div>
                         </div>
+                    </div>
+
+                    <div class="border-t border-slate-100 dark:border-slate-800 pt-8 mt-8 mb-8">
+                        <h3 class="text-lg font-bold text-slate-800 dark:text-slate-100 mb-1">Custom team championships (optional)</h3>
+                        <div id="setup-championships"></div>
                     </div>
 
                     <div class="flex items-center justify-center pt-8 border-t border-slate-100 dark:border-slate-800">
@@ -1170,6 +1167,8 @@
                         </div>
                     </div>
 
+                    <section id="reg-invites" class="border border-slate-200 dark:border-slate-700 p-4 rounded-xl"></section>
+
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4 border border-slate-200 dark:border-slate-700 p-4 rounded-xl">
                         <div>
                             <label for="reg-academic-year" class="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Academic Year</label>
@@ -1180,10 +1179,20 @@
                                 year.</p>
                         </div>
                         <div>
-                            <label for="reg-edit-cutoff-date" class="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Edit Cutoff Date</label>
+                            <label for="reg-edit-cutoff-date" class="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Cutoff Date for Entries</label>
                             <input type="date" id="reg-edit-cutoff-date"
                                 class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-sm font-mono">
-                            <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">Teams can edit registrations until this date.</p>
+                            <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">Later entries still reach you, marked as late.</p>
+                        </div>
+                        <div class="md:col-span-2">
+                            <label for="reg-entry-changes" class="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Can clubs change an entry they have sent?</label>
+                            <select id="reg-entry-changes"
+                                class="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2 text-sm">
+                                <option value="cutoff">Yes, until the cutoff date</option>
+                                <option value="always">Yes, at any time while registration is open</option>
+                                <option value="never">No</option>
+                            </select>
+                            <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">If they can't, you can delete their entry when you import, and they can send a new one.</p>
                         </div>
                         <div class="flex flex-col justify-center md:col-span-2">
                             <label class="flex items-center space-x-3 cursor-pointer mt-2">
@@ -1318,6 +1327,7 @@
             </div>
             <label class="inline-flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200 mt-4"><input id="edit-digital-judging" type="checkbox" class="h-4 w-4"> Digital judging: each judge marks on their own phone</label>
             <p id="edit-digital-note" class="om-fine"></p>
+            <div id="edit-champ-box" class="mt-4"><p class="champ-title">Custom team championships</p><div id="edit-championships"></div></div>
             <p class="om-fine mt-4">Age groups, apparatus and the competition mode are set when the competition is created and can't be changed here. If they are wrong, archive this competition and create it again.</p>
             <div class="mt-6 flex justify-end gap-3">
                 <button id="cancel-comp-edit-btn"
@@ -1787,7 +1797,7 @@
         </div>
     </footer>
 
-    <script type="module" src="app.js?v=20270103a"></script>
+    <script type="module" src="app.js?v=20270104a"></script>
 
     <datalist id="om-state-list"></datalist>
     <datalist id="om-district-list"></datalist>

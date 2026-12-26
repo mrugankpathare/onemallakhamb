@@ -194,7 +194,7 @@ function panelPlan(cat) {
     const st = D.comp.competitionState?.[cat.key] || {};
     const live = liveOf(cat.key);
     const code = live?.code && cat.apps.includes(live.code) ? live.code : cat.apps[0];
-    const counted = Number(s.teamCount) || 0;
+    const counted = Accounts.teamCountOf(s);
     const order = Array.isArray(st.teamOrder) ? st.teamOrder : [];
     const pos = (t) => { const i = order.indexOf(t); return i < 0 ? Infinity : i; };
     const blocks = new Map();
@@ -212,8 +212,8 @@ function panelPlan(cat) {
         b.cutoff = finals[b.counted - 1];
         b.total = finals.slice(0, b.counted).reduce((t, v) => t + v, 0);
     });
-    const started = list.filter(b => b.done.length).sort((x, y) => y.total - x.total);
-    list.forEach(b => { b.rank = started.indexOf(b) + 1; b.of = started.length; });
+    const started = Accounts.rankRows(list.filter(b => b.done.length), b => b.total); // equal totals share a place
+    list.forEach(b => { b.rank = started.find(r => r.a === b)?.rank || 0; b.of = started.length; });
     const cur = live ? list.find(b => b.team === live.team) || null : null;
     const item = cur && live.athleteId !== null && live.athleteId !== undefined
         ? cur.items.find(i => String(i.a.id) === String(live.athleteId)) || null : null;

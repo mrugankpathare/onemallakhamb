@@ -89,6 +89,25 @@ test('club can submit a registration', async () => {
 });
 test('club cannot write athletes into the competition doc', () => assertFails(updateDoc(doc(as('club'), COMP), athletesUpdate)));
 
+// ---------- Invitations ----------
+test('the organiser invites a club, its coaches answer, and nobody else sees it', async () => {
+    await seedPhase2(); const INV = `${BASE}/invitations`, id = 'comp1_clubUid', ref = (who, i = id) => doc(as(who), `${INV}/${i}`);
+    const inv = (o = {}) => ({ competitionId: 'comp1', clubUid: 'clubUid', sentBy: 'ownerUid', sentAt: serverTimestamp(), status: 'sent', ...o });
+    await assertFails(setDoc(ref('owner'), inv())); // entries are not open yet
+    await seed(db => setDoc(doc(db, COMP), { competitionSettings: { registrationConfig: { enabled: true } } }, { merge: true }));
+    for (const o of [{ sentBy: 'randomUid' }, { status: 'entered' }, { message: 'Buy this' }, { clubUid: 'playerUid' }, { competitionId: 'comp2' }]) await assertFails(setDoc(ref('owner'), inv(o)));
+    await assertFails(setDoc(ref('owner', 'comp1_playerUid'), inv({ clubUid: 'playerUid' }))); // a player is not a club
+    await assertFails(setDoc(ref('random'), inv({ sentBy: 'randomUid' }))); await assertFails(setDoc(ref('club'), inv({ sentBy: 'clubUid' })));
+    await assertSucceeds(setDoc(ref('owner'), inv()));
+    const mine = (who, field, v) => getDocs(query(collection(as(who), INV), where(field, '==', v)));
+    await assertSucceeds(mine('club', 'clubUid', 'clubUid')); await assertSucceeds(mine('owner', 'competitionId', 'comp1'));
+    await assertFails(mine('random', 'clubUid', 'clubUid')); await assertFails(mine('random', 'competitionId', 'comp1')); await assertFails(getDocs(collection(as('club'), INV)));
+    await assertFails(updateDoc(ref('random'), { status: 'declined' })); await assertFails(updateDoc(ref('club'), { status: 'sent' })); await assertFails(updateDoc(ref('club'), { competitionId: 'comp2' })); await assertFails(deleteDoc(ref('club')));
+    await assertSucceeds(updateDoc(ref('club'), { status: 'declined' })); await assertSucceeds(setDoc(ref('owner'), inv())); await assertSucceeds(updateDoc(ref('club'), { status: 'entered' }));
+    await assertFails(deleteDoc(ref('random'))); await assertSucceeds(deleteDoc(ref('owner')));
+    await assertSucceeds(setDoc(ref('admin'), inv({ sentBy: 'adminUid' })));
+});
+
 // ---------- Scorer ----------
 test('scorer can read the private config (email case ignored)', () => assertSucceeds(getDoc(doc(as('scorer'), CONFIG))));
 test('scorer saves one score of their own category, and nothing beside it', async () => {

@@ -139,7 +139,7 @@ test('the public part of a roster has no date of birth or email, and the two par
 });
 
 // ---------- Results PDF ----------
-const Pdf = await load('results-pdf');
+const Pdf = await load('results-pdf'), N = await load('names');
 test('results PDF: every category, same places as the site, private details left out', () => {
     const r = (n, marks = [n, n, n, n, n]) => ({ averageScore: n, baseScore: 9.876, tieBreakerScore: n, jScores: marks.slice(1).concat(marks[0]), superior: marks[0], time: 88, timeDeduction: 0, deductions: 0 });
     const kid = (id, name, team, score, more = {}) => ({ id, name, team, agegroup: 'U-14', gender: 'Boys', dob: '2012-02-03', email: 'x@example.com', scores: { comp1: score ? { P: r(score) } : {} }, comp1_totalScore: score, ...more });
@@ -150,7 +150,7 @@ test('results PDF: every category, same places as the site, private details left
     assert.deepEqual(by('Competition 1').rows.map(x => [x[0], x[1], x.at(-1)]), [[1, 'A', '8.500'], [2, 'B', '8.000'], [2, 'C', '8.000'], ['–', 'D', '–']]);
     assert.deepEqual(by('Team').rows, [[1, 'SHALA A', 1, '8.500'], [2, 'SHALA B', 1, '8.000'], [2, 'OTHER A', 1, '8.000']]);
     assert.equal(by('All-round').rows[0].at(-1), '8.100'); assert.equal(by('All-round').final, true); assert.equal(by('Pole').rows[0].at(-1), '8.200'); assert.equal(by('Pole').final, false);
-    assert.deepEqual(Pdf.overallTable(comp).rows, [[1, 'SHALA', '8.500'], [2, 'OTHER', '8.000']]);
+    assert.deepEqual(Pdf.championshipTables(comp)[0].rows, [[1, 'SHALA', 1, '8.500'], [2, 'OTHER', 1, '8.000']]);
     assert.equal(/J1|Superior|marks/i.test(JSON.stringify(t)), false);
     const full = Pdf.categoryTables(comp, G, true); assert.ok(full.some(x => x.marks && x.head.includes('J5')));
     assert.equal(/2012|example|9\.876|base|toler/i.test(JSON.stringify(full)), false); // dates of birth, emails, Base Score, tolerance
@@ -191,13 +191,44 @@ test('results PDF of a scorebook: same lists as its results page', () => {
     assert.deepEqual(t[0].rows[0], [1, 'B', 'T', '7.000', '9.000', '16.000']);
     assert.equal(Pdf.categoryTables(make('apparatus'), 'U-9 Mini / Girls').some(x => x.title === 'Individual results'), false);
 });
+test('scorebook: team championship counts the best N of a team, the overall championship adds each club\'s best team', () => {
+    let n = 0; const e = (team, p, gender = 'Boys') => ({ id: ++n, name: `N${n}`, team, agegroup: 'U-14', gender, scores: { comp1: { P: { averageScore: p } } } }), g = (gender) => ({ prefix: 'U', limit: 14, gender, p: true });
+    const book = (s, locked = true) => ({ id: 'b', name: 'B', competitionSettings: { mode: 'scorebook', type: 'scorebook', groups: [g('Boys'), g('Girls')], ...s }, competitionState: { 'U-14 / Boys': { locked: true }, 'U-14 / Girls': { locked } },
+        allAthletes: [e('SHIVNERI', 9), e('SHIVNERI', 8), e('SHIVNERI', 7), e('SHIVNERI', 2), e('SHIVNERI B', 9), e('SAMARTH', 8.5), e('SAMARTH', 8), e('SAMARTH', 7.5), e('SAMARTH', 7), e('SAMARTH', 5, 'Girls'), e('SHIVNERI', 4, 'Girls')] });
+    const teams = (c) => A.scorebookStandings(c)[0].teams.map(r => [r.rank, r.a.team, r.a.counted, r.score]);
+    assert.deepEqual(teams(book({ teamSize: 4, teamCount: 3 })), [[1, 'SHIVNERI', 3, 24], [1, 'SAMARTH', 3, 24], [3, 'SHIVNERI B', 1, 9]]);
+    assert.deepEqual(teams(book({ teamSize: 4 })).slice(0, 1), [[1, 'SAMARTH', 4, 31]]); // older scorebooks: teamSize was the number that counts
+    assert.deepEqual([A.teamLimitOf({ teamSize: 4 }), A.teamLimitOf({ teamSize: 4, teamCount: 3 }), A.teamCountOf({ mode: 'federation', teamSize: 6 })], [0, 4, 5]);
+    const o = A.championshipStandings(book({ teamSize: 4, teamCount: 3, championships: [{ name: 'All', all: true }], teamChampionship: false }, false))[0];
+    assert.deepEqual([o.final, o.rows.map(r => [r.rank, r.a.club, r.a.groups, r.score])], [false, [[1, 'SAMARTH', 2, 29], [2, 'SHIVNERI', 2, 28]]]);
+    assert.deepEqual(A.championshipStandings(book({})), []);
+    assert.deepEqual(Pdf.championshipTables(book({ teamCount: 3, championships: [{ name: 'All', all: true }] }))[0].rows[0], [1, 'SAMARTH', 2, '29.000']);
+});
+test('custom championships: the organiser chooses which age groups count', () => {
+    let n = 0; const e = (team, p, gender, agegroup = 'U-14') => ({ id: ++n, name: `N${n}`, team, agegroup, gender, apparatus: 'pole', scores: { comp1: { P: { averageScore: p } } } }), g = (gender, limit) => ({ prefix: 'U', limit, gender, custom: '', p: true });
+    const B14 = 'U-14 / Boys', G14 = 'U-14 / Girls', B18 = 'U-18 / Boys', done = { phase: 'finals_scoring' }, on = { phase: 'comp1_scoring' };
+    const comp = (s, more = {}) => ({ id: 'c', name: 'C', competitionSettings: { type: 'federation', teamCount: 2, groups: [g('Boys', 14), g('Girls', 14), g('Boys', 18)], ...s }, competitionState: { [B14]: done, [G14]: done, [B18]: on },
+        allAthletes: [e('PUNE', 9, 'Boys'), e('PUNE', 8, 'Boys'), e('PUNE', 7, 'Boys'), e('PUNE B', 8.8, 'Boys'), e('NASHIK', 6, 'Boys'), e('NASHIK', 9, 'Girls'), e('NASHIK', 9, 'Girls'), e('PUNE', 4, 'Girls'), e('NASHIK', 5, 'Boys', 'U-18')], ...more });
+    const rows = (c) => A.championshipStandings(c).map(x => [x.name, x.final, x.rows.map(r => `${r.rank} ${r.a.club} ${r.score}`).join(', ')]);
+    const championships = [{ name: 'Boys', groups: [B14, B18] }, { name: 'U-14, boys and girls', groups: [B14, G14] }, { name: 'Everything', all: true }, { name: 'Gone', groups: ['U-99 / Boys'] }];
+    assert.deepEqual(rows(comp({ championships })), [['Boys', false, '1 PUNE 17, 2 NASHIK 11'], ['U-14, boys and girls', true, '1 NASHIK 24, 2 PUNE 21'], ['Everything', false, '1 NASHIK 29, 2 PUNE 21'], ['Gone', false, '']]);
+    // The old tick box: the best two of an age group, boys and girls together. It stays as it was until the organiser changes it.
+    assert.deepEqual(rows(comp({ overallChampionship: true })), [['Overall championship', false, '1 NASHIK 23, 2 PUNE 17']]); assert.deepEqual(rows(comp({ overallChampionship: true, championships: [] })), []);
+    // An invitational: a group is final when all its apparatus are.
+    const inv = comp({ type: 'invitational', championships: championships.slice(1, 2) }, { competitionState: { [`${B14} / Pole`]: done, [`${B14} / Rope`]: on, [`${G14} / Pole`]: done } }); assert.deepEqual(rows(inv), [['U-14, boys and girls', false, '1 NASHIK 24, 2 PUNE 21']]);
+    // The PDF prints the championships of the categories that are printed.
+    assert.deepEqual(Pdf.championshipTables(comp({ championships }), [G14, 'x']).map(t => t.title), ['U-14, boys and girls', 'Everything']); assert.equal(Pdf.championshipTables(inv, [`${B14} / Pole`])[0].note, 'U-14 Boys, U-14 Girls');
+});
+test('stored championships are tidied', () => {
+    const c = N.tidyComp({ competitionSettings: { championships: [{ name: '<b>x', groups: 'U-14' }, 'text', { all: 'yes', groups: ['U-14 / Boys', 5] }] } }).competitionSettings.championships;
+    assert.equal(c.length, 2); assert.equal(/</.test(c[0].name), false); assert.deepEqual(c[1], { name: 'Championship', all: false, groups: ['U-14 / Boys'] });
+});
 test('team statistics leave out a competition the club does not count', () => {
     const c = { id: 'x', name: 'x', startDate: '2026-01-01', published: true, competitionSettings: { mode: 'scorebook', groups: [] }, allAthletes: [{ id: 1, name: 'Om Rao', team: 'SAMARTH', agegroup: 'U-14', gender: 'Boys', scores: { comp1: { P: { averageScore: 7 } } } }] };
     assert.equal(T.teamRecord([c], { name: 'Samarth' }).people.length, 1); assert.equal(T.teamRecord([c], { name: 'Samarth', hiddenComps: ['x'] }).people.length, 0);
 });
 
 // ---------- What strangers can write ----------
-const N = await load('names');
 test('made-up text and values are made harmless', () => {
     const c = N.cleanDeep({ team: 'constructor', name: '__proto__', createdAt: { toMillis: 1, seconds: 2 }, ok: 'Pune' });
     assert.deepEqual(c, { team: '', name: '', createdAt: { seconds: 2 }, ok: 'Pune' });

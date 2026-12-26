@@ -200,6 +200,40 @@ export function rankShared(list, scoreFn) {
     return rankRows(list, scoreFn);
 }
 
+/** How many scores of a team count. Scorebooks made before `teamCount` kept that number in `teamSize`. */
+export const teamCountOf = (s) => Math.max(1, Number(s?.teamCount) || (s?.mode === 'scorebook' && Number(s.teamSize)) || 5);
+/** The most players a scorebook team may have in one age group. 0: no limit. */
+export const teamLimitOf = (s) => (Number(s?.teamCount) && Number(s.teamSize)) || 0;
+/**
+ * Team championship of one category: the best scores of each team in Competition 1, then their tie-breaks.
+ * The results page, the PDF and the history all use this. Rows: { a: { team, count, sum, tie }, rank, score }.
+ */
+export function teamStandings(members, settings) {
+    const count = teamCountOf(settings), teams = new Map();
+    members.forEach(a => { const n = phaseTotal(a, 'comp1', settings), tie = phaseTieBreak(a, 'comp1', settings), t = a.team || ''; if (n > 0) teams.set(t, [...(teams.get(t) || []), { n, tie }]); });
+    return rankRows([...teams].map(([team, l]) => {
+        const top = l.sort((x, y) => (milli(y.n) - milli(x.n)) || (milli(y.tie) - milli(x.tie))).slice(0, count);
+        return { id: team, team, count: top.length, sum: top.reduce((t, x) => t + x.n, 0), tie: top.reduce((t, x) => t + x.tie, 0) };
+    }), t => t.sum, t => t.tie);
+}
+/**
+ * An invitational has one entry for each apparatus. In a championship a player is one place in the team:
+ * their pole, rope and hanging scores are added up first. Two players with the same name stay two.
+ */
+function onePerPlayer(list) {
+    const people = [];
+    list.forEach(x => {
+        const same = people.find(p => p.team === x.team && !p.apps.has(x.app) && (p.pid && x.pid ? p.pid === x.pid : p.name === x.name));
+        if (same) { same.score += x.score; same.apps.add(x.app); same.pid ||= x.pid; } else people.push({ ...x, apps: new Set([x.app]) });
+    });
+    return people;
+}
+/** Whether a club may still change an entry it has sent. The organiser chooses: 'always', 'never' or, by default, until the cutoff date. */
+export const entryChangesOpen = (config, at = new Date()) => config?.entryChanges === 'always'
+    || (config?.entryChanges !== 'never' && !(config?.editCutoffDate && at.toLocaleDateString('en-CA') > config.editCutoffDate));
+/** "SHIVNERI B" and "SHIVNERI" are two teams of one club. */
+const parentClub = (team) => (/^(.*?)(?:\s+(?:[-–]\s*)?[A-Z])?$/.exec(team || '')?.[1] || team || '').trim();
+
 /** Single source of truth for scorebook rankings — used by the results screen AND the medal tally. */
 export function scorebookStandings(comp) {
     const s = comp.competitionSettings || {};
@@ -214,14 +248,49 @@ export function scorebookStandings(comp) {
         const total = (a) => apps.reduce((t, [c]) => t + appScore(a, 'comp1', c), 0);
         const overall = rankShared(members, total);
         const byApp = apps.map(([code, title]) => ({ code, title, rows: rankShared(members, a => appScore(a, 'comp1', code)) }));
-        let teams = [];
-        if (s.teamChampionship !== false) {
-            const size = Number(s.teamSize) || 5;
-            const map = {};
-            overall.forEach(r => (map[r.a.team] = map[r.a.team] || []).push(r.score));
-            teams = rankShared(Object.entries(map).map(([team, arr]) => ({ id: team, team, counted: Math.min(arr.length, size), sum: arr.sort((x, y) => y - x).slice(0, size).reduce((t, v) => t + v, 0) })), t => t.sum);
-        }
-        return { group: g, key, apps, members, final, rankBy, overall, byApp, teams, total };
+        const size = teamCountOf(s), map = Object.create(null);
+        overall.forEach(r => (map[r.a.team] ||= []).push(r.score));
+        const squads = rankShared(Object.entries(map).map(([team, arr]) => ({ id: team, team, counted: Math.min(arr.length, size), sum: arr.sort((x, y) => y - x).slice(0, size).reduce((t, v) => t + v, 0) })), t => t.sum);
+        return { group: g, key, apps, members, final, rankBy, overall, byApp, squads, teams: s.teamChampionship === false ? [] : squads, total };
+    });
+}
+
+/**
+ * The organiser's championships: [{ name, all: true } | { name, groups: [key, …] }].
+ * Before these there was one tick box. It counted the best scores of an age group, boys and girls together,
+ * and competitions that still use it keep that result (`old`).
+ */
+export function championshipsOf(s) {
+    if (Array.isArray(s?.championships)) return s.championships.filter(c => c.all || c.groups?.length);
+    return s?.overallChampionship && s.mode !== 'scorebook' ? [{ name: 'Overall championship', all: true, old: true }] : [];
+}
+
+/** Each club's best team in every age group that counts, added up. The results page and the PDF both use this. */
+export function championshipStandings(comp) {
+    const s = comp.competitionSettings || {}, wanted = championshipsOf(s);
+    if (!wanted.length) return [];
+    const book = s.mode === 'scorebook', count = teamCountOf(s), st = comp.competitionState || {}, athletes = comp.allAthletes || [];
+    const order = (s.groups || []).map(groupKeyOf), bestTeams = (list) => { // [{ team, score }] → club → its best team
+        const teams = new Map(), best = new Map();
+        list.forEach(({ team, score }) => { if (!teams.has(team)) teams.set(team, []); teams.get(team).push(score); });
+        teams.forEach((scores, team) => { const c = parentClub(team), sum = scores.sort((x, y) => y - x).slice(0, count).reduce((t, v) => t + v, 0); best.set(c, Math.max(best.get(c) || 0, sum)); });
+        return best;
+    };
+    const parts = new Map(); // age group → { best, final }
+    if (book) scorebookStandings(comp).filter(g => g.members.length).forEach(g => parts.set(g.key, { best: bestTeams(g.overall.map(r => ({ team: r.a.team, score: r.score }))), final: g.final }));
+    else {
+        const scores = new Map();
+        athletes.forEach(a => { const k = `${a.agegroup} / ${a.gender}`, score = phaseTotal(a, 'comp1', s); if (!scores.has(k)) scores.set(k, []); if (score > 0) scores.get(k).push({ team: a.team || '', score, name: nameKey(a.name), pid: a.pid || '', app: titleCase(a.apparatus) }); });
+        // An invitational has one state for each apparatus of the group.
+        scores.forEach((list, k) => { const own = Object.keys(st).filter(x => x === k || ['Pole', 'Rope', 'Hanging'].some(p => x === `${k} / ${p}`)); parts.set(k, { best: bestTeams(s.type === 'invitational' ? onePerPlayer(list) : list), list, final: !!comp.isArchived || (own.length > 0 && own.every(x => st[x]?.phase && st[x].phase !== 'comp1_scoring')) }); });
+    }
+    const known = [...new Set([...order, ...parts.keys()])];
+    return wanted.map(c => {
+        const keys = c.all ? known : known.filter(k => c.groups.includes(k)), used = keys.filter(k => parts.has(k)), clubs = new Map();
+        let lists = used.map(k => parts.get(k).best);
+        if (c.old) lists = [...new Set(used.map(k => k.split(' / ')[0]))].map(age => bestTeams(used.filter(k => k.split(' / ')[0] === age).flatMap(k => parts.get(k).list)));
+        lists.forEach(best => best.forEach((sum, club) => { const x = clubs.get(club) || { id: club, club, groups: 0, sum: 0 }; x.groups++; x.sum += sum; clubs.set(club, x); }));
+        return { name: c.name, all: !!c.all, groups: keys, old: !!c.old, rows: rankShared([...clubs.values()], x => x.sum), final: used.length > 0 && used.every(k => parts.get(k).final) };
     });
 }
 
@@ -889,14 +958,15 @@ const actions = {
         catch (e) { alert(e.message); unbusy(btn); }
     },
     async claimOmId(form) {
-        const msg = form.parentElement.querySelector('.om-claim__msg');
-        const btn = form.querySelector('button');
-        busy(btn, '…'); msg.textContent = '';
+        const btn = form.querySelector('button'), now = () => document.querySelector('[data-acc-claim]') || form; // the page may be redrawn meanwhile
+        const say = (t) => { const m = now().parentElement?.querySelector('.om-claim__msg'); if (m) m.textContent = t; };
+        busy(btn, '…'); say('');
         try {
             await ctx.claimId(form.omid.value);
+            now().reset();
             window.omToast?.('Player ID added. Your results are on your account.', 'ok');
             ctx.onChange?.();
-        } catch (e) { msg.textContent = e.message; }
+        } catch (e) { say(e.message); }
         unbusy(btn);
     },
     async claimFound(uid, btn) {

@@ -1,5 +1,25 @@
 # Changelog
 
+## Custom championships and club invitations (version `20270104a`)
+Deploy the rules first, then the site right after. No new indexes.
+
+- **Scorebook, team championship**: when you create a scorebook you say how many players a team may have and how many of their scores count, such as best 5 of 6. A full team takes no more players in that age group. Enter the others as "TEAM B".
+- **Custom team championships**, in scorebooks and in normal competitions, replace the fixed overall championship. The organiser makes as many as needed. Each has a name and the age groups that count: all boys, the boys and girls of one age group, everything, or any mix. It adds up each club's best team in every chosen group, and is on the results page and in the PDF. They can be changed later: in "Edit details", or for a scorebook in "Teams & groups".
+- Competitions that already use the old overall championship keep their result until the organiser changes a championship there.
+- **Scorebook, age groups**: the Federation boys and girls tick boxes are gone from the create form. It starts with one age group of your own. Existing scorebooks keep their settings, and championships can be changed under "Championships, ranking & details".
+- **Invitations**: in Registration Settings, an organiser picks clubs and sends them an invitation. Their coaches see it on the home page and on "My club", and answer "Enter team" or "Not going". The organiser sees who is invited, entered or not going, and can withdraw or invite again. The site sends no emails. The registration link works as before.
+- A player's history now counts the same number of team scores as the results page.
+
+Found by playing whole competitions as every role:
+- **Team championship after the finals**: the results page counted the finals once Competition 2 was declared, while the PDF counted Competition 1. Every page now counts Competition 1, and the all-round final has its own table. Edited ranks belong to the all-round final once it is declared.
+- **Equal teams**: the history and the big screen break or share places the same way as the results page.
+- **A corrected Competition 1 score** after a final was declared: the organiser is now offered "declare again". Before, the final kept the old score.
+- **Invitational**: the "Declare Best Player Finals" button is gone. It did nothing, because locking a category already sends its best to that final.
+- **Invitational, team championships**: a player who does pole and rope takes one place in the team, with both scores added together. Each score used to take a place of its own. Competitions still on the old overall championship keep their result.
+- **Changing entries**: in Registration Settings the organiser chooses whether clubs can change an entry they have sent: until the cutoff date, at any time, or not at all. New entries after the cutoff still arrive, marked as late.
+- **Invitations** follow the competition live. If the organiser deletes a club's entry, its invitation opens again.
+- **A player typing an ID** no longer loses it when a new score comes in somewhere.
+
 ## Security and reliability pass (version `20270103a`)
 Deploy the rules first, then the site right after. Pages that are already open must be reloaded. No new indexes.
 

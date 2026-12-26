@@ -43,7 +43,7 @@ const scoreTable = (title, rows, phase, final, unscored = [], one = null) => {
 function scorebookTables(comp, key) {
     const g = Accounts.scorebookStandings(comp).find(x => x.key === key);
     if (!g) return [];
-    const out = [], one = g.apps.length === 1, ranked = new Set(g.overall.map(r => r.a)), size = Number(comp.competitionSettings.teamSize) || 5;
+    const out = [], one = g.apps.length === 1, ranked = new Set(g.overall.map(r => r.a)), size = Accounts.teamCountOf(comp.competitionSettings);
     if (g.rankBy !== 'apparatus' || one) out.push(scoreTable('Individual results', g.overall, 'comp1', g.final, g.members.filter(a => !ranked.has(a)), one));
     if (g.rankBy !== 'overall' && !one) g.byApp.forEach(b => out.push(scoreTable(b.title, b.rows, 'comp1', g.final, [], b.code)));
     if (g.teams.length) out.push({ title: `Team championship (best ${size})`, final: g.final, head: ['Rank', 'Team', 'Scores counted', 'Total'], rows: g.teams.map(r => [r.rank, r.a.team, r.a.counted, n3(r.score)]) });
@@ -61,10 +61,8 @@ export function categoryTables(comp, key, withMarks = false) {
     if (!best) {
         const has = new Set(comp1.map(r => r.a));
         out.push(scoreTable(isInv(comp) || !s.runComp2 ? 'Individual results' : 'Competition 1 (team round)', comp1, 'comp1', done1, members.filter(a => !has.has(a)), isInv(comp)));
-        const size = s.teamCount || 5, teams = Object.create(null);
-        comp1.forEach(r => (teams[r.a.team] ||= []).push(r));
-        const list = Object.entries(teams).map(([team, rs]) => { const top = [...rs].sort((x, y) => y.score - x.score).slice(0, size); return { team, count: top.length, sum: top.reduce((t, r) => t + r.score, 0), tie: top.reduce((t, r) => t + r.tie, 0) }; });
-        if (list.length) out.push({ title: `Team championship (best ${size})`, final: done1, head: ['Rank', 'Team', 'Scores counted', 'Total'], rows: Accounts.rankRows(list, t => t.sum, t => t.tie).map(r => [r.rank, r.a.team, r.a.count, n3(r.score)]) });
+        const teams = Accounts.teamStandings(members, s);
+        if (teams.length) out.push({ title: `Team championship (best ${Accounts.teamCountOf(s)})`, final: done1, head: ['Rank', 'Team', 'Scores counted', 'Total'], rows: teams.map(r => [r.rank, r.a.team, r.a.count, n3(r.score)]) });
     }
     const order = (e) => ['Best Player', 'All-Round', 'Pole Final', 'Rope Final', 'Hanging Final'].indexOf(e.event);
     events.filter(e => order(e) >= 0).sort((x, y) => order(x) - order(y)).forEach(e => {
@@ -85,16 +83,10 @@ export function categoryTables(comp, key, withMarks = false) {
     return out;
 }
 
-/** The overall championship: each club's best team in every age group, added up. */
-export function overallTable(comp) {
-    const s = comp.competitionSettings || {}, clubs = Object.create(null);
-    if (!s.overallChampionship) return null;
-    (comp.allAthletes || []).map(a => ({ a, total: Accounts.phaseTotal(a, 'comp1', s) })).filter(x => x.total > 0).forEach(({ a, total }) => {
-        const m = /^(.*?)(?:\s+([A-Z]))?$/.exec(a.team || ''), club = (m?.[1] || a.team || '').trim();
-        (((clubs[club] ||= Object.create(null))[a.agegroup] ||= {})[m?.[2] || 'A'] ||= []).push(total);
-    });
-    const list = Object.entries(clubs).map(([club, ages]) => ({ club, total: Object.values(ages).reduce((t, kids) => t + Math.max(...Object.values(kids).map(l => l.sort((x, y) => y - x).slice(0, s.teamCount || 5).reduce((p, v) => p + v, 0))), 0) }));
-    return list.length ? { title: 'Overall championship', head: ['Rank', 'Club', 'Total'], rows: Accounts.rankRows(list, c => c.total).map(r => [r.rank, r.a.club, n3(r.score)]) } : null;
+/** The organiser's championships. Only those with a category that is printed. */
+export function championshipTables(comp, keys = null) {
+    return Accounts.championshipStandings(comp).filter(c => c.rows.length && (!keys || c.groups.some(g => keys.some(k => k === g || k.startsWith(`${g} / `)))))
+        .map(c => ({ title: c.name, final: c.final, note: c.all ? 'All age groups' : c.groups.map(k => Accounts.groupTitle(k).replace(' / ', ' ')).join(', '), head: ['Rank', 'Club', 'Age groups scored', 'Total'], rows: c.rows.map(r => [r.rank, r.a.club, r.a.groups, n3(r.score)]) }));
 }
 
 // ---------- Drawing ----------
@@ -150,6 +142,7 @@ export async function buildPdf(comp, keys, { marks = false } = {}) {
         if (y > 250) { pdf.addPage(); y = 18; }
         y += 3; write(pdf, t.title, M, y, { size: 11, bold: true, width: 130 });
         if (t.final !== undefined) write(pdf, t.final ? 'Final result' : 'Provisional', W - M, y, { size: 9, bold: true, color: t.final ? [20, 120, 60] : [170, 95, 0], align: 'right', width: 40 });
+        if (t.note) y += 1 + write(pdf, t.note, M, y + 4.5, { size: 8.5, color: GREY, width: 182 });
         const ranked = t.head[0] === 'Rank', words = ['Athlete', 'Team', 'Club'], size = t.marks ? 8 : 9.5;
         pdf.autoTable({
             startY: y + 2.5, margin: { left: M, right: M, top: 16, bottom: 18 }, theme: 'grid', rowPageBreak: 'avoid',
@@ -168,9 +161,9 @@ export async function buildPdf(comp, keys, { marks = false } = {}) {
         });
         y = pdf.lastAutoTable.finalY + 8;
     };
-    const overall = keys.length > 1 ? overallTable(comp) : null;
-    if (overall) { page('Overall', true); table(overall); }
-    keys.forEach((key, i) => { page(titles.get(key) || key, !i && !overall); sections[i].forEach(table); });
+    const overall = keys.length > 1 ? championshipTables(comp, keys) : [];
+    if (overall.length) { page('Championships', true); overall.forEach(table); }
+    keys.forEach((key, i) => { page(titles.get(key) || key, !i && !overall.length); sections[i].forEach(table); });
     const pages = pdf.getNumberOfPages(), made = `Made on ${new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
     for (let i = 1, on = ''; i <= pages; i++) {
         pdf.setPage(i);

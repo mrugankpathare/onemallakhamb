@@ -1531,3 +1531,32 @@ details.om-panel > summary { cursor: pointer; font-weight: 600; color: var(--tex
 .om-import__note { display: block; margin-top: .25rem; font-size: .85rem; font-weight: 600; color: var(--danger, #b42318); }
 .om-import__foot { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
 @media (max-width: 360px) { #user-dash-content [data-pid-row] { overflow-wrap: anywhere; } #user-dash-content [data-pid-row] .om-mono { white-space: normal; letter-spacing: 0; } }
+.sb-champ { border: 1px solid var(--line); border-radius: var(--r); padding: .75rem; margin: 0 0 .75rem; min-width: 0; }
+.sb-champ legend { padding: 0 .35rem; }
+.sb-champ .om-check { display: flex; align-items: flex-start; gap: .6rem; margin: 0 0 .6rem; }
+.sb-champ .om-check input { margin-top: .2rem; flex: none; }
+.sb-champ .om-meta { display: block; }
+.sb-champ__nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); align-items: end; gap: .5rem .75rem; max-width: 24rem; }
+.sb-champ__nums label { min-width: 0; }
+.sb-champ__nums .om-input { display: block; width: 100%; min-width: 0; margin-top: .25rem; }
+.sb-champ__nums[hidden] { display: none; }
+.sb-champ__nums p { grid-column: 1 / -1; }
+.invite-title { font-weight: 700; color: var(--text); margin-bottom: .25rem; }
+#reg-invites .om-input { margin-top: .75rem; }
+.invite-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1rem; margin: .75rem 0 .4rem; }
+.invite-list { max-height: 18rem; overflow-y: auto; border-block: 1px solid var(--line); margin-bottom: .9rem; }
+.invite-club { display: flex; align-items: flex-start; gap: .6rem; min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
+.invite-club input { margin-top: .2rem; flex: none; }
+.invite-club .om-meta, .invites .om-meta { display: block; }
+.om-desk .invites { grid-column: 1 / -1; width: 100%; margin: 0; }
+.om-desk .invites .om-btn--ghost { color: var(--text); border-color: var(--line); }
+.champ-title { font-weight: 700; margin: .25rem 0; color: var(--text); }
+.champ { border: 1px solid var(--line); border-radius: var(--r); padding: .75rem; margin-top: .6rem; }
+.champ__head { display: flex; align-items: flex-end; gap: .75rem; }
+.champ__head label { flex: 1 1 auto; min-width: 0; }
+.champ__head .om-input { display: block; width: 100%; min-width: 0; margin-top: .25rem; }
+.champ__head .om-link { flex: none; margin-bottom: .6rem; }
+.champ__groups { display: flex; flex-wrap: wrap; gap: .5rem 1.1rem; margin-top: .75rem; }
+.champ__groups label { display: inline-flex; align-items: center; gap: .4rem; font-size: .9rem; cursor: pointer; }
+.champ__all { font-weight: 600; flex: 1 0 100%; }
+.champ-quick { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
